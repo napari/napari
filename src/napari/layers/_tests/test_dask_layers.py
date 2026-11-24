@@ -1,13 +1,16 @@
-from contextlib import nullcontext
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event
 
 import dask
 import dask.array as da
 import numpy as np
 import pytest
 import xarray as xr
+from dask.cache import Cache
+from dask.callbacks import Callback
 
 from napari import layers
-from napari.components import ViewerModel
+from napari.components import Dims, ViewerModel
 from napari.utils import _dask_utils, resize_dask_cache
 
 
@@ -40,22 +43,30 @@ def test_dask_not_greedy(dtype):
         assert tuple(layer.contrast_limits) == (0, 255)
 
 
+def _check_fusion_config(original):
+    """A block function asserting Dask's fusion setting while computing."""
+
+    def check(block):
+        assert dask.config.get('optimization.fuse.active', None) == original
+        return block
+
+    return check
+
+
 def test_dask_array_creates_cache():
-    """Test that dask arrays create cache but turns off fusion."""
+    """Test that dask arrays create cache, and slicing them leaves Dask's
+    global fusion setting alone."""
     resize_dask_cache(1)
     assert _dask_utils._DASK_CACHE.cache.available_bytes == 1
     # by default we have no dask_cache and task fusion is active
     original = dask.config.get('optimization.fuse.active', None)
 
-    def mock_set_view_slice():
-        assert dask.config.get('optimization.fuse.active') is False
-
-    layer = layers.Image(da.ones((100, 100)))
-    layer._set_view_slice = mock_set_view_slice
+    data = da.ones((100, 100)).map_blocks(_check_fusion_config(original))
+    layer = layers.Image(data)
     layer.set_view_slice()
 
-    # adding a dask array will create cache and turn off task fusion,
-    # *but only* during slicing (see "mock_set_view_slice" above)
+    # adding a dask array creates the cache. Slices are optimized without
+    # task fusion, but other computations meanwhile keep the user's setting.
     assert _dask_utils._DASK_CACHE.cache.available_bytes > 100
     assert not _dask_utils._DASK_CACHE.active
     assert dask.config.get('optimization.fuse.active', None) == original
@@ -65,12 +76,9 @@ def test_dask_array_creates_cache():
     assert _dask_utils._DASK_CACHE.cache.available_bytes == 10000
 
     # This should only affect dask arrays, and not numpy data
-    def mock_set_view_slice2():
-        assert dask.config.get('optimization.fuse.active', None) == original
-
     layer2 = layers.Image(np.ones((100, 100)))
-    layer2._set_view_slice = mock_set_view_slice2
-    layer2.set_view_slice()
+    assert layer2._slicing_state._dask_cache is None
+    assert layer._slicing_state._dask_cache is True
 
 
 def test_list_of_dask_arrays_creates_cache():
@@ -95,17 +103,14 @@ def test_xarray_dataarray_backed_by_dask_creates_cache():
     assert _dask_utils._DASK_CACHE.cache.available_bytes == 1
     original = dask.config.get('optimization.fuse.active', None)
 
-    da_arr = da.ones((100, 100))
+    da_arr = da.ones((100, 100)).map_blocks(_check_fusion_config(original))
     xr_arr = xr.DataArray(da_arr)
 
-    def mock_set_view_slice():
-        assert dask.config.get('optimization.fuse.active') is False
-
     layer = layers.Image(xr_arr)
-    layer._set_view_slice = mock_set_view_slice
     layer.set_view_slice()
 
-    # cache must have been allocated and task fusion must have been turned off
+    # the cache must have been allocated, and the global config left alone
+    assert layer._slicing_state._dask_cache is True
     assert _dask_utils._DASK_CACHE.cache.available_bytes > 100
     assert not _dask_utils._DASK_CACHE.active
     assert dask.config.get('optimization.fuse.active', None) == original
@@ -166,6 +171,8 @@ def test_dask_global_optimized_slicing(delayed_dask_stack, monkeypatch):
         assert cache.active
         # make sure the cache actually has been populated
         assert len(cache.cache.heap.heap) > 0
+        dask_stack[0, 0].compute()
+        assert delayed_dask_stack['calls'] == 2
 
     assert not cache.active  # only active inside of the context
 
@@ -190,6 +197,331 @@ def test_dask_global_optimized_slicing(delayed_dask_stack, monkeypatch):
     # again, visiting a new point will increment the counter
     v.dims.set_point(0, initial_t + 3)
     assert delayed_dask_stack['calls'] == 5
+
+
+@pytest.mark.parametrize(
+    ('second_cached', 'first_fails'),
+    [(True, False), (False, False), (True, True)],
+)
+@pytest.mark.parametrize('scheduler', ['threads', 'synchronous'])
+def test_dask_overlapping_slices(second_cached, first_fails, scheduler):
+    resize_dask_cache(100_000)
+    calls = [0, 0, 0]
+    started = [Event() for _ in calls]
+    release = [Event() for _ in calls]
+    release[0].set()
+
+    @dask.delayed
+    def read_plane(z):
+        calls[z] += 1
+        # napari never turns fusion off globally while slices compute.
+        assert dask.config.get('optimization.fuse.active') is not False
+        started[z].set()
+        assert release[z].wait(5)
+        assert dask.config.get('optimization.fuse.active') is not False
+        if z == 1 and first_fails:
+            raise ValueError('Dask read failed')
+        return np.full((4, 4), z, dtype=np.uint8)
+
+    reads = [read_plane(z) for z in range(3)]
+    data = da.stack(
+        [da.from_delayed(read, shape=(4, 4), dtype=np.uint8) for read in reads]
+    )
+    first_layer = layers.Image(data)
+    second_layer = layers.Image(data, cache=second_cached)
+    first = first_layer._slicing_state._make_slice_request(
+        Dims(ndim=3, point=(1, 0, 0))
+    )
+    second = second_layer._slicing_state._make_slice_request(
+        Dims(ndim=3, point=(2, 0, 0))
+    )
+    reported_tasks = []
+
+    def record_task(key, graph, state):
+        reported_tasks.append(key)
+
+    with (
+        dask.config.set(
+            {'optimization.fuse.active': True, 'scheduler': scheduler}
+        ),
+        Cache(100_000),
+        Callback(pretask=record_task) as callback,
+        ThreadPoolExecutor(max_workers=2) as workers,
+    ):
+        try:
+            first_read = workers.submit(first)
+            assert started[1].wait(5)
+            second_read = workers.submit(second)
+            assert started[2].wait(5)
+            release[1].set()
+            if first_fails:
+                with pytest.raises(ValueError, match='Dask read failed'):
+                    first_read.result(timeout=5)
+            else:
+                assert np.all(first_read.result(timeout=5).image.raw == 1)
+            assert dask.config.get('optimization.fuse.active') is True
+            assert callback._callback in Callback.active
+            release[2].set()
+            assert np.all(second_read.result(timeout=5).image.raw == 2)
+            assert dask.config.get('optimization.fuse.active') is True
+            # Background slices use their own callbacks. Ordinary Dask
+            # computes still see the user's registered callback.
+            assert not reported_tasks
+            assert int(dask.delayed(int)(3).compute()) == 3
+            assert reported_tasks
+        finally:
+            for event in release:
+                event.set()
+
+        assert np.all(workers.submit(second).result(timeout=5).image.raw == 2)
+        assert calls[2] == (1 if second_cached else 2)
+        if not first_fails:
+            assert np.all(
+                workers.submit(first).result(timeout=5).image.raw == 1
+            )
+            assert calls[1] == 1
+
+
+def test_dask_concurrent_reads_of_same_cache_key():
+    storage = resize_dask_cache(0).cache
+    resize_dask_cache(100_000)
+    same_read = Barrier(2, timeout=5)
+
+    @dask.delayed
+    def read():
+        same_read.wait()
+        return np.ones((1, 4, 4), dtype=np.uint8)
+
+    data = da.concatenate(
+        [
+            da.zeros((1, 4, 4), dtype=np.uint8),
+            da.from_delayed(read(), shape=(1, 4, 4), dtype=np.uint8),
+        ]
+    )
+    dims = Dims(ndim=3, point=(1, 0, 0))
+    first = layers.Image(data)._slicing_state._make_slice_request(dims)
+    second = layers.Image(
+        xr.DataArray(data)
+    )._slicing_state._make_slice_request(dims)
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        reads = [workers.submit(request) for request in (first, second)]
+        for result in reads:
+            assert np.all(result.result(timeout=5).image.raw == 1)
+
+    assert storage.total_bytes == sum(storage.nbytes.values())
+    assert np.all(first().image.raw == 1)
+    assert np.all(second().image.raw == 1)
+
+
+def test_dask_slice_leaves_out_globally_registered_caches():
+    """napari's cache registered globally, by a layer's optimized slicing
+    context or by the user, doesn't cache a layer that opts out."""
+    resize_dask_cache(100_000)
+    storage = _dask_utils._DASK_CACHE.cache
+    cached_layer = layers.Image(da.zeros((4, 4), dtype=np.uint8))
+    request = layers.Image(
+        da.ones((4, 4), dtype=np.uint8), cache=False
+    )._slicing_state._make_slice_request(Dims(ndim=2))
+
+    with cached_layer.dask_optimized_slicing(), _dask_utils._DASK_CACHE:
+        assert len(Callback.active) == 2
+        before = set(storage.data)
+        assert np.all(request().image.raw == 1)
+        assert set(storage.data) == before
+
+
+@pytest.mark.parametrize('cache', [True, False])
+def test_dask_slicing_preserves_custom_scheduler(cache):
+    scheduler_calls = []
+    reads = []
+    resize_dask_cache(100_000)
+
+    def scheduler(graph, keys):
+        scheduler_calls.append(keys)
+        return dask.get(graph, keys)
+
+    @dask.delayed
+    def read():
+        reads.append(None)
+        return np.ones((4, 4), dtype=np.uint8)
+
+    data = da.from_delayed(read(), shape=(4, 4), dtype=np.uint8)
+    layer = layers.Image(data, cache=cache)
+    request = layer._slicing_state._make_slice_request(Dims(ndim=2))
+    # Keep the graph key but empty the cache populated during construction.
+    resize_dask_cache(0)
+    resize_dask_cache(100_000)
+    reads.clear()
+
+    with dask.config.set(scheduler=scheduler):
+        for _ in range(2):
+            assert np.all(request().image.raw == 1)
+
+    assert len(scheduler_calls) == (1 if cache else 2)
+    assert len(reads) == (1 if cache else 2)
+
+
+def test_custom_scheduler_cache_does_not_capture_uncached_slice():
+    storage = resize_dask_cache(100_000).cache
+    started = Event()
+    release = Event()
+    cached = da.ones((4, 4), dtype=np.uint8)
+    uncached = da.zeros((4, 4), dtype=np.uint8)
+
+    def gated_scheduler(graph, keys):
+        started.set()
+        assert release.wait(5)
+        return dask.get(graph, keys)
+
+    def scheduler(graph, keys):
+        return dask.get(graph, keys)
+
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        future = workers.submit(
+            _dask_utils._asarray_for_slicing, cached, True, gated_scheduler
+        )
+        try:
+            assert started.wait(5)
+            before = set(storage.data)
+            np.testing.assert_array_equal(
+                _dask_utils._asarray_for_slicing(uncached, False, scheduler), 0
+            )
+            assert set(storage.data) == before
+        finally:
+            release.set()
+        np.testing.assert_array_equal(future.result(timeout=5), 1)
+
+
+@pytest.mark.parametrize('first_fails', [False, True])
+def test_background_slice_preserves_overlapping_dask_callback(first_fails):
+    started = [Event(), Event()]
+    release = [Event(), Event()]
+    callback = Callback(pretask=lambda *_: None)
+
+    @dask.delayed
+    def read(index):
+        started[index].set()
+        assert release[index].wait(5)
+        if index == 0 and first_fails:
+            raise ValueError('read failed')
+        return np.ones((4, 4), dtype=np.uint8)
+
+    first, second = [
+        da.from_delayed(read(index), shape=(4, 4), dtype=np.uint8)
+        for index in range(2)
+    ]
+
+    with callback, ThreadPoolExecutor(max_workers=2) as workers:
+        try:
+            slice_read = workers.submit(
+                _dask_utils._asarray_for_slicing, first, False, dask.get
+            )
+            assert started[0].wait(5)
+            ordinary_read = workers.submit(
+                second.compute, scheduler='synchronous'
+            )
+            assert started[1].wait(5)
+            release[0].set()
+            if first_fails:
+                with pytest.raises(ValueError, match='read failed'):
+                    slice_read.result(timeout=5)
+            else:
+                np.testing.assert_array_equal(slice_read.result(timeout=5), 1)
+            release[1].set()
+            np.testing.assert_array_equal(ordinary_read.result(timeout=5), 1)
+            assert callback._callback in Callback.active
+        finally:
+            for event in release:
+                event.set()
+
+
+def test_background_slice_does_not_restore_expired_callback():
+    started = Event()
+    release = Event()
+    reported_tasks = []
+    callback = Callback(pretask=lambda key, *_: reported_tasks.append(key))
+
+    @dask.delayed
+    def read():
+        started.set()
+        assert release.wait(5)
+        return np.ones((4, 4), dtype=np.uint8)
+
+    data = da.from_delayed(read(), shape=(4, 4), dtype=np.uint8)
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        try:
+            with callback:
+                future = workers.submit(
+                    _dask_utils._asarray_for_slicing, data, False, dask.get
+                )
+                assert started.wait(5)
+        finally:
+            release.set()
+        np.testing.assert_array_equal(future.result(timeout=5), 1)
+
+    assert callback._callback not in Callback.active
+    dask.delayed(int)(3).compute(scheduler='synchronous')
+    assert not reported_tasks
+
+
+@pytest.mark.parametrize('cache', [False, True])
+def test_distributed_slice_preserves_worker_resources(cache):
+    distributed = pytest.importorskip('distributed')
+
+    @dask.delayed
+    def read():
+        worker = distributed.get_worker()
+        task = worker.state.tasks[worker.get_current_task()]
+        return np.array([task.resource_restrictions['GPU']], dtype=np.uint8)
+
+    with (
+        distributed.LocalCluster(
+            n_workers=1,
+            threads_per_worker=1,
+            processes=False,
+            dashboard_address=None,
+            resources={'GPU': 1},
+        ) as cluster,
+        distributed.Client(cluster),
+        dask.config.set({'optimization.fuse.active': False}),
+        dask.annotate(resources={'GPU': 1}),
+    ):
+        data = da.from_delayed(read(), shape=(1,), dtype=np.uint8)
+        np.testing.assert_array_equal(
+            _dask_utils._asarray_for_slicing(data, cache), [1]
+        )
+
+
+@pytest.mark.parametrize('scheduler', ['threads', 'synchronous'])
+def test_dask_nested_compute_does_not_reenter_user_cache(scheduler):
+    inner = da.ones((4, 4), chunks=(2, 2))
+
+    @dask.delayed
+    def read():
+        assert inner.sum().compute(scheduler='synchronous') == 16
+        return np.ones((4, 4), dtype=np.uint8)
+
+    data = da.stack(
+        [
+            da.zeros((4, 4), dtype=np.uint8),
+            da.from_delayed(read(), shape=(4, 4), dtype=np.uint8),
+        ]
+    )
+    layer = layers.Image(data, contrast_limits=(0, 1), cache=False)
+    dims = Dims(ndim=3, point=(1, 0, 0))
+
+    reported_tasks = []
+    with (
+        dask.config.set(scheduler=scheduler),
+        Cache(100_000) as cache,
+        Callback(pretask=lambda key, *_: reported_tasks.append(key)),
+    ):
+        layer._slice_dims(dims)
+        assert cache._callback in Callback.active
+
+    assert reported_tasks
+    np.testing.assert_array_equal(layer._slice.image.raw, 1)
 
 
 def test_dask_unoptimized_slicing(delayed_dask_stack, monkeypatch):
@@ -239,9 +571,7 @@ def test_dask_local_unoptimized_slicing(delayed_dask_stack, monkeypatch):
     resize_dask_cache(0)
     assert _dask_utils._DASK_CACHE.cache.available_bytes == 0
 
-    monkeypatch.setattr(
-        layers.base.base, 'configure_dask', lambda *_: nullcontext
-    )
+    monkeypatch.setattr(layers.base.base, '_dask_slice_cache', lambda *_: None)
 
     # add dask stack to viewer.
     v = ViewerModel()
