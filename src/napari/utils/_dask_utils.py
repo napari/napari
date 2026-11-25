@@ -1,9 +1,12 @@
 """Dask cache utilities."""
 
+import atexit
 import collections.abc
 import contextlib
+import os
 import sys
 from collections.abc import Callable, Generator, Hashable
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from threading import Lock, current_thread, main_thread
 from time import perf_counter
@@ -11,11 +14,17 @@ from typing import Any
 
 import cachey
 import dask
+import dask.threaded
 import numpy as np
 from dask.base import get_scheduler, named_schedulers, tokenize
 from dask.cache import Cache
 from dask.callbacks import Callback
 from dask.local import get_async
+
+try:
+    from dask.threaded import ContextAwareThreadPoolExecutor as _PoolExecutor
+except ImportError:  # older dask
+    _PoolExecutor = ThreadPoolExecutor
 
 _CACHE_LOCK = Lock()
 
@@ -54,6 +63,8 @@ _FUSION_USERS = 0
 # Caches napari registered globally for code that computes inside a layer's
 # dask_optimized_slicing context.
 _REGISTERED_CACHES: set[tuple] = set()
+_SLICE_POOL: ThreadPoolExecutor | None = None
+_SLICE_POOL_LOCK = Lock()
 
 DaskIndexer = Callable[
     [], contextlib.AbstractContextManager[tuple[dict, Cache | None] | None]
@@ -78,6 +89,31 @@ def _disable_task_fusion() -> Generator[dict, None, None]:
             _FUSION_USERS -= 1
             if _FUSION_USERS == 0:
                 _FUSION_CONTEXT.close()
+
+
+def _threads_per_slice() -> int:
+    """Task limit per slice based on the CPython thread pool heuristic."""
+    cpus = getattr(os, 'process_cpu_count', os.cpu_count)() or 1
+    return min(32, cpus + 4)
+
+
+def _slice_pool_size() -> int:
+    """Threads of the pool shared by all slices on Dask's threaded scheduler."""
+    return 2 * _threads_per_slice()
+
+
+def _slice_scheduler() -> Callable:
+    """Run default threaded Dask slice computations on napari's shared pool.
+
+    Each computation uses its own task queue and limits its in-flight tasks
+    with ``_threads_per_slice()``. The executor caps total concurrency.
+    """
+    global _SLICE_POOL
+    with _SLICE_POOL_LOCK:
+        if _SLICE_POOL is None:
+            _SLICE_POOL = _PoolExecutor(_slice_pool_size())
+            atexit.register(_SLICE_POOL.shutdown)
+    return partial(get_async, _SLICE_POOL.submit, _threads_per_slice())
 
 
 def _dask_collection(data: Any) -> Any | None:
@@ -164,6 +200,13 @@ def _asarray_for_slicing(
     )
     if scheduler is None:
         scheduler = get_scheduler(collections=[collection])
+    # Share threads if the user left Dask pool selection at its default.
+    if (
+        scheduler is dask.threaded.get
+        and dask.config.get('pool', None) is None
+        and dask.config.get('num_workers', None) is None
+    ):
+        scheduler = _slice_scheduler()
 
     if _is_local_scheduler(scheduler):
         # Keep whole chunks available for repeated plane reads, and restore
