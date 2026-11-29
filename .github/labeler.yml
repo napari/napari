@@ -15,6 +15,14 @@ maintenance:
       - 'tox.ini'
       - 'pyproject.toml'
 
+documentation:
+  - changed-files:
+    - any-glob-to-all-files: '{**/*.md,**/*.rst,CITATION.cff}'
+
+example:
+  - changed-files:
+    - any-glob-to-all-files: 'examples/**'
+
 # topics
 'topic:preferences':
   - changed-files:

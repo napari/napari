@@ -4,6 +4,12 @@ on:
   pull_request:
     branches:
       - main
+    # pyrefly only checks src/napari
+    paths-ignore:
+      - '**.md'
+      - '**.rst'
+      - 'CITATION.cff'
+      - 'examples/**'
 
 concurrency:
   group: typing-${{ github.ref }}
