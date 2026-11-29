@@ -83,22 +83,31 @@ def test_no_warning_non_affine_slicing():
     assert len(recorded_warnings) == 0
 
 
-def test_warning_affine_slicing():
-    """Test warning if slicing into an affine."""
+def test_no_warning_affine_slicing():
+    """Test no warning if slicing into a 2D affine."""
     viewer = ViewerModel()
     np.random.seed(0)
     data = np.random.random((10, 10, 10))
+    viewer.add_image(
+        data,
+        scale=[2, 1, 1],
+        translate=[10, 15, 20],
+        shear=[[1, 0, 0], [0, 1, 0], [4, 0, 1]],
+    )
+    with warnings.catch_warnings(record=True) as recorded_warnings:
+        viewer.layers[0].refresh()
+    assert len(recorded_warnings) == 0
+
+
+def test_warning_affine_slicing_multiscale():
+    """Test warning if slicing into an affine of a multiscale image."""
+    viewer = ViewerModel()
+    np.random.seed(0)
+    data = [np.random.random((10, 10, 10)), np.random.random((5, 5, 5))]
     with pytest.warns(
         UserWarning, match='Non-orthogonal slicing is being requested'
     ):
         viewer.add_image(
-            data,
-            scale=[2, 1, 1],
-            translate=[10, 15, 20],
-            shear=[[1, 0, 0], [0, 1, 0], [4, 0, 1]],
+            data, multiscale=True, shear=[1, 0, 0]
         )
-    with pytest.warns(
-        UserWarning, match='Non-orthogonal slicing is being requested'
-    ) as recorded_warnings:
         viewer.layers[0].refresh()
-    assert len(recorded_warnings) == 1
