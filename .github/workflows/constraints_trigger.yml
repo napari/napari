@@ -1,0 +1,23 @@
+name: autofix.ci
+
+on:
+  pull_request:
+    types: [labeled, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    if: |
+      (github.event.action == 'labeled' &&
+       github.event.label.name == 'update constraints') ||
+      (github.event.action == 'edited' &&
+       github.event.changes.body != null &&
+       contains(github.event.pull_request.labels.*.name, 'update constraints'))
+    concurrency:
+      group: constraints-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    uses: ./.github/workflows/upgrade_test_constraints.yml
+    with:
+      autofix: true

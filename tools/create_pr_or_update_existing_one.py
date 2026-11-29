@@ -18,7 +18,7 @@ from pathlib import Path
 import requests
 from check_updated_packages import get_changed_dependencies
 
-REPO_DIR = Path(__file__).parent.parent / 'napari_repo'
+REPO_DIR = Path(__file__).parent.parent
 # GitHub API base URL
 BASE_URL = 'https://api.github.com'
 DEFAULT_BRANCH_NAME_PREFIX = 'auto-update-dependencies'
