@@ -107,7 +107,5 @@ def test_warning_affine_slicing_multiscale():
     with pytest.warns(
         UserWarning, match='Non-orthogonal slicing is being requested'
     ):
-        viewer.add_image(
-            data, multiscale=True, shear=[1, 0, 0]
-        )
+        viewer.add_image(data, multiscale=True, shear=[1, 0, 0])
         viewer.layers[0].refresh()
