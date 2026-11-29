@@ -2680,7 +2680,7 @@ class TestLabels:
                 'num_colors',
                 'color',
                 'seed_rng',
-                # derived from the layer's interpolation settings, so needs no event 
+                # derived from the layer's interpolation settings, so needs no event
                 'affine_slicing_sampling_order',
             },
         )
