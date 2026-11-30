@@ -574,6 +574,7 @@ project-excludes = [
     'src/napari/_qt/layer_controls/widgets/_surface/qt_shading_combobox.py',
     'src/napari/_qt/layer_controls/widgets/_tracks/qt_color_properties_combobox.py',
     'src/napari/_qt/layer_controls/widgets/_tracks/qt_colormap_control.py',
+    'src/napari/_qt/layer_controls/widgets/_tracks/qt_fade_to_slider.py',
     'src/napari/_qt/layer_controls/widgets/_tracks/qt_graph_checkbox.py',
     'src/napari/_qt/layer_controls/widgets/_tracks/qt_head_slider.py',
     'src/napari/_qt/layer_controls/widgets/_tracks/qt_hide_completed_tracks_checkbox.py',
