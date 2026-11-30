@@ -18,6 +18,6 @@ jobs:
     concurrency:
       group: constraints-${{ github.event.pull_request.number }}
       cancel-in-progress: true
-    uses: ./.github/workflows/upgrade_test_constraints.yml
+    uses: $/.github/workflows/upgrade_test_constraints.yml
     with:
       autofix: true
