@@ -755,7 +755,7 @@ def test_painting_out_of_dtype_range_raises(new_label):
 
 def test_painting_on_affine_slice_warns():
     """Checks that the warning triggers when the user tries to paint in
-    a Labels layer transformed by an affine slice. 
+    a Labels layer transformed by an affine slice.
     """
     layer = Labels(np.zeros((10, 10, 10), dtype=np.uint8), rotate=(30, 0, 0))
     layer.refresh()
