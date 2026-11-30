@@ -935,13 +935,16 @@ def test_slice_response_is_affine_flag(kwargs, is_affine):
     assert response.is_affine_slice is is_affine
 
 
-def _marker_data_position(response):
+def _marker_data_position(response, channel=None):
     """Recover the data coordinates of the single bright voxel from a
     slice response by (i) extracting it subpixel position as the centroid of
     the bright pixels, and (ii) mapping the centroid back through the
     response's tile_to_data transform.
+    For RGB responses, the blob is searched in the given channel only.
     """
     view = np.asarray(response.image.view)
+    if channel is not None:
+        view = view[..., channel]
     view_finite = np.where(np.isfinite(view), view, 0)
     mask = view_finite > 0
     rows, cols = np.nonzero(mask)
@@ -988,6 +991,44 @@ def test_affine_slice_resolves_marker_data_position(projection_mode, margins):
         atol=0.1,  # within a tenth of a pixel
         rtol=0,
     )
+
+
+def test_affine_slice_samples_rgb_channels_independently():
+    """Each channel of an RGB layer is resampled separately and stacked back:
+    the marker of every channel must appear at its own data position in its
+    own channel only."""
+    data = np.zeros((64, 64, 64, 3), dtype=np.float32)
+    markers = [(32, 32, 32), (32, 40, 24), (32, 24, 40)]
+    for channel, marker in enumerate(markers):
+        data[marker + (channel,)] = 1
+    # Shear from a non-displayed data axis into a displayed world axis.
+    # This keeps the data planes axis-aligned, so all three markers share the
+    # sampled plane, while the layer still takes the affine resampling path.
+    affine = np.array(
+        [
+            [1.0, 0.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    )
+    layer = Image(data, affine=affine, interpolation2d='linear', rgb=True)
+    dims = Dims(ndim=3, ndisplay=2, range=_dims_range(layer))
+    # all markers lie in the same data plane along the non-displayed axis
+    dims.set_point(0, layer._data_to_world(markers[0])[0])
+
+    response = layer._slicing_state._make_slice_request(dims)()
+
+    assert response.is_affine_slice
+    assert response.image.view.shape[-1] == 3
+    displayed = response.slice_input.displayed
+    for channel, marker in enumerate(markers):
+        np.testing.assert_allclose(
+            _marker_data_position(response, channel=channel),
+            [marker[d] for d in displayed],
+            atol=0.1,  # within a tenth of a pixel
+            rtol=0,
+        )
 
 
 def test_affine_slice_units_invariance():
