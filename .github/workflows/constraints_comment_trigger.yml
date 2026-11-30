@@ -1,7 +1,9 @@
 name: Upgrade test constraints trigger by comment
 
 on:
-  issue_comment:
+  # The add_eyes job requires the commenter to have the triage role or above
+  # before the called workflow runs.
+  issue_comment:  # zizmor: ignore[dangerous-triggers]
     types: [ created ]
 
 permissions:
@@ -48,7 +50,7 @@ jobs:
             -d '{"content": "eyes"}'
   trigger-benchmarks:
     needs: add_eyes
-    uses: ./.github/workflows/upgrade_test_constraints.yml
+    uses: $/.github/workflows/upgrade_test_constraints.yml
     secrets: inherit
 
   add_rocket:

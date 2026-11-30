@@ -11,5 +11,5 @@ permissions:
 jobs:
   trigger-benchmarks:
     if: github.event.label.name == 'run-benchmarks'
-    uses: ./.github/workflows/benchmarks.yml
+    uses: $/.github/workflows/benchmarks.yml
     secrets: inherit
