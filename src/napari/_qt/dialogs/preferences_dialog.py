@@ -88,6 +88,20 @@ class PreferencesDialog(QDialog):
         self._rebuild_dialog()
 
     def _on_page_changed(self, index: int) -> None:
+        """Show the selected page and update the page-reset button.
+
+        ``self._page_settings`` runs parallel to the rows of ``self._list``
+        and the pages of ``self._stack``. Each entry is either
+        ``(page_name, settings_object)`` or ``None`` for pages with nothing
+        to reset. The "Restore page defaults" button is therefore disabled
+        when:
+
+        * the selected row is the "----Plugin Preferences----" separator
+          (its entry is ``None``), or
+        * ``index`` is out of range, e.g. ``-1``, which is emitted by
+          ``currentRowChanged`` when the list is cleared in
+          ``_rebuild_dialog``.
+        """
         self._stack.setCurrentIndex(index)
         can_restore = (
             0 <= index < len(self._page_settings)
@@ -338,6 +352,38 @@ class PreferencesDialog(QDialog):
 
         return schema, values
 
+    def _confirm_restore(self, title: str, message: str) -> bool:
+        """Ask the user to confirm a restore-defaults action.
+
+        Native dialogs are disabled while the question is shown (this was
+        already the behavior before per-page restore was added). The previous
+        application attribute is always restored afterwards.
+
+        Returns
+        -------
+        bool
+            True if the user chose to restore the defaults.
+        """
+        app = QApplication.instance()
+        attr = Qt.ApplicationAttribute.AA_DontUseNativeDialogs
+        prev = app.testAttribute(attr)
+        app.setAttribute(attr, True)
+        try:
+            response = QMessageBox.question(
+                self,
+                title,
+                message,
+                buttons=QMessageBox.StandardButton.RestoreDefaults
+                | QMessageBox.StandardButton.Cancel,
+                defaultButton=QMessageBox.StandardButton.RestoreDefaults,
+            )
+        finally:
+            app.setAttribute(attr, prev)
+        return response in (
+            QMessageBox.StandardButton.RestoreDefaults,
+            QMessageBox.RestoreDefaults,
+        )
+
     def _restore_page_dialog(self, index: int | None = None) -> None:
         """Launches dialog to confirm restore settings choice for current page."""
         if index is None or isinstance(index, bool):
@@ -349,67 +395,19 @@ class PreferencesDialog(QDialog):
             return
 
         page_name, page_setting = page_info
-
-        prev = QApplication.instance().testAttribute(
-            Qt.ApplicationAttribute.AA_DontUseNativeDialogs
-        )
-        QApplication.instance().setAttribute(
-            Qt.ApplicationAttribute.AA_DontUseNativeDialogs, True
-        )
-
-        message = (
-            'Are you sure you want to restore default settings for '
-            f"'{page_name}'?"
-        )
-
-        buttons = (
-            QMessageBox.StandardButton.RestoreDefaults
-            | QMessageBox.StandardButton.Cancel
-        )
-
-        response = QMessageBox.question(
-            self,
+        if self._confirm_restore(
             'Restore Page Settings',
-            message,
-            buttons=buttons,
-            defaultButton=QMessageBox.StandardButton.RestoreDefaults,
-        )
-
-        QApplication.instance().setAttribute(
-            Qt.ApplicationAttribute.AA_DontUseNativeDialogs, prev
-        )
-        if response in (
-            QMessageBox.StandardButton.RestoreDefaults,
-            QMessageBox.RestoreDefaults,
+            'Are you sure you want to restore default settings for '
+            f"'{page_name}'?",
         ):
             page_setting.reset()
 
     def _restore_default_dialog(self) -> None:
         """Launches dialog to confirm restore settings choice."""
-        prev = QApplication.instance().testAttribute(
-            Qt.ApplicationAttribute.AA_DontUseNativeDialogs
-        )
-        QApplication.instance().setAttribute(
-            Qt.ApplicationAttribute.AA_DontUseNativeDialogs, True
-        )
-
-        response = QMessageBox.question(
-            self,
+        if self._confirm_restore(
             'Restore All Settings',
-            (
-                'Are you sure you want to restore all default settings? '
-                'This will reset all napari and plugin preferences.'
-            ),
-            QMessageBox.StandardButton.RestoreDefaults
-            | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.RestoreDefaults,
-        )
-        QApplication.instance().setAttribute(
-            Qt.ApplicationAttribute.AA_DontUseNativeDialogs, prev
-        )
-        if response in (
-            QMessageBox.StandardButton.RestoreDefaults,
-            QMessageBox.RestoreDefaults,
+            'Are you sure you want to restore all default settings? '
+            'This will reset all napari and plugin preferences.',
         ):
             self._settings.reset()
             for plugin_setting in self._plugin_settings.values():

@@ -146,7 +146,7 @@ def test_plugin_settings_restore_page(mock_pm, pref, monkeypatch):
     captured_title = []
     captured_text = []
 
-    def fake_question(parent, title, text, *, buttons, defaultButton):
+    def fake_question(parent, title, text, buttons, defaultButton):
         captured_title.append(title)
         captured_text.append(text)
         return QMessageBox.StandardButton.RestoreDefaults
@@ -386,7 +386,7 @@ def test_preferences_dialog_restore(qtbot, pref, monkeypatch):
     monkeypatch.setattr(
         QMessageBox,
         'question',
-        lambda *a: QMessageBox.StandardButton.RestoreDefaults,
+        lambda *a, **k: QMessageBox.StandardButton.RestoreDefaults,
     )
     pref._restore_default_dialog()
 
@@ -430,7 +430,7 @@ def test_preferences_dialog_restore_single_page(qtbot, pref, monkeypatch):
     captured_title = []
     captured_text = []
 
-    def fake_question(parent, title, text, *, buttons, defaultButton):
+    def fake_question(parent, title, text, buttons, defaultButton):
         captured_title.append(title)
         captured_text.append(text)
         return QMessageBox.StandardButton.RestoreDefaults
@@ -555,3 +555,19 @@ def test_startup_script_file_extension(pref):
         pref._stack.widget(0).widget().widget.widgets['startup_script']
     )
     assert startup_script_widget.file_filter() == 'File (*.py)'
+
+
+def test_restore_page_invalid_index(pref, monkeypatch):
+    called = []
+    monkeypatch.setattr(
+        QMessageBox, 'question', lambda *a, **k: called.append(True)
+    )
+    # out of range indices are ignored and never open the confirmation
+    pref._restore_page_dialog(index=999)
+    pref._restore_page_dialog(index=-1)
+    assert not called
+
+    # an invalid index also disables the page-reset button
+    pref._on_page_changed(-1)
+    assert not pref._button_restore_page.isEnabled()
+    assert pref._button_restore_page.toolTip() == ''
