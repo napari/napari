@@ -90,7 +90,7 @@ ValidColorCycleArg: TypeAlias = (
     | dict[str, Any]
     | str
     | list[ColorValueParam]
-    | npt.NDArray[Any]
+    | npt.NDArray[np.floating | np.integer | np.str_]
 )
 
 

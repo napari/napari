@@ -134,5 +134,5 @@ ValidCategoricalColormapArg: TypeAlias = (
     CategoricalColormap
     | dict[Any, Any]
     | list[ColorValueParam]
-    | npt.NDArray[Any]
+    | npt.NDArray[np.floating | np.integer | np.str_]
 )
