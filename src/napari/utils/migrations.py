@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, NamedTuple, ParamSpec, Self, TypeVar
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-F = TypeVar('F', bound='Callable[..., Any]')
 P = ParamSpec('P')
 R = TypeVar('R')
 
@@ -238,7 +237,7 @@ def rename_argument(
         )
 
         @wraps(func)
-        def _update_from_dict(*args: Any, **kwargs: Any) -> R:
+        def _update_from_dict(*args: P.args, **kwargs: P.kwargs) -> R:
             if from_name in kwargs:
                 if to_name in kwargs:
                     raise ValueError(
@@ -265,7 +264,7 @@ def _add_deprecated_property(
     legacy_func: Callable[..., Callable[[type], type]] = func
 
     @wraps(func)
-    def _func(*args: Any, **kwargs: Any) -> Any:
+    def _func(*args: Any, **kwargs: Any) -> Callable[[type], type] | type:
         if args or 'obj' in kwargs:
             if args:
                 warnings.warn(
@@ -392,7 +391,7 @@ def deprecated_constructor_arg_by_attr(
         deprecated_constructor_args.append(name)
 
         @wraps(func)
-        def _wrapper(*args: Any, **kwargs: Any) -> R:
+        def _wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
             value = _UNSET
             if name in kwargs:
                 value = kwargs.pop(name)
