@@ -120,6 +120,7 @@ class VispyPointsLayer(VispyBaseLayer):
             # size including the (capped) border, as used for hit-testing
             # TODO: this is probably wrong now that the _view_size_with_border is precomputed
             size = self.layer._view_size_with_border[highlighted]
+            symbol = self.layer.symbol[highlighted]
         else:
             data = np.empty((0, self.layer._slice_input.ndisplay))
             size = 0
