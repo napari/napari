@@ -6,6 +6,11 @@ on:
     branches:
       - main
       - "v*x"
+    # no tests for text-only PRs
+    paths-ignore:
+      - '**.md'
+      - '**.rst'
+      - 'CITATION.cff'
 
 concurrency:
   group: test-${{ github.ref }}
@@ -15,52 +20,8 @@ env:
   COLUMNS: 120
 
 jobs:
-  changes:
-    # What kind of files does the PR touch?
-    #   text     - only *.md, *.rst, CITATION.cff -> no tests
-    #   examples - only examples/ (and text files) -> only the examples test
-    #   code     - anything else -> all tests
-    name: Detect changed files
-    runs-on: ubuntu-slim
-    permissions:
-      pull-requests: read
-    outputs:
-      kind: ${{ steps.kind.outputs.kind }}
-    steps:
-      - name: Classify changed files
-        id: kind
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-
-          # for renamed files, check the old name too
-          if ! files="$(gh api --paginate "/repos/${REPO}/pulls/${PR_NUMBER}/files" \
-              --jq '.[] | .filename, (.previous_filename // empty)')"; then
-            echo "::warning::Could not list the changed files, running all tests"
-            files=""
-          fi
-          not_text="$(grep -Ev '\.(md|rst)$|^CITATION\.cff$' <<< "$files" || true)"
-          not_examples="$(grep -v '^examples/' <<< "$not_text" || true)"
-
-          if [ -z "$files" ]; then
-            kind=code
-          elif [ -z "$not_text" ]; then
-            kind=text
-          elif [ -z "$not_examples" ]; then
-            kind=examples
-          else
-            kind=code
-          fi
-
-          echo "kind=$kind" | tee -a "$GITHUB_OUTPUT"
-
   import_lint:
     name: Import lint
-    needs: changes
-    if: needs.changes.outputs.kind == 'code'
     timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
@@ -100,16 +61,12 @@ jobs:
 
   build_wheel:
     name: Build wheel
-    needs: changes
-    if: needs.changes.outputs.kind != 'text'
     uses: ./.github/workflows/reusable_build_wheel.yml
 
   test_initial:
-    # skipping this also skips the jobs that need it
     name: Initial test
     uses: ./.github/workflows/reusable_run_tox_test.yml
-    needs: [changes, build_wheel]
-    if: needs.changes.outputs.kind == 'code'
+    needs: build_wheel
     strategy:
       fail-fast: false
       matrix:
@@ -210,11 +167,9 @@ jobs:
     uses: ./.github/workflows/reusable_pip_test.yml
 
   test_examples:
-    # also runs on examples-only PRs
     name: test examples
     uses: ./.github/workflows/reusable_run_tox_test.yml
-    needs: [changes, build_wheel, test_initial]
-    if: ${{ !cancelled() && needs.build_wheel.result == 'success' && (needs.test_initial.result == 'success' || needs.changes.outputs.kind == 'examples') }}
+    needs: test_initial
     with:
         toxenv: py312-pyqt6-examples
         timeout: 60
