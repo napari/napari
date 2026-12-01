@@ -1467,12 +1467,16 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
                     raise TypeError(
                         f"Received sequence for argument '{k}', did you mean to specify a 'channel_axis'? "
                     )
-            layer = Image(data, **kwargs)  # pyrefly: ignore [bad-argument-type]
+            layer = Image(
+                data, **kwargs
+            )  # pyrefly: ignore [bad-argument-type]
             self.layers.append(layer)
 
             return layer
 
-        layerdata_list = split_channels(data, channel_axis, **kwargs)  # pyrefly: ignore [bad-argument-type]
+        layerdata_list = split_channels(
+            data, channel_axis, **kwargs
+        )  # pyrefly: ignore [bad-argument-type]
 
         layer_list = [
             Image(image, **i_kwargs) for image, i_kwargs, _ in layerdata_list
@@ -1958,6 +1962,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
             ) from exc
         return layer if isinstance(layer, list) else [layer]
 
+    _add_graph = create_add_method(_Graph)
     add_labels = create_add_method(Labels)
     add_points = create_add_method(Points)
     add_shapes = create_add_method(Shapes)
