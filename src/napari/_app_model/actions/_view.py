@@ -25,6 +25,12 @@ VIEW_SUBMENUS = [
         MenuId.MENUBAR_VIEW,
         SubmenuItem(submenu=MenuId.VIEW_SCALEBAR, title='Scale Bar'),
     ),
+    (
+        MenuId.MENUBAR_VIEW,
+        SubmenuItem(
+            submenu=MenuId.VIEW_COORDINATE_GRID, title='CoordinateGrid'
+        ),
+    ),
 ]
 
 
@@ -110,6 +116,23 @@ toggle_actions = {
             'canvas.overlays.scale_bar.ticks',
         ),
     ],
+    MenuId.VIEW_COORDINATE_GRID: [
+        (
+            'napari.scene.toggle_coordinate_grid',
+            'Toggle Coordinate Grid',
+            'scene.overlays.coordinate_grid.visible',
+        ),
+        (
+            'napari.scene.toggle_coordinate_grid_axis_labels',
+            'Toggle Coordinate Grid Axis Labels',
+            'scene.overlays.coordinate_grid.axis_labels',
+        ),
+        (
+            'napari.scene.toggle_coordinate_grid_tick_labels',
+            'Toggle Coordinate Grid Tick Labels',
+            'scene.overlays.coordinate_grid.tick_labels',
+        ),
+    ],
 }
 
 
@@ -157,6 +180,18 @@ def _get_current_grid_mode(viewer: ViewerModel) -> bool:
 
 
 VIEW_ACTIONS: list[Action] = [
+    ViewerModelToggleAction(
+        id='napari.scene.toggle_crosshair',
+        title='Toggle Crosshair',
+        attribute_path='scene.overlays.crosshair.visible',
+        menus=[
+            {
+                'id': MenuId.MENUBAR_VIEW,
+                'group': MenuGroup.ZOOM,
+                'order': 1,
+            }
+        ],
+    ),
     Action(
         # TODO: this whole action should be replaced with a ViewerModelToggleAction
         #       once their keybinding become settable...
