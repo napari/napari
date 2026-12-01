@@ -117,7 +117,7 @@ class SampleDict(TypedDict):
 
 ArrayBase = TypeAliasType('ArrayBase', np.ndarray)
 
-_GraphData = NewType('GraphData', 'nx.Graph')
+_GraphData = NewType('_GraphData', 'nx.Graph')  # pyrefly: ignore[invalid-argument]
 ImageData = NewType('ImageData', np.ndarray)
 LabelsData = NewType('LabelsData', np.ndarray)
 PointsData = NewType('PointsData', np.ndarray)

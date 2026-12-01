@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -9,7 +9,15 @@ from napari.layers._graph._slice import _GraphSlicingState
 from napari.layers.base import Layer
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    import numpy.typing as npt
+    import pint
     from networkx import Graph as nxGraph
+
+    from napari.layers.utils.plane import ClippingPlane
+    from napari.types import LayerDataType, Matrix2D, Vector1D
+    from napari.utils.transforms import Affine
 
 
 class _Graph(Layer):
@@ -20,7 +28,7 @@ class _Graph(Layer):
     data : nx.Graph, optional
         The graph data to be displayed in the layer. If None, an empty graph is created.
         Each node in the graph must have a 'coordinates' attribute as an array of length D dimensions.
-    ndim : int
+    ndim : int, optional
         Number of dimensions for graph. When data is not None, ndim must be D.
         An empty graph layer can be instantiated with arbitrary ndim.
     affine : n-D array or napari.utils.transforms.Affine
@@ -50,7 +58,7 @@ class _Graph(Layer):
         Name of the layer. If not provided then will be guessed using heuristics.
     opacity : float
         Opacity of the layer visual, between 0.0 and 1.0.
-    projection_mode : str
+    projection_mode : str, optional
         How data outside the viewed dimensions but inside the thick Dims slice will
         be projected onto the viewed dimensions. Must fit to cls._projectionclass.
     rotate : float, 3-tuple of float, or n-D array.
@@ -74,27 +82,31 @@ class _Graph(Layer):
     """
 
     _data: nxGraph
+    _slicing_state: _GraphSlicingState
 
     def __init__(
         self,
-        data=None,
-        ndim=None,
+        data: nxGraph | None = None,
+        ndim: int | None = None,
         *,
-        affine=None,
-        axis_labels=None,
-        blending='translucent',
-        cache=True,
-        experimental_clipping_planes=None,
-        metadata=None,
-        name=None,
-        opacity=1.0,
-        projection_mode=None,
-        rotate=None,
-        scale=None,
-        shear=None,
-        translate=None,
-        units=None,
-        visible=True,
+        affine: npt.ArrayLike | Affine | None = None,
+        axis_labels: Sequence[str] | None = None,
+        blending: str = 'translucent',
+        cache: bool = True,
+        experimental_clipping_planes: dict
+        | ClippingPlane
+        | Sequence[ClippingPlane | dict]
+        | None = None,
+        metadata: dict | None = None,
+        name: str | None = None,
+        opacity: float = 1.0,
+        projection_mode: str | None = None,
+        rotate: float | Vector1D | Matrix2D | None = None,
+        scale: Vector1D | None = None,
+        shear: Vector1D | Matrix2D | None = None,
+        translate: Vector1D | None = None,
+        units: Sequence[str | pint.Unit] | None = None,
+        visible: bool = True,
     ) -> None:
 
         data, ndim = fix_graph_data(data, ndim)
@@ -155,10 +167,12 @@ class _Graph(Layer):
 
         return np.vstack([min_coords, max_coords])
 
-    def _get_layer_slicing_state(self, data, cache) -> _GraphSlicingState:
+    def _get_layer_slicing_state(
+        self, data: LayerDataType, cache: bool
+    ) -> _GraphSlicingState:
         return _GraphSlicingState(self, data, cache)
 
-    def _get_state(self) -> dict:
+    def _get_state(self) -> dict[str, Any]:
         state = self._get_base_state()
         state.update({'data': self.data, 'ndim': self.ndim})
         return state
@@ -171,5 +185,5 @@ class _Graph(Layer):
         thumbnail[..., 3] = self.opacity
         self.thumbnail = thumbnail
 
-    def _get_value(self, position):
+    def _get_value(self, position: npt.ArrayLike) -> None:
         return None
