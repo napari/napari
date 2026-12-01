@@ -19,9 +19,7 @@ class _VispyGraphLayer(VispyBaseLayer):
 
         super().__init__(
             layer,
-            _GraphVisual(
-                font_info
-            ),  # pyrefly: ignore [bad-argument-type] # type: ignore[reportArgumentType]
+            _GraphVisual(font_info),  # pyrefly: ignore [bad-argument-type] # type: ignore[reportArgumentType]
             font_info=font_info,
         )
 

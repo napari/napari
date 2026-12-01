@@ -8,8 +8,9 @@ from napari._vispy.visuals.clipping_planes_mixin import ClippingPlanesMixin
 from napari._vispy.visuals.markers import Markers
 
 if TYPE_CHECKING:
-    from napari._vispy.utils.qt_font import FontInfo
     from vispy.visuals import LineVisual
+
+    from napari._vispy.utils.qt_font import FontInfo
 
 
 class _GraphVisual(ClippingPlanesMixin, Compound):
