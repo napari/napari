@@ -92,7 +92,7 @@ class NapariSceneCanvas(SceneCanvas_):
 
     def _process_mouse_event(self, event: MouseEvent) -> None:
         """Ignore mouse wheel events which have modifiers."""
-        if event.type == 'mouse_wheel' and len(event.modifiers) > 0:
+        if event.type == 'mouse_wheel' and len(event.modifier_keys) > 0:
             return
         if event.handled:
             return
@@ -648,7 +648,7 @@ class VispyCanvas:
             warnings.simplefilter('ignore', FutureWarning)
             # Update the cursor position
             self.viewer.cursor._view_direction = napari_event.view_direction
-            self.viewer.cursor.position = tuple(napari_event.position)
+            self.viewer.cursor.position = tuple(napari_event.world_position)
 
         # Put a read only wrapper on the event
         read_only_event = ReadOnlyWrapper(

@@ -89,7 +89,7 @@ class MouseEvent(BaseModel):
     type: MouseEventType
     button: int | None = None
     buttons: tuple[int, ...] = ()
-    modifier_keys: tuple[KeyMod, ...] = ()
+    modifier_keys: KeyMod = KeyMod.NONE
     delta: tuple[float, float] | None = None
     press_event: MouseEvent | None = None
 
