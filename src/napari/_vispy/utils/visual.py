@@ -67,7 +67,6 @@ from napari.layers import (
     Tracks,
     Vectors,
 )
-
 from napari.layers._graph._graph import _Graph
 
 if TYPE_CHECKING:

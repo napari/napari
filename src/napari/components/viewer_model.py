@@ -47,7 +47,6 @@ from napari.errors import (
     ReaderPluginError,
 )
 from napari.layers import (
-    _Graph,
     Image,
     Labels,
     Layer,
@@ -56,6 +55,7 @@ from napari.layers import (
     Surface,
     Tracks,
     Vectors,
+    _Graph,
 )
 from napari.layers._scalar_field import ScalarFieldBase
 from napari.layers._source import Source, layer_source
@@ -1467,16 +1467,12 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
                     raise TypeError(
                         f"Received sequence for argument '{k}', did you mean to specify a 'channel_axis'? "
                     )
-            layer = Image(
-                data, **kwargs
-            )  # pyrefly: ignore [bad-argument-type]
+            layer = Image(data, **kwargs)  # pyrefly: ignore [bad-argument-type]
             self.layers.append(layer)
 
             return layer
 
-        layerdata_list = split_channels(
-            data, channel_axis, **kwargs
-        )  # pyrefly: ignore [bad-argument-type]
+        layerdata_list = split_channels(data, channel_axis, **kwargs)  # pyrefly: ignore [bad-argument-type]
 
         layer_list = [
             Image(image, **i_kwargs) for image, i_kwargs, _ in layerdata_list

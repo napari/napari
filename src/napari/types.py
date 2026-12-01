@@ -36,7 +36,6 @@ __all__ = [
     'AugmentedWidget',
     'ExcInfo',
     'FullLayerData',
-    '_GraphData',
     'ImageData',
     'LabelsData',
     'LayerData',
@@ -56,6 +55,7 @@ __all__ = [
     'VectorsData',
     'WidgetCallable',
     'WriterFunction',
+    '_GraphData',
 ]
 
 # This is a WOEFULLY inadequate stub for a duck-array type.
