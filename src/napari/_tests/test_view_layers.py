@@ -131,8 +131,8 @@ def test_signature(layer):
     method_name = get_add_method_name(layer)
     method = getattr(Viewer, method_name)
 
-    class_parameters = inspect.signature(layer.__init__).parameters
-    method_parameters = inspect.signature(method).parameters
+    class_parameters = dict(inspect.signature(layer.__init__).parameters)
+    method_parameters = dict(inspect.signature(method).parameters)
 
     fail_msg = f"signatures don't match for class {name}"
     if name == 'Image':
