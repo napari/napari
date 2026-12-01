@@ -20,7 +20,6 @@ from vispy.util.event import Event as VispyEvent
 from napari._vispy.camera import VispyCamera
 from napari._vispy.mouse_event import NapariMouseEvent
 from napari._vispy.overlays.base import (
-    VispyCanvasOverlay,
     VispyTiledCanvasOverlay,
 )
 from napari._vispy.utils.cursor import (
@@ -489,9 +488,10 @@ class VispyCanvas:
         self, zoom_area: tuple[tuple[float, float], tuple[float, float]]
     ) -> None:
         """Update zoom level."""
-        box_size_canvas = np.abs(
-            np.diff(self.viewer.canvas.overlays._zoom_box.position, axis=0)
+        zoom_box = cast(
+            TiledCanvasOverlay, self.viewer.canvas.overlays._zoom_box
         )
+        box_size_canvas = np.abs(np.diff(zoom_box.position, axis=0))
         box_center_world = tuple(np.mean(zoom_area, axis=0))
         ratio = np.min(self._current_viewbox_size / box_size_canvas)
         self.viewer.scene.camera.zoom = self.viewer.scene.camera.zoom * np.min(
@@ -638,7 +638,7 @@ class VispyCanvas:
 
         event.handled = napari_event.handled
 
-    def _on_mouse_leave(self, event=None) -> None:
+    def _on_mouse_leave(self, event: MouseEvent | None = None) -> None:
         """Called by qt whenever the mouse leaves the canvas, so we can do somethign about it."""
         # TODO: should we actually just send a NapariMouseEvent with pos = None?
         #       This way, mousemaproviders would be able to handle it either as a normal mouse_move
@@ -780,6 +780,10 @@ class VispyCanvas:
         # sync all cameras
         for camera in (self.camera, *self.grid_cameras):
             camera.on_draw(event)
+
+        # A resize repaints, so defer slicing as necessary
+        if self.viewer._slicing_deferred:
+            return
 
         # The canvas corners in full world coordinates (i.e. across all layers).
         viewbox_corners_world = self._viewbox_corners_in_world
@@ -1201,9 +1205,11 @@ class VispyCanvas:
 
         self._update_tiled_overlay_positions()
 
-    def _get_ordered_visible_canvas_overlays(
+    def _get_ordered_visible_tiled_overlays(
         self,
-    ) -> Iterator[tuple[CanvasOverlay, VispyCanvasOverlay, int | None]]:
+    ) -> Iterator[
+        tuple[TiledCanvasOverlay, VispyTiledCanvasOverlay, int | None]
+    ]:
         """
         Iterator over visible canvas overlays by grid viewbox, in tiling order.
 
@@ -1220,7 +1226,7 @@ class VispyCanvas:
         ) -> TypeGuard[TiledCanvasOverlay]:
             return overlay.visible and isinstance(overlay, TiledCanvasOverlay)
 
-        def is_gridded(overlay: CanvasOverlay) -> bool:
+        def is_gridded(overlay: TiledCanvasOverlay) -> bool:
             return bool(
                 overlay.gridded
                 and self.viewer.canvas.grid.enabled
@@ -1235,7 +1241,9 @@ class VispyCanvas:
                 and is_visible_tileable(overlay)
                 and not is_gridded(overlay)
             ):
-                vispy_overlay = cast('VispyCanvasOverlay', vispy_overlays[0])
+                vispy_overlay = cast(
+                    VispyTiledCanvasOverlay, vispy_overlays[0]
+                )
                 yield overlay, vispy_overlay, None
 
         # then gridded viewer overlays and layer overlays, by viewbox, in order
@@ -1270,7 +1278,7 @@ class VispyCanvas:
                         # them once it is done
                         continue
                     vispy_overlay = cast(
-                        'VispyCanvasOverlay', vispy_overlays[viewbox_idx]
+                        VispyTiledCanvasOverlay, vispy_overlays[viewbox_idx]
                     )
                     yield overlay, vispy_overlay, view
 
@@ -1279,7 +1287,11 @@ class VispyCanvas:
             # some cases
             overlays_by_tiling_order: dict[
                 str,
-                list[tuple[CanvasOverlay, VispyCanvasOverlay, int | None]],
+                list[
+                    tuple[
+                        TiledCanvasOverlay, VispyTiledCanvasOverlay, int | None
+                    ]
+                ],
             ] = {'direct': [], 'reversed': []}
 
             # layer overlays are always "gridded"
@@ -1293,7 +1305,9 @@ class VispyCanvas:
                     if not isinstance(overlay, CanvasOverlay):
                         continue
                     if layer.visible and is_visible_tileable(overlay):
-                        canvas_visual = cast(VispyCanvasOverlay, vispy_overlay)
+                        canvas_visual = cast(
+                            VispyTiledCanvasOverlay, vispy_overlay
+                        )
                         if (
                             '_left' in overlay.position
                             and getattr(
@@ -1327,7 +1341,7 @@ class VispyCanvas:
             overlay,
             vispy_overlay,
             view,
-        ) in self._get_ordered_visible_canvas_overlays():
+        ) in self._get_ordered_visible_tiled_overlays():
             x_offset_total.setdefault(
                 view, dict.fromkeys(CanvasPosition, x_padding)
             )
@@ -1520,7 +1534,7 @@ class VispyCanvas:
                 vispy_layer.node.parent = view.scene
 
     @property
-    def _current_viewbox_size(self) -> tuple[float, float]:
+    def _current_viewbox_size(self) -> tuple[int, int]:
         """Get the actual size of the viewboxes in pixels.
 
         If grid is not enabled, this returns the size of the canvas.
