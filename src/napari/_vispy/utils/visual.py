@@ -32,6 +32,7 @@ from napari._vispy.overlays.scale_bar import VispyScaleBarOverlay
 from napari._vispy.overlays.scene_axes import VispySceneAxesOverlay
 from napari._vispy.overlays.text import (
     VispyCurrentSliceOverlay,
+    VispyDimsDisplayedOverlay,
     VispyLayerNameOverlay,
     VispyTextOverlay,
 )
@@ -44,6 +45,7 @@ from napari.components.overlays import (
     CoordinateGridOverlay,
     CrosshairOverlay,
     CurrentSliceOverlay,
+    DimsDisplayedOverlay,
     LabelsBrushStrokeOverlay,
     LabelsPolygonOverlay,
     LayerNameOverlay,
@@ -65,7 +67,6 @@ from napari.layers import (
     Tracks,
     Vectors,
 )
-
 from napari.layers._graph._graph import _Graph
 
 if TYPE_CHECKING:
@@ -99,6 +100,7 @@ overlay_to_visual: dict[type[Overlay], type[VispyBaseOverlay]] = {
     ZoomOverlay: VispyZoomOverlay,
     LayerNameOverlay: VispyLayerNameOverlay,
     CurrentSliceOverlay: VispyCurrentSliceOverlay,
+    DimsDisplayedOverlay: VispyDimsDisplayedOverlay,
     ColorBarOverlay: VispyColorBarOverlay,
 }
 

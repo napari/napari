@@ -1,9 +1,11 @@
 from __future__ import annotations
+
 from typing import TYPE_CHECKING
+
+import numpy as np
 
 from napari._vispy.layers.base import VispyBaseLayer
 from napari._vispy.utils.qt_font import FontInfo
-import numpy as np
 from napari._vispy.visuals._graph import _GraphVisual
 
 if TYPE_CHECKING:
@@ -17,9 +19,7 @@ class _VispyGraphLayer(VispyBaseLayer):
 
         super().__init__(
             layer,
-            _GraphVisual(
-                font_info
-            ),  # pyrefly: ignore [bad-argument-type] # type: ignore[reportArgumentType]
+            _GraphVisual(font_info),  # pyrefly: ignore [bad-argument-type] # type: ignore[reportArgumentType]
             font_info=font_info,
         )
 

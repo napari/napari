@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from qtpy.QtWidgets import QFrame, QStackedWidget
 
+from napari._qt.layer_controls._qt_graph_controls import _QtGraphControls
 from napari._qt.layer_controls.dynamic.qt_dynamic_layer_controls import (
     QtDynamicLayerControls,
 )
@@ -14,7 +15,6 @@ from napari._qt.layer_controls.qt_shapes_controls import QtShapesControls
 from napari._qt.layer_controls.qt_surface_controls import QtSurfaceControls
 from napari._qt.layer_controls.qt_tracks_controls import QtTracksControls
 from napari._qt.layer_controls.qt_vectors_controls import QtVectorsControls
-from napari._qt.layer_controls._qt_graph_controls import _QtGraphControls
 from napari.layers import (
     Image,
     Labels,
