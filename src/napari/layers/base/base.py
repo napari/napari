@@ -1520,7 +1520,7 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
         # used in Points and Shapes.
         if self.mode != 'pan_zoom':
             self._value = value
-        return value  # pyrefly: ignore [bad-return]
+        return value
 
     @abstractmethod
     def _iter_values_along_ray(
