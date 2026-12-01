@@ -264,7 +264,7 @@ class TestQContrastLimitsPopup:
         assert widget.slider.maximum() == 25
 
         widget._reset()
-        assert image.contrast_limits == [0, 255]
+        assert image.contrast_limits == (0, 255)
         assert widget.slider.maximum() == 255
 
     def test_popup_opens_with_histogram(self, qtbot: QtBot) -> None:

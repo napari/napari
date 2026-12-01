@@ -90,7 +90,7 @@ class Image(IntensityVisualizationMixin, ScalarFieldBase):
         colormap and the second item must be a Colormap. If a dict, the key must
         be a string to assign as a name to a colormap and the value must be a
         Colormap.
-    contrast_limits : list (2,)
+    contrast_limits : tuple (2,) of float
         Intensity value limits to be used for determining the minimum and maximum colormap bounds for
         luminance images. If not passed, they will be calculated as the min and max intensity value of
         the image.
@@ -211,10 +211,10 @@ class Image(IntensityVisualizationMixin, ScalarFieldBase):
         rgb the colormap is ignored.
     colormaps : tuple of str
         Names of the available colormaps.
-    contrast_limits : list (2,) of float
+    contrast_limits : tuple (2,) of float
         Color limits to be used for determining the colormap bounds for
         luminance images. If the image is rgb the contrast_limits is ignored.
-    contrast_limits_range : list (2,) of float
+    contrast_limits_range : tuple (2,) of float
         Range for the color limits for luminance images. If the image is
         rgb the contrast_limits_range is ignored.
     auto_contrast : bool
@@ -355,8 +355,7 @@ class Image(IntensityVisualizationMixin, ScalarFieldBase):
                 self.contrast_limits_range = self._calc_data_range()
         else:
             self.contrast_limits_range = contrast_limits
-        self._contrast_limits: tuple[float, float] = self.contrast_limits_range
-        self.contrast_limits = self._contrast_limits
+        self.contrast_limits = self.contrast_limits_range
         self.auto_contrast = auto_contrast
 
         if iso_threshold is None:
