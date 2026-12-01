@@ -14,12 +14,14 @@ if TYPE_CHECKING:
 
 class _VispyGraphLayer(VispyBaseLayer):
     def __init__(self, layer: _Graph, font_info: FontInfo) -> None:
-        node: _GraphVisual
+        _node: _GraphVisual
         layer: _Graph
 
         super().__init__(
             layer,
-            _GraphVisual(font_info),  # pyrefly: ignore [bad-argument-type] # type: ignore[reportArgumentType]
+            _GraphVisual(
+                font_info
+            ),  # pyrefly: ignore [bad-argument-type] # type: ignore[reportArgumentType]
             font_info=font_info,
         )
 

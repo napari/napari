@@ -3,13 +3,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from vispy.scene.visuals import Compound, Line
-from vispy.visuals import LineVisual
 
 from napari._vispy.visuals.clipping_planes_mixin import ClippingPlanesMixin
 from napari._vispy.visuals.markers import Markers
 
 if TYPE_CHECKING:
     from napari._vispy.utils.qt_font import FontInfo
+    from vispy.visuals import LineVisual
 
 
 class _GraphVisual(ClippingPlanesMixin, Compound):
