@@ -27,7 +27,7 @@ with open(tmpl_path) as f:
     template = f.read()
 
 
-def get_add_method_name(cls: type, name: str | None = None) -> str:
+def get_add_method_name(cls: Callable[P, L], name: str | None = None) -> str:
     """
     Get the name of the method used to add a layer to the viewer.
 
