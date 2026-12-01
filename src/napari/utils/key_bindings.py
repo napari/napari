@@ -269,7 +269,7 @@ def bind_key(
     return unbound
 
 
-def _vispy_to_appmodel_mods(modifiers):
+def _vispy_to_appmodel_mods(modifiers: Sequence[keys.Key]) -> KeyMod:
     keymod = KeyMod.NONE
 
     for key in modifiers:
@@ -278,7 +278,7 @@ def _vispy_to_appmodel_mods(modifiers):
     return keymod
 
 
-def _appmodel_to_vispy_mods(keymod):
+def _appmodel_to_vispy_mods(keymod: KeyMod) -> list[keys.Key]:
     modifiers = []
 
     for key, val in _VISPY_MODS.items():

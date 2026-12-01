@@ -1,4 +1,3 @@
-import numpy as np
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QWidget,
@@ -57,10 +56,10 @@ class QtBrushSizeSliderControl(QtWidgetControlsBase):
         """Receive layer model brush size change event and update the slider."""
         with qt_signals_blocked(self.brush_size_slider):
             value = self._layer.brush_size
-            value = np.maximum(1, int(value))
+            value = max(1, value)
             if value > self.brush_size_slider.maximum():
                 self.brush_size_slider.setMaximum(int(value))
-            self.brush_size_slider.setValue(value)
+            self.brush_size_slider.setValue(int(value))
 
     def get_widget_controls(
         self,
