@@ -599,7 +599,7 @@ class VispyCanvas:
 
         event.handled = napari_event.handled
 
-    def _on_mouse_leave(self, event=None) -> None:
+    def _on_mouse_leave(self, event: MouseEvent | None = None) -> None:
         """Called by qt whenever the mouse leaves the canvas, so we can do somethign about it."""
         # TODO: should we actually just send a NapariMouseEvent with pos = None?
         #       This way, mousemaproviders would be able to handle it either as a normal mouse_move
@@ -741,6 +741,10 @@ class VispyCanvas:
         # sync all cameras
         for camera in (self.camera, *self.grid_cameras):
             camera.on_draw(event)
+
+        # A resize repaints, so defer slicing as necessary
+        if self.viewer._slicing_deferred:
+            return
 
         # The canvas corners in full world coordinates (i.e. across all layers).
         viewbox_corners_world = self._viewbox_corners_in_world
@@ -1175,7 +1179,7 @@ class VispyCanvas:
         """
 
         def is_visible_tileable(overlay: Overlay) -> TypeGuard[CanvasOverlay]:
-            return bool(
+            return (
                 isinstance(overlay, CanvasOverlay)
                 and overlay.visible
                 and overlay.position in list(CanvasPosition)
@@ -1484,7 +1488,7 @@ class VispyCanvas:
                 vispy_layer.node.parent = view.scene
 
     @property
-    def _current_viewbox_size(self) -> tuple[float, float]:
+    def _current_viewbox_size(self) -> tuple[int, int]:
         """Get the actual size of the viewboxes in pixels.
 
         If grid is not enabled, this returns the size of the canvas.
