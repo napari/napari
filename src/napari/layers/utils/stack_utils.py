@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import itertools
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pint
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _zarr_to_dask(array):
+def _zarr_to_dask(array: Any) -> Any:
     if hasattr(array, '__module__') and array.__module__.startswith('zarr'):
         import dask.array as da
 
@@ -31,7 +31,9 @@ def _zarr_to_dask(array):
     return array
 
 
-def _prepare_rgb_channels(data, channel_axis: int):
+def _prepare_rgb_channels(
+    data: Any, channel_axis: int
+) -> tuple[Any, int | None]:
     """Return channel-last RGB data and the axis, if any, to split."""
     pyramid = isinstance(data, (list, tuple, MultiScaleData))
     shape = list((data[0] if pyramid else data).shape)
@@ -44,7 +46,7 @@ def _prepare_rgb_channels(data, channel_axis: int):
     ):
         return data, channel_axis
 
-    def move_channel_last(array):
+    def move_channel_last(array: Any) -> Any:
         if channel_axis in (-1, array.ndim - 1):
             return array
         if _check_xarray(array).has_dims:
