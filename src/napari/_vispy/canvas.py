@@ -81,7 +81,7 @@ class NapariSceneCanvas(SceneCanvas_):
 
     def _process_mouse_event(self, event: MouseEvent) -> None:
         """Ignore mouse wheel events which have modifiers."""
-        if event.type == 'mouse_wheel' and len(event.modifiers) > 0:
+        if event.type == 'mouse_wheel' and len(event.modifier_keys) > 0:
             return
         if event.handled:
             return
@@ -585,7 +585,7 @@ class VispyCanvas:
 
         # Update the cursor position
         self.viewer.cursor._view_direction = view_direction
-        self.viewer.cursor.position = world_position
+        self.viewer.cursor.position = tuple(float(x) for x in world_position)
 
         # Put a read only wrapper on the event
         read_only_event = ReadOnlyWrapper(
@@ -599,7 +599,7 @@ class VispyCanvas:
 
         event.handled = napari_event.handled
 
-    def _on_mouse_leave(self, event=None) -> None:
+    def _on_mouse_leave(self, event: MouseEvent | None = None) -> None:
         """Called by qt whenever the mouse leaves the canvas, so we can do somethign about it."""
         # TODO: should we actually just send a NapariMouseEvent with pos = None?
         #       This way, mousemaproviders would be able to handle it either as a normal mouse_move
@@ -1488,7 +1488,7 @@ class VispyCanvas:
                 vispy_layer.node.parent = view.scene
 
     @property
-    def _current_viewbox_size(self) -> tuple[float, float]:
+    def _current_viewbox_size(self) -> tuple[int, int]:
         """Get the actual size of the viewboxes in pixels.
 
         If grid is not enabled, this returns the size of the canvas.

@@ -1204,7 +1204,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         self,
         canvas_position: tuple[int, int],
         viewbox: tuple[int, int] = (0, 0),
-    ) -> tuple[float, ...]:
+    ) -> np.ndarray[tuple[int], np.dtype[np.floating]]:
         """Convert canvas pixel position to world coordinates.
 
         The position is calculated on a plane parallel to the screen and passing
@@ -1242,7 +1242,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         position_world = list(self.dims.point)
         for i, d in enumerate(displayed):
             position_world[d] = world_displayed[i]
-        return tuple(position_world)
+        return np.array(position_world)
 
     def world_to_canvas(
         self,
