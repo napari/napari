@@ -62,7 +62,7 @@ if TYPE_CHECKING:
     from vispy.util.event import EmitterGroup
 
     from napari._vispy.layers.base import VispyBaseLayer
-    from napari._vispy.mouse_event import VectorF64
+    from napari._vispy.mouse_event import Vector
     from napari._vispy.overlays.base import VispyBaseOverlay
     from napari.components import ViewerModel
     from napari.components.overlays import BrushCircleOverlay, Overlay
@@ -403,7 +403,7 @@ class VispyCanvas:
         layer.events.brush_size.connect(self._on_cursor)
         layer.events.brush_size_is_canvas_pixels.connect(self._on_cursor)
 
-    def _on_active_layer_change(self, event=None) -> None:
+    def _on_active_layer_change(self) -> None:
         """Track the active layer and rewire its mode event to refresh the cursor."""
         # at this point, self._active_layer holds the *previously* active layer;
         # we know that's changed so we make its overlays invisible and disconnect
@@ -1333,7 +1333,9 @@ class VispyCanvas:
             yield from reversed(overlays_by_tiling_order['reversed'])
             yield from overlays_by_tiling_order['direct']
 
-    def _update_tiled_overlay_positions(self, event: Event | None = None):
+    def _update_tiled_overlay_positions(
+        self, event: Event | None = None
+    ) -> None:
         x_padding, y_padding = self.viewer.canvas.overlay_tiling.padding
         x_offset_total = {}
         y_offset_total = {}
@@ -1408,7 +1410,7 @@ class VispyCanvas:
 
     def _calculate_view_direction(
         self, event_pos: np.ndarray[tuple[int], np.dtype[np.number]]
-    ) -> VectorF64 | None:
+    ) -> Vector | None:
         """calculate view direction by ray shot from the camera"""
         # this method is only implemented for 3 dimension
         if self.viewer.dims.ndisplay == 2:

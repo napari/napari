@@ -7,7 +7,7 @@ from vispy.app.canvas import MouseEvent
 if TYPE_CHECKING:
     import numpy as np
 
-    VectorF64: TypeAlias = np.ndarray[tuple[int], np.dtype[np.float64]]
+    Vector: TypeAlias = np.ndarray[tuple[int], np.dtype[np.floating]]
 
 
 class NapariMouseEvent(MouseEvent):
@@ -36,10 +36,10 @@ class NapariMouseEvent(MouseEvent):
     def __init__(
         self,
         event: MouseEvent,
-        view_direction: VectorF64 | None,
-        up_direction: VectorF64 | None,
+        view_direction: Vector | None,
+        up_direction: Vector | None,
         camera_zoom: float,
-        position: VectorF64,
+        position: Vector,
         dims_displayed: list[int],
         dims_point: list[float],
         viewbox: tuple[int, int],

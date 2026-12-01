@@ -603,7 +603,7 @@ class Labels(ScalarFieldBase):
 
     @brush_size_is_canvas_pixels.setter
     def brush_size_is_canvas_pixels(self, value: bool) -> None:
-        self._brush_size_is_canvas_pixels = bool(value)
+        self._brush_size_is_canvas_pixels = value
         self.events.brush_size_is_canvas_pixels()
 
     def _get_brush_size_canvas(self, zoom: float | None) -> float:
