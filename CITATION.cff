@@ -494,6 +494,10 @@ authors:
   family-names: Nikam
   alias: adityaanikam
   affiliation: Pune University
+- given-names: Brian
+  family-names: Northan
+  affiliation: True North Intelligent Algorithms
+  alias: bnorthan
 - given-names: Horst A.
   family-names: Obenhaus
   affiliation: Kavli Institute for Systems Neuroscience at NTNU, Trondheim, Norway
@@ -518,6 +522,10 @@ authors:
   affiliation: Georg-August-Universität Göttingen
   orcid: https://orcid.org/0000-0001-6562-7187
   alias: constantinpape
+- given-names: Jaesung
+  family-names: Park
+  affiliation: Nexon Korea
+  alias: jaesungkr
 - given-names: Yann
   family-names: Pellegrini
   alias: Yann-P
