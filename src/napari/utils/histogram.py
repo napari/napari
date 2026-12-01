@@ -482,13 +482,14 @@ def _prune_tokens() -> None:
 
 
 def histogram_fingerprint(
-    layer: Image | Surface, mode: Literal['canvas', 'full'] | None = None
+    layer: IntensityVisualizationMixin,
+    mode: Literal['canvas', 'full'] | None = None,
 ) -> dict[str, Any] | None:
     """Compute the histogram fingerprint, uniquely identifying a computable histogram.
 
     Parameters
     ----------
-    layer : Image | Surface
+    layer : IntensityVisualizationMixin
         The layer the histogram is computed for.
     mode : {'canvas', 'full'}, optional
         The computation mode. Defaults to the mode of the layer histogram
@@ -512,14 +513,11 @@ def histogram_fingerprint(
             )
             return {
                 'mode': mode,
-                'bins': int(model.bins),
-                'max_samples': int(model.max_samples),
-                'log_scale': bool(model.log_scale),
-                'rgb': bool(getattr(layer, 'rgb', False)),
-                'contrast_limits_range': (
-                    float(layer.contrast_limits_range[0]),
-                    float(layer.contrast_limits_range[1]),
-                ),
+                'bins': model.bins,
+                'max_samples': model.max_samples,
+                'log_scale': model.log_scale,
+                'rgb': getattr(layer, 'rgb', False),
+                'contrast_limits_range': layer.contrast_limits_range,
                 'source': _object_token(source),
             }
     except (AttributeError, IndexError, KeyError, TypeError, ValueError):
