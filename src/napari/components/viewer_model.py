@@ -1242,7 +1242,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         position_world = list(self.dims.point)
         for i, d in enumerate(displayed):
             position_world[d] = world_displayed[i]
-        return tuple(position_world)
+        return np.array(position_world)
 
     def world_to_canvas(
         self,

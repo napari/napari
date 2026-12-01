@@ -1469,7 +1469,7 @@ class VispyCanvas:
                 vispy_layer.node.parent = view.scene
 
     @property
-    def _current_viewbox_size(self) -> tuple[float, float]:
+    def _current_viewbox_size(self) -> tuple[int, int]:
         """Get the actual size of the viewboxes in pixels.
 
         If grid is not enabled, this returns the size of the canvas.
