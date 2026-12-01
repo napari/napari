@@ -117,20 +117,17 @@ class VispyPointsLayer(VispyBaseLayer):
             ]
             if data.ndim == 1:
                 data = np.expand_dims(data, axis=0)
-            size = self.layer.size[highlighted]
-            border_width = self.layer.border_width[highlighted]
-            if self.layer.border_width_is_relative:
-                border_width = border_width * size
-            symbol = self.layer.symbol[highlighted]
+            # size including the (capped) border, as used for hit-testing
+            # TODO: this is probably wrong now that the _view_size_with_border is precomputed
+            size = self.layer._view_size_with_border[highlighted]
         else:
             data = np.empty((0, self.layer._slice_input.ndisplay))
             size = 0
             symbol = ['o']
-            border_width = np.empty(0)
 
         scale = abs(self.layer.scale[-1])
         highlight_thickness = settings.appearance.highlight.highlight_thickness
-        scaled_size = (size + border_width) * scale
+        scaled_size = size * scale
         # cap scaled_highlight to the marker size, cause otherwise we get strange effects
         # in the shaders which result in unbound growth of highlights)
         scaled_highlight = np.minimum(
