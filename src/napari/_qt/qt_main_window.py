@@ -31,9 +31,9 @@ from qtpy.QtCore import (
     QRect,
     QSize,
     Qt,
-    Slot,
+    Signal,
 )
-from qtpy.QtGui import QImage
+from qtpy.QtGui import QImage, QShortcut
 from qtpy.QtWidgets import (
     QApplication,
     QDialog,
@@ -41,7 +41,6 @@ from qtpy.QtWidgets import (
     QHBoxLayout,
     QMainWindow,
     QMenu,
-    QShortcut,
     QToolTip,
     QWidget,
 )
@@ -122,6 +121,8 @@ class _QtMainWindow(QMainWindow):
     # IPython usage. When you activate IPython, it will appear that there are
     # *no* active windows, so we want to track the most recently active windows
     _instances: ClassVar[list[_QtMainWindow]] = []
+
+    _show_notification = Signal(Notification)
 
     # `window` is passed through on construction, so it's available to a window
     # provider for dependency injection
@@ -215,6 +216,7 @@ class _QtMainWindow(QMainWindow):
         )
 
         self._command_palette = QCommandPalette(self)
+        self._show_notification.connect(self._show_notification_impl)
 
     def _get_window_icon(self) -> str:
         if hasattr(self, '_window_icon'):
@@ -287,7 +289,8 @@ class _QtMainWindow(QMainWindow):
             e.type() == QEvent.Type.ToolTip
             and self._qt_viewer.viewer.tooltip.visible
         ):
-            pnt = e.globalPosition().toPoint()
+            # ToolTip events are QHelpEvent, which only provides globalPos()
+            pnt = e.globalPos()
             rect = QRect(pnt.x() - 5, pnt.y() - 5, 10, 10)
             QToolTip.showText(
                 pnt, self._qt_viewer.viewer.tooltip.text, self, rect
@@ -342,14 +345,14 @@ class _QtMainWindow(QMainWindow):
                     rect = self.geometry()
                     # set mouse-sensitive zone to trigger showing the menubar
                     rect.setHeight(25)
-                    if rect.contains(event.globalPos()):
+                    if rect.contains(event.globalPosition().toPoint()):
                         self.menuBar().show()
                 else:
                     rect = QRect(
                         self.menuBar().mapToGlobal(QPoint(0, 0)),
                         self.menuBar().size(),
                     )
-                    if not rect.contains(event.globalPos()):
+                    if not rect.contains(event.globalPosition().toPoint()):
                         self.menuBar().hide()
             elif event.type() == QEvent.Type.Leave and source is self:
                 self.menuBar().hide()
@@ -618,6 +621,16 @@ class _QtMainWindow(QMainWindow):
             if isinstance(dock, QWidget) and dock.isFloating():
                 dock.setFloating(False)
 
+        canvas_native = self._qt_viewer.canvas.native
+        for notification in list(NapariQtNotification._instances):
+            try:
+                parent = notification.parent()
+            except RuntimeError:
+                NapariQtNotification._instances.remove(notification)
+                continue
+            if parent is canvas_native:
+                notification.close(start_next=False)
+
         self._save_current_window_settings()
 
         # On some versions of Darwin, exiting while fullscreen seems to tickle
@@ -660,11 +673,17 @@ class _QtMainWindow(QMainWindow):
         self.menuBar().setVisible(not self._toggle_menubar_visibility)
         return self._toggle_menubar_visibility
 
-    @staticmethod
-    @Slot(Notification)
-    def show_notification(notification: Notification):
-        """Show notification coming from a thread."""
-        NapariQtNotification.show_notification(notification)
+    def _show_notification_in_main_thread(
+        self, notification: Notification
+    ) -> None:
+        """Show notification in the main thread."""
+        self._show_notification.emit(notification)
+
+    def _show_notification_impl(self, notification: Notification) -> None:
+        """Show notification in the main thread."""
+        NapariQtNotification.from_notification(
+            notification, parent=self._qt_viewer.canvas.native
+        ).show()
 
 
 @atexit.register
