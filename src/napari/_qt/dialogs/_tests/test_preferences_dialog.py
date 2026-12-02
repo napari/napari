@@ -562,12 +562,52 @@ def test_restore_page_invalid_index(pref, monkeypatch):
     monkeypatch.setattr(
         QMessageBox, 'question', lambda *a, **k: called.append(True)
     )
-    # out of range indices are ignored and never open the confirmation
-    pref._restore_page_dialog(index=999)
-    pref._restore_page_dialog(index=-1)
-    assert not called
-
-    # an invalid index also disables the page-reset button
-    pref._on_page_changed(-1)
+    # selecting an invalid index disables the page-reset button and is ignored
+    pref._list.setCurrentRow(-1)
     assert not pref._button_restore_page.isEnabled()
     assert pref._button_restore_page.toolTip() == ''
+
+    pref._restore_page_dialog()
+    assert not called
+
+
+def test_restore_page_preserves_excluded_fields(pref, monkeypatch):
+    settings = get_settings()
+    # Modify visible and hidden (preferences_exclude) fields on Application
+    settings.application.playback_fps = 24
+    settings.application.dask.enabled = False
+    settings.application.open_history = ['/tmp/example']
+    settings.application.window_size = (800, 600)
+
+    # Modify visible and hidden (preferences_exclude) fields on Plugins
+    settings.plugins.extension2reader = {'.tif': 'my-reader'}
+    settings.plugins.extension2writer = {'.tif': 'my-writer'}
+    settings.plugins.disabled_plugins = {'some-disabled-plugin'}
+
+    monkeypatch.setattr(
+        QMessageBox,
+        'question',
+        lambda *a, **k: QMessageBox.StandardButton.RestoreDefaults,
+    )
+
+    # Reset Application page (row 0) via button click
+    pref._list.setCurrentRow(0)
+    pref._button_restore_page.click()
+
+    assert settings.application.playback_fps == 10
+    assert settings.application.dask.enabled is True
+    assert settings.application.open_history == ['/tmp/example']
+    assert settings.application.window_size == (800, 600)
+
+    # Reset Plugins page
+    plugins_row = next(
+        row
+        for row in range(pref._list.count())
+        if pref._list.item(row).text() == 'Plugins'
+    )
+    pref._list.setCurrentRow(plugins_row)
+    pref._button_restore_page.click()
+
+    assert settings.plugins.extension2reader == {}
+    assert settings.plugins.extension2writer == {'.tif': 'my-writer'}
+    assert settings.plugins.disabled_plugins == {'some-disabled-plugin'}

@@ -1,5 +1,5 @@
 from enum import EnumMeta, StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar, get_origin
+from typing import TYPE_CHECKING, ClassVar, get_origin
 
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
@@ -20,6 +20,7 @@ from qtpy.QtWidgets import (
 )
 
 from napari._pydantic_util import get_inner_type
+from napari.utils.events import EventedModel
 
 if TYPE_CHECKING:
     from qtpy.QtGui import QCloseEvent, QKeyEvent, QResizeEvent
@@ -50,7 +51,7 @@ class PreferencesDialog(QDialog):
 
         self._settings = get_settings()
         self._plugin_settings = get_plugin_settings()
-        self._page_settings: list[tuple[str, Any] | None] = []
+        self._page_settings: list[tuple[str, EventedModel] | None] = []
         self._stack = QStackedWidget(self)
         self._list = QListWidget(self)
         self._list.setObjectName('Preferences')
@@ -68,7 +69,6 @@ class PreferencesDialog(QDialog):
         self._button_restore_page.clicked.connect(self._restore_page_dialog)
         self._button_restore = QPushButton('Restore all defaults')
         self._button_restore.clicked.connect(self._restore_default_dialog)
-        self._button_restore_all = self._button_restore
 
         # Layout
         left_layout = QVBoxLayout()
@@ -359,6 +359,13 @@ class PreferencesDialog(QDialog):
         already the behavior before per-page restore was added). The previous
         application attribute is always restored afterwards.
 
+        Parameters
+        ----------
+        title : str
+            Title of the confirmation dialog.
+        message : str
+            Message shown in the confirmation dialog.
+
         Returns
         -------
         bool
@@ -379,15 +386,11 @@ class PreferencesDialog(QDialog):
             )
         finally:
             app.setAttribute(attr, prev)
-        return response in (
-            QMessageBox.StandardButton.RestoreDefaults,
-            QMessageBox.RestoreDefaults,
-        )
+        return response == QMessageBox.StandardButton.RestoreDefaults
 
-    def _restore_page_dialog(self, index: int | None = None) -> None:
+    def _restore_page_dialog(self) -> None:
         """Launches dialog to confirm restore settings choice for current page."""
-        if index is None or isinstance(index, bool):
-            index = self._list.currentRow()
+        index = self._list.currentRow()
         if not (0 <= index < len(self._page_settings)):
             return
         page_info = self._page_settings[index]
@@ -400,7 +403,7 @@ class PreferencesDialog(QDialog):
             'Are you sure you want to restore default settings for '
             f"'{page_name}'?",
         ):
-            page_setting.reset()
+            _reset_visible_settings(page_setting)
 
     def _restore_default_dialog(self) -> None:
         """Launches dialog to confirm restore settings choice."""
@@ -437,6 +440,33 @@ class PreferencesDialog(QDialog):
         for name, values in self._starting_plugin_values.items():
             self._plugin_settings[name].update(values)
         super().reject()
+
+
+def _reset_visible_settings(model: EventedModel) -> None:
+    """Reset settings on ``model`` to defaults, skipping hidden fields.
+
+    Fields listed in ``NapariConfig.preferences_exclude`` are not shown on
+    a preferences page and are therefore preserved when restoring a single
+    page's defaults.
+    """
+    excluded = set(
+        getattr(
+            getattr(model, 'NapariConfig', None),
+            'preferences_exclude',
+            (),
+        )
+    )
+    for name, value in model._defaults.items():
+        if name in excluded:
+            continue
+        current = getattr(model, name)
+        if isinstance(current, EventedModel):
+            _reset_visible_settings(current)
+        elif (
+            not model.model_config.get('frozen', False)
+            and not model.__class__.model_fields[name].frozen
+        ):
+            setattr(model, name, value)
 
 
 def update_widget_state(name, widget):
