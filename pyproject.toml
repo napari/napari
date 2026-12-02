@@ -95,11 +95,11 @@ Documentation = "https://napari.org"
 
 [project.optional-dependencies]
 pyside6 = [
-    "pyside6-essentials >= 6.8.3, !=6.11.0, !=6.11.1"  # Qt 6.11.1 causes dock widget and layout resizing problems
+    "pyside6-essentials >= 6.8.3, !=6.11.0, !=6.11.1, !=6.11.3, !=6.12.0"  # Qt 6.11.1 causes dock widget and layout resizing problems, 6.11.3 and 6.12.0 hide magicgui slider values (QTBUG-151308)
 ]
 pyqt6 = [
     "PyQt6 >= 6.7",
-    "pyqt6-qt6 !=6.11.0, !=6.11.1"  # Qt 6.11.1 causes dock widget and layout resizing problems
+    "pyqt6-qt6 !=6.11.0, !=6.11.1, !=6.11.3, !=6.12.0"  # Qt 6.11.1 causes dock widget and layout resizing problems, 6.11.3 and 6.12.0 hide magicgui slider values (QTBUG-151308)
 ]
 pyside = [
     "napari[pyside6]"
