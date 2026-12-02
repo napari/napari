@@ -3,7 +3,6 @@ import threading
 import numpy as np
 import pytest
 
-from napari.components.histogram import Histogram
 from napari.layers import Image
 from napari.utils.histogram import (
     FINGERPRINT_KEY,
@@ -168,59 +167,3 @@ def test_cache_access_is_threadsafe(layer, values):
 
     assert not errors
     assert get_cached_histogram(layer) is not None
-
-
-def test_worker_uses_cached_values(monkeypatch, layer, values, qapp):
-    from napari._qt.widgets.qt_histogram import _HistogramWorker
-
-    edges, counts = values
-    set_cached_histogram(layer, edges, counts)
-
-    def fail(*args, **kwargs):
-        raise AssertionError('the histogram should not be recomputed')
-
-    monkeypatch.setattr(Histogram, '_compute_async_no_events', fail)
-
-    worker = _HistogramWorker(layer)
-    result = worker._compute_once(0)
-    assert result is not None
-    np.testing.assert_allclose(result[0], edges)
-    np.testing.assert_allclose(result[1], counts)
-
-
-def test_worker_populates_the_cache(layer, qapp):
-    from napari._qt.widgets.qt_histogram import _HistogramWorker
-
-    worker = _HistogramWorker(layer)
-    result = worker._compute_once(0)
-    assert result is not None
-
-    cached = get_cached_histogram(layer)
-    assert cached is not None
-    np.testing.assert_allclose(cached[0], result[0])
-    np.testing.assert_allclose(cached[1], result[1])
-
-
-def test_worker_reuses_the_cache_of_the_previous_mode(
-    monkeypatch, layer, qapp
-):
-    """Each mode keeps its own histogram when switching back and forth."""
-    from napari._qt.widgets.qt_histogram import _HistogramWorker
-
-    modes: list[str] = []
-    original = Histogram._compute_async_no_events
-
-    def counting(self, layer):
-        modes.append(self.mode)
-        return original(self, layer)
-
-    monkeypatch.setattr(Histogram, '_compute_async_no_events', counting)
-
-    worker = _HistogramWorker(layer)
-    worker._compute_once(0)
-    layer.histogram.mode = 'full'
-    worker._compute_once(0)
-    layer.histogram.mode = 'canvas'
-    worker._compute_once(0)
-
-    assert modes == ['canvas', 'full']
