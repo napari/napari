@@ -274,9 +274,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
 
         # Add extra reset_view event. Ideally this should be removed in the
         # future.
-        self.events.add(
-            reset_view=Event,
-        )
+        self.events.add(reset_view=Event)
 
         # Connect events
         self.dims.events.ndisplay.connect(self._update_layers)
