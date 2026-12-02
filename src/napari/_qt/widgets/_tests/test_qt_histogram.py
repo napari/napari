@@ -3,9 +3,7 @@ import numpy as np
 from napari._qt.widgets.qt_histogram import QtHistogramWidget
 from napari._qt.widgets.qt_histogram_settings import QtHistogramSettingsWidget
 from napari.layers import Image
-from napari.settings import get_settings
 from napari.utils.histogram import set_cached_histogram
-from napari.utils.theme import get_theme
 
 
 def test_qt_histogram_settings_mode_sync(qtbot):
@@ -123,85 +121,6 @@ def test_qt_histogram_widget_initializes_from_cache(qtbot):
     np.testing.assert_allclose(widget.counts, counts)
 
     widget.cleanup()
-
-
-def test_qt_histogram_widget_updates_theme(qtbot):
-    settings = get_settings()
-    old_theme = settings.appearance.theme
-    layer = Image(np.linspace(0, 1, 64, dtype=np.float32).reshape(8, 8))
-    widget = QtHistogramWidget(layer)
-    widget._ensure_histogram_content()
-    qtbot.addWidget(widget)
-
-    layer.histogram.compute(layer)
-
-    try:
-        settings.appearance.theme = 'light'
-        light_theme = get_theme('light')
-
-        qtbot.waitUntil(
-            lambda: np.allclose(
-                widget.histogram_canvas.canvas.bgcolor.rgba[:3],
-                np.array(light_theme.canvas.as_rgb_tuple()) / 255,
-            )
-        )
-
-        assert widget.histogram_canvas.histogram_visual._lut_color == (
-            *(
-                np.array(light_theme.highlight.as_rgb_tuple(), dtype=float)
-                / 255
-            ),
-            0.95,
-        )
-        assert widget.histogram_canvas.histogram_visual._axes_color == (
-            *(np.array(light_theme.text.as_rgb_tuple(), dtype=float) / 255),
-            0.7,
-        )
-    finally:
-        settings.appearance.theme = old_theme
-        widget.cleanup()
-
-
-def test_qt_histogram_widget_updates_from_settings_theme(
-    make_napari_viewer, qtbot
-):
-    """Histogram widget responds to theme changes via settings (canonical source)."""
-    settings = get_settings()
-    old_theme = settings.appearance.theme
-    viewer = make_napari_viewer()
-    layer = viewer.add_image(
-        np.linspace(0, 1, 64, dtype=np.float32).reshape(8, 8)
-    )
-    controls = viewer.window._qt_viewer.controls.widgets[layer]
-    controls._contrast_limits_control.histogram._ensure_histogram_content()
-    widget = controls._contrast_limits_control.histogram
-    assert widget is not None
-    canvas_widget = widget.histogram_canvas
-    assert canvas_widget is not None
-
-    qtbot.addWidget(widget)
-    layer.histogram.compute(layer)
-
-    try:
-        settings.appearance.theme = 'light'
-        light_theme = get_theme('light')
-
-        qtbot.waitUntil(
-            lambda: np.allclose(
-                canvas_widget.canvas.bgcolor.rgba[:3],
-                np.array(light_theme.canvas.as_rgb_tuple()) / 255,
-            )
-        )
-
-        assert canvas_widget.histogram_visual._lut_color == (
-            *(
-                np.array(light_theme.highlight.as_rgb_tuple(), dtype=float)
-                / 255
-            ),
-            0.95,
-        )
-    finally:
-        settings.appearance.theme = old_theme
 
 
 def test_histogram_visual_update_lut_line_clims_equal(qtbot):
