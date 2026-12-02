@@ -124,12 +124,12 @@ def _build_samples_submenu_actions(
         # To display '&' instead of creating a shortcut
         title = title.replace('&', '&&')
 
-        if isinstance(sample, SampleDataGenerator):
-            cmd = pm.instance().get_command(sample.command)
-            icon_source = cmd.icon
-        else:
-            icon_source = mf.icon
-        icon = _get_and_validate_icon(icon_source)
+        cmd_icon = (
+            pm.instance().get_command(sample.command).icon
+            if isinstance(sample, SampleDataGenerator)
+            else None
+        )
+        icon = _get_and_validate_icon(cmd_icon or mf.icon)
 
         action: Action = Action(
             id=f'{mf.name}.{sample.key}',

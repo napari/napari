@@ -475,5 +475,4 @@ def _get_and_validate_icon(icon: str | Icon | None) -> dict[str, str | None]:
         return {'dark': _validate_icon_string(icon)}
     if isinstance(icon, Icon):
         return {k: _validate_icon_string(v) for k, v in dict(icon).items()}
-
     return {}
