@@ -4,8 +4,8 @@ from pydantic import Field
 
 from napari.components.camera import Camera
 from napari.components.overlays import (
+    CoordinateGridOverlay,
     CrosshairOverlay,
-    GridLinesOverlay,
     SceneAxesOverlay,
     SceneOverlay,
     ViewerBoundingBoxOverlay,
@@ -39,7 +39,7 @@ class Scene(EventedModel):
                 'axes': SceneAxesOverlay(),
                 'bounding_box': ViewerBoundingBoxOverlay(),
                 'crosshair': CrosshairOverlay(),
-                'grid_lines': GridLinesOverlay(),
+                'coordinate_grid': CoordinateGridOverlay(),
             }
         ),
         frozen=True,
