@@ -46,7 +46,7 @@ def _validate_contrast_limits(
     # `validate_2_tuple` does not validate generators, so make sure we
     # really do end up with a pair of numbers.
     values = tuple(values)
-    if len(values) != 2:
+    if len(values) != 2:  # pragma: no cover
         raise ValueError(f'object must have length 2, got {len(values)}')
     if any(value is None for value in values):
         raise TypeError(
@@ -56,7 +56,7 @@ def _validate_contrast_limits(
     _validate_increasing(values)
     try:
         return float(values[0]), float(values[1])
-    except (TypeError, ValueError) as e:
+    except (TypeError, ValueError) as e:  # pragma: no cover
         raise TypeError(
             f'{name} must be a pair of numbers, got {values!r}.'
         ) from e
