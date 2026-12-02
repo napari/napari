@@ -179,20 +179,12 @@ QtColorBox {
   border: 0px;
   margin: -1px 0 0 -1px;
   border-radius: 2px;
-  min-height: 20px;
-  max-height: 20px;
-  min-width: 20px;
-  max-width: 20px;
 }
 
 /* ----------------- QtLayerControls -------------------- */
 
 QtLayerControls > QComboBox, QtLayerControls > QLabel, QtLayerControls, QtPlaneControls > QLabeledSlider > QAbstractSpinBox {
   color: {{ text }};
-}
-QPushButton#newLabelButton {
-  min-height: 12px;
-  max-height: 12px;
 }
 
 SliderLabel {
