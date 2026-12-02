@@ -202,6 +202,15 @@ def v060_070(model: NapariSettings) -> None:
     model.experimental.compiled_triangulation = False  # reset to default
 
 
+@migrator('0.9.1', '0.10.0')
+def v092_0100(model: NapariSettings) -> None:
+    """Migrate from v0.9.2 to v0.10.0.
+
+    autoswap_buffers was moved from experimental to advanced.
+    """
+    model.advanced.autoswap_buffers = model.experimental.autoswap_buffers
+
+
 @migrator('0.10.0', '0.11.0')
 def v010_011(model: NapariSettings) -> None:
     """Migrate from v0.10.0 to v0.11.0.
