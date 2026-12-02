@@ -15,7 +15,7 @@ from napari._qt.layer_controls.dynamic.widgets.qt_widget_controls_base import (
     QtWrappedLabel,
 )
 from napari._qt.widgets.qt_histogram_content import QtHistogramContentWidget
-from napari.utils.events import disconnect_events
+from napari.utils.events.event_utils import _disconnect_all_events
 
 if TYPE_CHECKING:
     from napari._qt.widgets.qt_histogram import QtHistogramWidget
@@ -122,7 +122,7 @@ class QtHistogramControl(QtWidgetControlsBase):
     def disconnect_widget_controls(self) -> None:
         """Disconnect event handlers and clean up."""
         for layer in self._layers:
-            disconnect_events(layer.histogram.events, self)
+            _disconnect_all_events(layer.histogram, self)
         super().disconnect_widget_controls()
         if self.histogram_content is not None:
             self.histogram_content.cleanup()

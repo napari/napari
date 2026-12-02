@@ -11,7 +11,7 @@ from napari._qt.qthreading import GeneratorWorker, create_worker
 from napari._vispy.visuals.histogram import HistogramVisual
 from napari.settings import get_settings
 from napari.utils.colormaps.colormap_utils import _representative_color
-from napari.utils.events.event_utils import disconnect_events
+from napari.utils.events.event_utils import _disconnect_all_events
 from napari.utils.theme import get_theme
 
 if TYPE_CHECKING:
@@ -290,9 +290,8 @@ class QtHistogramWidget(QWidget):
         # Disconnect events first to prevent new computation triggers
         # during teardown.  This also stops *this* widget from reacting to
         # the counts() nudge emitted below, so only surviving views do.
-        disconnect_events(self._histogram.events, self)
-        disconnect_events(self.layer.events, self)
-        disconnect_events(self._appearance.events, self)
+        _disconnect_all_events(self.layer, self)
+        _disconnect_all_events(self._appearance, self)
 
         # Abort the worker if we own one.  If the generator is between
         # chunks it exits on the next iteration; if it's mid-chunk (blocking
