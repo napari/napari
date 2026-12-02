@@ -17,6 +17,7 @@ from app_model.types import SubmenuItem, ToggleRule
 from magicgui.type_map._magicgui import MagicFactory
 from magicgui.widgets import FunctionGui, Widget
 from npe2 import plugin_manager as pm
+from npe2.manifest.contributions import SampleDataGenerator
 from qtpy.QtWidgets import QWidget
 
 from napari._app_model import get_app_model
@@ -123,8 +124,12 @@ def _build_samples_submenu_actions(
         # To display '&' instead of creating a shortcut
         title = title.replace('&', '&&')
 
-        cmd = pm.instance().get_command(sample.command)
-        icon = _get_and_validate_icon(cmd, mf)
+        if isinstance(sample, SampleDataGenerator):
+            cmd = pm.instance().get_command(sample.command)
+            icon_source = cmd.icon
+        else:
+            icon_source = mf.icon
+        icon = _get_and_validate_icon(icon_source)
 
         action: Action = Action(
             id=f'{mf.name}.{sample.key}',
@@ -283,7 +288,7 @@ def _build_widgets_submenu_actions(
         title = title.replace('&', '&&')
 
         cmd = pm.instance().get_command(widget.command)
-        icon = _get_and_validate_icon(cmd, mf)
+        icon = _get_and_validate_icon(cmd.icon or mf.icon)
 
         widget_actions.append(
             Action(

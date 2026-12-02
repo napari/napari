@@ -11,14 +11,19 @@ from typing import (
 
 from app_model.types import SubmenuItem
 from npe2 import io_utils, plugin_manager as pm
-from npe2.manifest import contributions
+from npe2.manifest.contributions import MenuCommand, Submenu
+from npe2.manifest.contributions._icon import Icon
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
 
     from app_model import Action
     from npe2.manifest import PluginManifest
-    from npe2.manifest.contributions import WriterContribution
+    from npe2.manifest.contributions import (
+        CommandContribution,
+        MenuItem,
+        WriterContribution,
+    )
     from npe2.plugin_manager import PluginName
     from npe2.types import LayerData, SampleDataCreator, WidgetCreator
     from qtpy.QtWidgets import QMenu
@@ -140,14 +145,14 @@ def populate_qmenu(menu: QMenu, menu_key: str) -> None:
     """Populate `menu` from a `menu_key` offering in the manifest."""
     # TODO: declare somewhere what menu_keys are valid.
 
-    def _wrap(cmd_: contributions.CommandContribution) -> Callable[..., None]:
+    def _wrap(cmd_: CommandContribution) -> Callable[..., None]:
         def _wrapped(*args: Any) -> None:
             cmd_.exec(args=args)
 
         return _wrapped
 
     for item in pm.iter_menu(menu_key):
-        if isinstance(item, contributions.Submenu):
+        if isinstance(item, Submenu):
             subm_contrib = pm.get_submenu(item.submenu)
             subm = menu.addMenu(subm_contrib.label)
             assert subm is not None
@@ -381,7 +386,7 @@ def _npe2_manifest_to_actions(
     for menu_id, items in mf.contributions.menus.items():
         if is_menu_contributable(menu_id):
             for item in items:
-                if isinstance(item, contributions.MenuCommand):
+                if isinstance(item, MenuCommand):
                     rule = MenuRule(id=menu_id, **_when_group_order(item))
                     menu_cmds[item.command].append(rule)
                 else:
@@ -410,14 +415,13 @@ def _npe2_manifest_to_actions(
     actions: list[Action] = []
     for cmd in mf.contributions.commands or ():
         if cmd.id not in sample_data_ids | widget_ids:
-            icon = _get_and_validate_icon(cmd, mf)
             actions.append(
                 Action(
                     id=cmd.id,
                     title=f'{cmd.title} ({mf.display_name})',
                     category=cmd.category,
                     tooltip=cmd.short_title or cmd.title,
-                    icon=icon,
+                    icon=_get_and_validate_icon(cmd.icon or mf.icon),
                     enablement=cmd.enablement,
                     callback=cmd.python_name or '',
                     menus=menu_cmds.get(cmd.id),
@@ -430,7 +434,7 @@ def _npe2_manifest_to_actions(
 
 
 def _when_group_order(
-    menu_item: contributions.MenuItem,
+    menu_item: MenuItem,
 ) -> dict:
     """Extract when/group/order from an npe2 Submenu or MenuCommand."""
     group, _, _order = (menu_item.group or '').partition('@')
@@ -441,7 +445,7 @@ def _when_group_order(
     return {'when': menu_item.when, 'group': group or None, 'order': order}
 
 
-def _npe2_submenu_to_app_model(subm: contributions.Submenu) -> SubmenuItem:
+def _npe2_submenu_to_app_model(subm: Submenu) -> SubmenuItem:
     """Convert a npe2 submenu contribution to an app_model SubmenuItem."""
     contrib = pm.get_submenu(subm.submenu)
     return SubmenuItem(
@@ -453,7 +457,7 @@ def _npe2_submenu_to_app_model(subm: contributions.Submenu) -> SubmenuItem:
     )
 
 
-def _validate_icon_string(icon):
+def _validate_icon_string(icon: str) -> str | None:
     if len(parts := icon.split(':')) == 2:
         # fully qualified python name or fonticon name
         try:
@@ -465,13 +469,11 @@ def _validate_icon_string(icon):
     return None
 
 
-def _get_and_validate_icon(command, manifest):
-    icon = command.icon or manifest.icon
-
+def _get_and_validate_icon(icon: str | Icon | None) -> dict[str, str | None]:
     if isinstance(icon, str):
         # just pass dark and it will be used for the rest
         return {'dark': _validate_icon_string(icon)}
-    if isinstance(icon, contributions._icon.Icon):
+    if isinstance(icon, Icon):
         return {k: _validate_icon_string(v) for k, v in dict(icon).items()}
 
     return {}

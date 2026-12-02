@@ -110,7 +110,7 @@ class NapariApplication(Application):
             )
         return app
 
-    def _on_theme_changed(self):
+    def _on_theme_changed(self) -> None:
         from napari.settings import get_settings
         from napari.utils.theme import get_theme
 
