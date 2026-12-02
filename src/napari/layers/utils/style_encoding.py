@@ -1,5 +1,6 @@
 import warnings
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from typing import (
     Any,
     Generic,
@@ -165,7 +166,9 @@ class StyleCollection(EventedModel):
         """
         return {
             channel: encoding(features)
-            for channel, encoding in zip(self._channels, self._encodings)
+            for channel, encoding in zip(
+                self._channels, self._encodings, strict=True
+            )
         }
 
     @property
@@ -174,7 +177,7 @@ class StyleCollection(EventedModel):
 
         Example: ('face_color', 'edge_color', 'size').
         """
-        return tuple(self.__fields__)
+        return tuple(self.__class__.model_fields)
 
     @property
     def _encodings(self) -> tuple[StyleEncoding, ...]:
@@ -207,10 +210,12 @@ class StyleCollection(EventedModel):
     ) -> dict[str, Union[StyleValue, StyleArray]]:
         return {
             channel: _get_style_values(encoding, indices)
-            for channel, encoding in zip(self._channels, self._encodings)
+            for channel, encoding in zip(
+                self._channels, self._encodings, strict=True
+            )
         }
 
-    def _paste(self, **elements) -> None:
+    def _paste(self, **elements: Mapping[str, StyleEncoding]) -> None:
         for channel, values in elements.items():
             getattr(self, channel)._append(values)
 
