@@ -54,8 +54,8 @@ class HistogramVisual(Compound):
 
     def set_data(
         self,
-        bin_edges: np.ndarray,
-        counts: np.ndarray,
+        bin_edges: np.ndarray[tuple[int], np.dtype[np.floating]],
+        counts: np.ndarray[tuple[int], np.dtype[np.floating]],
         gamma: float,
         clims: tuple[float, float],
         data_range: tuple[float, float],
@@ -65,9 +65,9 @@ class HistogramVisual(Compound):
 
         Parameters
         ----------
-        bin_edges : np.ndarray
+        bin_edges : np.ndarray[tuple[int], np.dtype[np.floating]],
             Bin edges from histogram computation.
-        counts : np.ndarray
+        counts : np.ndarray[tuple[int], np.dtype[np.floating]],
             Count values for each bin.
         gamma : float
             Gamma correction value for gamma curve overlay.

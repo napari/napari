@@ -207,27 +207,31 @@ class QtHistogramWidget(QWidget):
         if self._constructed or self._constructing_content:
             return
         self._constructing_content = True
+
         try:
-            layout = QVBoxLayout()
-            layout.setContentsMargins(4, 4, 4, 4)
-            layout.setSpacing(4)
+            layout = self._build_histogram_content_layout()
             self.setLayout(layout)
-            self.histogram_canvas = QtHistogramCanvasWidget(
-                parent=self,
-            )
-            self.histogram_canvas._on_theme_change(self.theme)
-            layout.addWidget(self.histogram_canvas)
-            self.histogram_canvas.update_colormap(self.layer.colormap)
-
-            self.settings_widget = QtHistogramSettingsWidget(
-                self.layer.histogram,
-                parent=self,
-            )
-            layout.addWidget(self.settings_widget)
-
             self._constructed = True
         finally:
             self._constructing_content = False
+
+    def _build_histogram_content_layout(self) -> QVBoxLayout:
+        layout = QVBoxLayout()
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(4)
+        self.histogram_canvas = QtHistogramCanvasWidget(
+            parent=self,
+        )
+        self.histogram_canvas._on_theme_change(self.theme)
+        layout.addWidget(self.histogram_canvas)
+        self.histogram_canvas.update_colormap(self.layer.colormap)
+
+        self.settings_widget = QtHistogramSettingsWidget(
+            self.layer.histogram,
+            parent=self,
+        )
+        layout.addWidget(self.settings_widget)
+        return layout
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)

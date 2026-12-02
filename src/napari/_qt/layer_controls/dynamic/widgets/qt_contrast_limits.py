@@ -99,7 +99,7 @@ class QContrastLimitsPopup(QtPopup):
         self,
         layers: list[Image | Surface],
         parent: Optional[QWidget] = None,
-        contrast_control=None,
+        contrast_control: QtContrastLimitsControl | None = None,
     ) -> None:
         super().__init__(parent)
 
@@ -290,7 +290,7 @@ class QContrastLimitsPopup(QtPopup):
 
 class AutoScaleButtons(QWidget):
     def __init__(
-        self, layers: list[Image | Surface], parent: Optional[QWidget] = None
+        self, layers: list[Image | Surface], parent: QWidget | None = None
     ) -> None:
         super().__init__(parent=parent)
 
