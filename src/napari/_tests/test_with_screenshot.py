@@ -306,7 +306,9 @@ def test_changing_image_attenuation(make_napari_viewer):
     center = tuple(np.round(np.divide(screenshot.shape[:2], 2)).astype(int))
     mip_value = screenshot[center][0]
 
-    # zero attenuation (still attenuated!)
+    # Note that zero attenuation still looks attenuated because of sampling: MIP refines
+    # its search for the max, AMIP does not, so we see some 'attenuation' at
+    # 'zero attenuation' because of the sampling artifact
     viewer.layers[0].rendering = 'attenuated_mip'
     viewer.layers[0].attenuation = 0.0
     screenshot = viewer.screenshot(canvas_only=True, flash=False)
@@ -316,8 +318,44 @@ def test_changing_image_attenuation(make_napari_viewer):
     viewer.layers[0].attenuation = 0.5
     screenshot = viewer.screenshot(canvas_only=True, flash=False)
     more_att_value = screenshot[center][0]
-    # Check that rendering has been attenuated
-    assert zero_att_value < more_att_value < mip_value
+
+    # Check that attenuated values are below mip values, note that the future test will be that
+    # more attenuation will result in a dimmer value than zero attenuation, but that is not true
+    # previously because of a quirk in the attenuation formula
+    assert more_att_value < mip_value
+    assert zero_att_value <= mip_value
+    # TODO: comment back in when future implementation is in place
+    # assert more_att_value < zero_att_value
+
+
+@skip_on_win_ci
+@skip_local_popups
+def test_image_attenuation_with_depth(make_napari_viewer):
+    """Test a bright slab gets dimmer the more dim voxels are in front of it."""
+    viewer = make_napari_viewer(show=True)
+    viewer.dims.ndisplay = 3
+
+    values = []
+
+    # loop creating 3 visualizations of a bright slab with dim voxels in front and
+    # in back of it, the more dim voxels in front, the more the bright slab is
+    # attenuated, so the peak value of the amip should be lower
+    for dim_depth in (5, 10, 15):
+        # bright slab 3 voxels thick, dim voxels on both sides of it
+        data = np.full((2 * dim_depth + 3, 10, 10), 50.0)
+        data[dim_depth : dim_depth + 3] = 255
+        viewer.layers.clear()
+        viewer.add_image(
+            data,
+            contrast_limits=[0, 255],
+            rendering='attenuated_mip',
+            attenuation=0.1,
+        )
+        screenshot = viewer.screenshot(canvas_only=True, flash=False)
+        height, width = screenshot.shape[:2]
+        values.append(screenshot[height // 2, width // 2, 0])
+
+    assert values[0] > values[1] > values[2]
 
 
 @skip_on_win_ci
@@ -445,6 +483,52 @@ def test_axes_visible(make_napari_viewer):
 
 @skip_on_win_ci
 @skip_local_popups
+def test_crosshair_drawn_at_cursor(make_napari_viewer):
+    """Test the crosshair is drawn around the cursor position."""
+    viewer = make_napari_viewer(show=True)
+    viewer.add_image(np.zeros((100, 100)))
+    viewer.cursor.position = (50.0, 50.0)
+
+    crosshair = viewer.scene.overlays.crosshair
+    crosshair.visible = True
+    crosshair.gap = 40
+    crosshair.color = 'red'
+    crosshair.opacity = 1
+
+    def red_pixels():
+        """Mask of the red crosshair pixels in the canvas."""
+        screenshot = viewer.screenshot(canvas_only=True, flash=False)
+        # the lines are antialiased: when one falls between two pixel rows,
+        # each row only gets about half of the color. The background is
+        # black, so a low threshold is enough to tell them apart.
+        return (
+            (screenshot[..., 0] > 50)
+            & (screenshot[..., 1] < 50)
+            & (screenshot[..., 2] < 50)
+        )
+
+    red = red_pixels()
+
+    # the crosshair is made of a horizontal and a vertical line. Check both
+    # are found, as otherwise argmax picks the first row/column with any red
+    assert red.sum(axis=1).max() > crosshair.gap
+    assert red.sum(axis=0).max() > crosshair.gap
+    row = int(np.argmax(red.sum(axis=1)))
+    col = int(np.argmax(red.sum(axis=0)))
+
+    # the centre of the crosshair is empty, the gap is as wide as requested
+    assert not red[row, col]
+    assert red[row, col - crosshair.gap]
+    assert red[row, col + crosshair.gap]
+
+    # moving the cursor moves the crosshair
+    viewer.cursor.position = (25.0, 75.0)
+    moved = red_pixels()
+    assert int(np.argmax(moved.sum(axis=0))) != col
+
+
+@skip_on_win_ci
+@skip_local_popups
 def test_scale_bar_visible(make_napari_viewer):
     """Test that something appears when scale bar becomes visible."""
     viewer = make_napari_viewer(show=True)
@@ -480,6 +564,61 @@ def test_screenshot_has_no_border(make_napari_viewer):
 
     expected = np.broadcast_to([255, 0, 0, 255], screenshot.shape)
     np.testing.assert_array_equal(screenshot, expected)
+
+
+@skip_on_win_ci
+@skip_local_popups
+def test_screenshot_scale_keeps_view(make_napari_viewer):
+    """Scaling a screenshot should keep the same field of view."""
+    viewer = make_napari_viewer(show=True)
+
+    # four quadrants with a distinct colour each, so we can tell which part of
+    # the image is visible regardless of the scale factor
+    data = np.zeros((60, 80, 4), dtype=np.uint8)
+    data[:30, :40] = [255, 0, 0, 255]  # top-left, red
+    data[:30, 40:] = [0, 255, 0, 255]  # top-right, green
+    data[30:, :40] = [0, 0, 255, 255]  # bottom-left, blue
+    data[30:, 40:] = [255, 255, 0, 255]  # bottom-right, yellow
+    viewer.add_image(data, rgb=True)
+
+    # make the image fill the canvas exactly
+    viewer.window._qt_viewer.canvas.size = data.shape[:2]
+    viewer.scene.camera.zoom = 1
+
+    device_px_ratio = viewer.window._qt_viewer.canvas._scene_canvas.pixel_scale
+
+    screenshot = viewer.screenshot(canvas_only=True, flash=False)
+    assert screenshot.shape == (
+        data.shape[0] * device_px_ratio,
+        data.shape[1] * device_px_ratio,
+        4,
+    )
+
+    # scaling the screenshot should keep the same field of view, but at double
+    # the resolution
+    scale_factor = 2
+    scaled = viewer.screenshot(
+        canvas_only=True, flash=False, scale=scale_factor
+    )
+    assert scaled.shape == (
+        data.shape[0] * device_px_ratio * scale_factor,
+        data.shape[1] * device_px_ratio * scale_factor,
+        4,
+    )
+
+    # the same four quadrants should be visible at the same relative positions
+    # in both screenshots
+    for relative_position, expected in [
+        ((0.2, 0.2), [255, 0, 0, 255]),
+        ((0.2, 0.8), [0, 255, 0, 255]),
+        ((0.8, 0.2), [0, 0, 255, 255]),
+        ((0.8, 0.8), [255, 255, 0, 255]),
+    ]:
+        for image in (screenshot, scaled):
+            position = tuple(
+                (np.array(image.shape[:2]) * relative_position).astype(int)
+            )
+            np.testing.assert_array_equal(image[position], expected)
 
 
 @skip_on_win_ci
