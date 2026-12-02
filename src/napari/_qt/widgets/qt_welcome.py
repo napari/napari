@@ -27,6 +27,14 @@ from napari.utils.tips import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from qtpy.QtGui import (
+        QDragEnterEvent,
+        QDragLeaveEvent,
+        QDropEvent,
+        QPaintEvent,
+        QShowEvent,
+    )
+
     from napari.components.viewer_model import ViewerModel
 
 
@@ -177,8 +185,32 @@ class QtWelcomeWidget(QWidget):
         return QSize(100, 100)
 
     def refresh(self, _event=None) -> None:
+        """Update the shortcut table and the tip text.
+
+        ``QtViewer`` rebinds every shortcut when it is created, which emits
+        ``shortcut_changed`` once per shortcut. While the widget is not
+        visible the update is postponed until the widget is shown.
+        """
+        if not self.isVisible():
+            return
+        self._refresh()
+
+    def _refresh(self) -> None:
         self.refresh_shortcuts()
         self._update_tip_label()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        """Override Qt method.
+
+        Apply a refresh postponed while the widget was not visible.
+
+        Parameters
+        ----------
+        event : qtpy.QtGui.QShowEvent
+            Event from the Qt context.
+        """
+        self._refresh()
+        super().showEvent(event)
 
     def refresh_shortcuts(self, _event=None) -> None:
         """Update the shortcut table using the current runtime bindings."""
@@ -206,7 +238,6 @@ class QtWelcomeWidget(QWidget):
 
     def set_welcome_visible(self, visible: bool = True) -> None:
         if visible:
-            self.refresh_shortcuts()
             self.show_random_tip()
             self._sync_to_parent()
             self.show()
@@ -224,7 +255,7 @@ class QtWelcomeWidget(QWidget):
         tip_html = urls_to_html(tip_text, self._viewer.theme)
         self._tip_label.setText(f'Did you know?<br>{tip_html}')
 
-    def paintEvent(self, event):
+    def paintEvent(self, event: QPaintEvent) -> None:
         """Override Qt method.
 
         Paint using the stylesheet.
@@ -268,7 +299,7 @@ class QtWelcomeWidget(QWidget):
         if parent is not None:
             self.setGeometry(parent.rect())
 
-    def dragEnterEvent(self, event):
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         """Override Qt method.
 
         Update the drag highlight and forward valid URL drags upstream.
@@ -287,7 +318,7 @@ class QtWelcomeWidget(QWidget):
         self.urls_drag_entered.emit()
         event.accept()
 
-    def dragLeaveEvent(self, event):
+    def dragLeaveEvent(self, event: QDragLeaveEvent) -> None:
         """Override Qt method.
 
         Clear the drag highlight when a drag leaves the overlay.
@@ -299,7 +330,7 @@ class QtWelcomeWidget(QWidget):
         """
         self._set_drag_highlight(False)
 
-    def dropEvent(self, event):
+    def dropEvent(self, event: QDropEvent) -> None:
         """Override Qt method.
 
         Clear the drag highlight and forward the drop to the viewer.
