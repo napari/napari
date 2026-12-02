@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qtpy.QtWidgets import QCheckBox, QWidget
+from qtpy.QtWidgets import QCheckBox, QHBoxLayout, QWidget
 
 from napari._qt.layer_controls.dynamic.widgets.qt_widget_controls_base import (
     QtWidgetControlsBase,
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 class QtTextVisibilityControl(QtWidgetControlsBase):
     """
     Class that wraps the connection of events/signals between the text visibility
-    layer attribute and Qt widgets.
+    and text scaling layer attributes and Qt widgets.
 
     Parameters
     ----------
@@ -31,8 +31,12 @@ class QtTextVisibilityControl(QtWidgetControlsBase):
     ----------
     text_disp_checkbox : qtpy.QtWidgets.QCheckbox
         Checkbox controlling if text on the layer is visible or not.
+    text_scaling_checkbox : qtpy.QtWidgets.QCheckbox
+        Checkbox controlling if text on the layer scales with the zoom level.
+    text_widget : qtpy.QtWidgets.QWidget
+        Widget holding the text visibility and text scaling checkboxes in a row.
     text_disp_label : napari._qt.layer_controls.widgets.qt_widget_controls_base.QtWrappedLabel
-        Label for the text visibility widget.
+        Label for the text widget.
     """
 
     _layers: list[Points | Shapes]
@@ -44,9 +48,10 @@ class QtTextVisibilityControl(QtWidgetControlsBase):
         # Setup layer
         for layer in self._layers:
             layer.text.events.visible.connect(self._on_text_visibility_change)
+            layer.text.events.scaling.connect(self._on_text_scaling_change)
 
         # Setup widgets
-        text_disp_cb = QCheckBox()
+        text_disp_cb = QCheckBox('display')
         text_disp_cb.setToolTip('Toggle text visibility')
         text_disp_cb.setChecked(self._layers[0].text.visible)
         for layer in self._layers:
@@ -56,12 +61,38 @@ class QtTextVisibilityControl(QtWidgetControlsBase):
                 'visible',
             )
         self.text_disp_checkbox = text_disp_cb
-        self.text_disp_label = QtWrappedLabel('display text:')
+
+        text_scaling_cb = QCheckBox('scale')
+        text_scaling_cb.setToolTip('Toggle text scaling with zoom level')
+        text_scaling_cb.setChecked(self._layers[0].text.scaling)
+        for layer in self._layers:
+            connect_setattr(
+                text_scaling_cb.toggled,
+                layer.text,
+                'scaling',
+            )
+        self.text_scaling_checkbox = text_scaling_cb
+
+        text_layout = QHBoxLayout()
+        text_layout.setContentsMargins(0, 0, 0, 0)
+        text_layout.addWidget(self.text_disp_checkbox)
+        text_layout.addWidget(self.text_scaling_checkbox)
+        text_layout.addStretch(1)
+        self.text_widget = QWidget()
+        self.text_widget.setLayout(text_layout)
+        self.text_widget.setStyleSheet('background: transparent;')
+
+        self.text_disp_label = QtWrappedLabel('text:')
 
     def _on_text_visibility_change(self) -> None:
         """Receive layer model text visibiltiy change event and update checkbox."""
         with qt_signals_blocked(self.text_disp_checkbox):
             self.text_disp_checkbox.setChecked(self._layers[0].text.visible)
+
+    def _on_text_scaling_change(self) -> None:
+        """Receive layer model text scaling change event and update checkbox."""
+        with qt_signals_blocked(self.text_scaling_checkbox):
+            self.text_scaling_checkbox.setChecked(self._layers[0].text.scaling)
 
     def get_widget_controls(
         self,
