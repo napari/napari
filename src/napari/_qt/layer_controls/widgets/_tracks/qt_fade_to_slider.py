@@ -31,6 +31,8 @@ class QtFadeToSliderControl(QtWidgetControlsBase):
         Label for the fade_to chooser widget.
     """
 
+    _layer: Tracks
+
     def __init__(self, parent: QWidget, layer: Tracks) -> None:
         super().__init__(parent, layer)
         # Setup layer
@@ -41,9 +43,8 @@ class QtFadeToSliderControl(QtWidgetControlsBase):
             Qt.Orientation.Horizontal, parent=parent
         )
         self.fade_to_slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.fade_to_slider.setMinimum(0.0)
-        self.fade_to_slider.setMaximum(1.0)
-        self.fade_to_slider.setSingleStep(0.01)
+        self.fade_to_slider.setRange(0.0, 1.0)
+        self.fade_to_slider._slider.setSingleStep(0.01)
         self.fade_to_slider.setValue(self._layer.fade_to)
         connect_setattr(
             self.fade_to_slider.valueChanged, self._layer, 'fade_to'
