@@ -19,7 +19,7 @@ env:
 jobs:
   test:
     name: ${{ matrix.platform }} py${{ matrix.python }} ${{ matrix.backend }} --pre
-    timeout-minutes: 40
+    timeout-minutes: 80
     runs-on: ${{ matrix.platform }}
     permissions:
       contents: read
@@ -28,53 +28,78 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [windows-latest, macos-latest, ubuntu-latest]
-        python: [3.12]
-        backend: [pyqt5, pyqt6]
+        platform: [windows-latest, macos-15, ubuntu-latest]
+        python: [3.13, 3.14]
+        backend: [pyqt6, pyside6]
+        include:
+          - platform: ubuntu-latest
+            python: 3.13
+            backend: pyqt6_no_numba
+          - platform: ubuntu-24.04-arm
+            python: 3.14
+            backend: pyqt6
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python ${{ matrix.python }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
           cache-dependency-path: pyproject.toml
 
-      - uses: tlambert03/setup-qt-libs@v1
-
-      - name: Setup Graphviz
-        uses: ts-graphviz/setup-graphviz@v2
-        continue-on-error: true
-
-      - name: Install Windows OpenGL
-        if: runner.os == 'Windows'
+      - name: Disable ptrace security restrictions
+        if: runner.os == 'Linux'
         run: |
-          git clone --depth 1 https://github.com/pyvista/gl-ci-helpers.git
-          powershell gl-ci-helpers/appveyor/install_opengl.ps1
-          if (Test-Path -Path "C:\Windows\system32\opengl32.dll" -PathType Leaf) {Exit 0} else {Exit 1}
+          echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope
+
+      - name: Set Windows resolution
+        if: runner.os == 'Windows'
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        shell: powershell
+
+      - name: Setup headless display
+        uses: pyvista/setup-headless-display-action@10e6efb97af3cd1523828f0e22c39f0e4567f3e4 # v5.2.0
+        with:
+          qt: true
+          wm: herbstluftwm
+
 
       - name: Install dependencies
         run: |
           pip install --upgrade pip
-          pip install setuptools tox tox-gh-actions
+          pip install -r resources/requirements_tox.txt
 
-      - name: Test with tox
-        # run tests using pip install --pre
-        uses: aganders3/headless-gui@v2
-        with:
-          run: python -m tox -v --pre
+      - name: Test with tox (with retry)
+        timeout-minutes: 50
+        shell: bash
+        run: |
+          python -m tox -v --pre --recreate  --runner virtualenv || {
+            echo "Tox failed, retrying in 30 seconds..."
+            sleep 30
+            python -m tox -v --pre --recreate  --runner virtualenv
+          }
         env:
-          PLATFORM: ${{ matrix.platform }}
           BACKEND: ${{ matrix.backend }}
-          COVERAGE: "no_cov"
+          PYTHON: ${{ matrix.python }}
           PYVISTA_OFF_SCREEN: True  # required for opengl on windows
           PIP_CONSTRAINT: resources/constraints/version_denylist.txt
+          PIP_EXTRA_INDEX_URL: https://www.riverbankcomputing.com/pypi/simple/
+          PIP_ONLY_BINARY: "PyQt6"
+
+      - name: Upload leaked viewer graph
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: leaked ${{ matrix.platform }} py ${{ matrix.python }} ${{ matrix.backend }}
+          path: ./*leak-backref-graph*.dot
 
       # If something goes wrong, we can open an issue in the repo
       - name: Report Failures
         if: ${{ failure() && github.event_name == 'schedule' }}
-        uses: JasonEtco/create-an-issue@v2
+        uses: JasonEtco/create-an-issue@1b14a70e4d8dc185e5cc76d3bec9eab20257b2c5 # v2.9.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PLATFORM: ${{ matrix.platform }}
