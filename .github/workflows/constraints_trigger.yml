@@ -1,4 +1,6 @@
-name: Update constraints on pull request
+# The autofix.ci action refuses to run unless the workflow that starts it
+# is named "autofix.ci". Do not rename this workflow.
+name: autofix.ci
 on:
   pull_request:
     types: [labeled, edited]
@@ -8,6 +10,7 @@ permissions:
 
 jobs:
   upgrade:
+    name: Update constraints on pull request
     if: |
       (github.event.action == 'labeled' &&
        github.event.label.name == 'update constraints') ||
