@@ -1,5 +1,4 @@
-name: autofix.ci
-
+name: Update constraints on pull request
 on:
   pull_request:
     types: [labeled, edited]
@@ -14,7 +13,8 @@ jobs:
        github.event.label.name == 'update constraints') ||
       (github.event.action == 'edited' &&
        github.event.changes.body != null &&
-       contains(github.event.pull_request.labels.*.name, 'update constraints'))
+       contains(github.event.pull_request.body, 'update constraints') &&
+       !contains(github.event.changes.body.from, 'update constraints'))
     concurrency:
       group: constraints-${{ github.event.pull_request.number }}
       cancel-in-progress: true
