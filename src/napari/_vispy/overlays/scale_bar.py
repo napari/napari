@@ -124,7 +124,7 @@ class VispyScaleBarOverlay(ViewerOverlayMixin, VispyCanvasOverlay):
         # magnitude. See https://github.com/napari/napari/issues/5914
         magnitude_1000 = floor(log(new_quantity.magnitude, 1000))
         scaled_magnitude = new_quantity.magnitude * 1000 ** (-magnitude_1000)
-        index = bisect.bisect_left(PREFERRED_VALUES, scaled_magnitude)
+        index = bisect.bisect_right(PREFERRED_VALUES, scaled_magnitude)
         if index > 0:
             # When we get the lowest index of the list, removing -1 will
             # return the last index.

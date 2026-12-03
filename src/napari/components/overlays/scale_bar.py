@@ -31,6 +31,8 @@ class ScaleBarOverlay(CanvasOverlay):
     canvas_ratio : float
         When length is unset, the scale bar will resize to take up approximately
         this much of the canvas width. If length is set, this is ignored.
+
+        .. versionadded:: 0.11.0
     position : CanvasPosition
         The position of the overlay in the canvas.
     box : bool
