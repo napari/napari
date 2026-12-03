@@ -395,7 +395,7 @@ pyqt6-qt6==6.12.0
     #   pyqt6
 pyqt6-sip==13.13.1
     # via pyqt6
-pyside6-essentials==6.12.0
+pyside6-essentials==6.12.1
     # via napari (pyproject.toml)
 pytest==9.2.0
     # via
@@ -477,7 +477,7 @@ setuptools==84.2.1
     # via torch
 shellingham==1.5.4
     # via typer
-shiboken6==6.12.0
+shiboken6==6.12.1
     # via pyside6-essentials
 sortedcontainers==2.4.0
     # via hypothesis
