@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import weakref
 from typing import TYPE_CHECKING, Any, cast
 
+from qtpy.QtCore import QEvent, QObject
 from qtpy.QtWidgets import QVBoxLayout, QWidget
-from vispy.scene import SceneCanvas
+from vispy.scene import SceneCanvas, ViewBox
 
 from napari._qt.qthreading import GeneratorWorker, create_worker
 from napari._vispy.visuals.histogram import HistogramVisual
@@ -17,6 +19,7 @@ from napari.utils.theme import get_theme
 if TYPE_CHECKING:
     import numpy as np
     from pydantic_extra_types.color import Color
+    from qtpy.QtGui import QShowEvent
 
     from napari.layers import Image
     from napari.utils.events import Event
@@ -60,36 +63,14 @@ class QtHistogramWidget(QWidget):
         self._updating = False
         self._cleaned_up: bool = False
         self._compute_worker: GeneratorWorker | None = None
-
-        theme = get_theme(self._appearance.theme)
-
-        # Create vispy canvas
-        self.canvas = SceneCanvas(
-            size=(_DEFAULT_CANVAS_WIDTH, _DEFAULT_CANVAS_HEIGHT),
-            bgcolor=theme.canvas.as_hex(),
-            keys=None,
-        )
-        self.canvas.native.setParent(self)
-        self.canvas.native.setMinimumHeight(_DEFAULT_CANVAS_MIN_HEIGHT)
-
-        from vispy.scene import ViewBox
-
-        self.view = ViewBox(parent=self.canvas.scene)
-        self.canvas.central_widget.add_widget(self.view)
-
-        self.histogram_visual = HistogramVisual()
-        self.histogram_visual.parent = self.view.scene
-
-        self.view.camera = 'panzoom'
-        self.view.camera.set_range(x=(0, 1), y=(0, 1), margin=0.01)  # pyrefly: ignore [missing-attribute]
-        # Disable viewbox interaction to prevent accidental pan/zoom
-        self.view.interactive = False
+        self._last_window_ref: weakref.ref[QWidget] | None = None
 
         # Layout
-        main_layout = QVBoxLayout()
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.addWidget(self.canvas.native)
-        self.setLayout(main_layout)
+        self._layout = QVBoxLayout()
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self.setLayout(self._layout)
+
+        self._create_canvas()
 
         # Connect model events to a single handler for sync/async dispatch.
         self._histogram.events.counts.connect(self._on_model_event)
@@ -112,6 +93,81 @@ class QtHistogramWidget(QWidget):
         # Initial update
         self._apply_visual_style()
         self._update_histogram()
+
+    def _create_canvas(self) -> None:
+        """Create the VisPy canvas, view, and histogram visual."""
+        theme = get_theme(self._appearance.theme)
+
+        self.canvas = SceneCanvas(
+            size=(_DEFAULT_CANVAS_WIDTH, _DEFAULT_CANVAS_HEIGHT),
+            bgcolor=theme.canvas.as_hex(),
+            keys=None,
+        )
+        self.canvas.native.setParent(self)
+        self.canvas.native.setMinimumHeight(_DEFAULT_CANVAS_MIN_HEIGHT)
+        self.canvas.native.installEventFilter(self)
+
+        self.view = ViewBox(parent=self.canvas.scene)
+        self.canvas.central_widget.add_widget(self.view)
+
+        self.histogram_visual = HistogramVisual()
+        self.histogram_visual.parent = self.view.scene
+
+        self.view.camera = 'panzoom'
+        self.view.camera.set_range(x=(0, 1), y=(0, 1), margin=0.01)  # pyrefly: ignore [missing-attribute]
+        # Disable viewbox interaction to prevent accidental pan/zoom
+        self.view.interactive = False
+
+        self._layout.addWidget(self.canvas.native)
+        self._last_window_ref = weakref.ref(self.window())
+
+    def _rebuild_canvas(self) -> None:
+        """Recreate the VisPy canvas when the top-level window changes.
+
+        Reparenting a QOpenGLWidget across top-level windows (e.g. floating or
+        re-docking a QDockWidget) invalidates its OpenGL context and cached
+        VisPy GPU handles. Rebuilding the canvas binds fresh GL resources to
+        the new window's context.
+        """
+        old_native = self.canvas.native
+        old_native.removeEventFilter(self)
+        self._layout.removeWidget(old_native)
+
+        self._last_window_ref = None
+        self.canvas.native.removeEventFilter(self)
+        self.histogram_visual.destroy()
+        self.canvas.close()
+        old_native.setParent(None)
+        old_native.deleteLater()
+
+        self._create_canvas()
+        self._apply_visual_style()
+        self._update_histogram()
+
+    def _window_changed(self) -> bool:
+        """Return True if the widget's top-level window changed."""
+        if self._last_window_ref is None:
+            return False
+        return self.window() is not self._last_window_ref()
+
+    def eventFilter(self, obj: QObject | None, event: QEvent | None) -> bool:
+        """Rebuild the canvas before the native GL widget paints in a new window."""
+        if (
+            not self._cleaned_up
+            and obj is self.canvas.native
+            and event is not None
+            and event.type() in (QEvent.Type.Paint, QEvent.Type.Show)
+            and self._window_changed()
+        ):
+            self._rebuild_canvas()
+            return True
+        return super().eventFilter(obj, event)
+
+    def showEvent(self, event: QShowEvent | None) -> None:
+        """Rebuild the canvas if shown in a different top-level window."""
+        super().showEvent(event)
+        if not self._cleaned_up and self._window_changed():
+            self._rebuild_canvas()
 
     def _on_colormap_change(self, event: Event | None = None) -> None:
         """Update histogram colors when the layer colormap changes."""
@@ -312,6 +368,8 @@ class QtHistogramWidget(QWidget):
             # restart the load.
             owned_unfinished = self._histogram._dirty
 
+        self._last_window_ref = None
+        self.canvas.native.removeEventFilter(self)
         self.histogram_visual.destroy()
         self.canvas.close()
 

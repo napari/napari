@@ -695,3 +695,36 @@ def test_persistent_chunk_load_error_does_not_retry_forever(
     assert widget._compute_worker is None
 
     widget.cleanup()
+
+
+def test_qt_histogram_rebuilds_canvas_when_dock_floats(
+    make_napari_viewer, qtbot
+):
+    """Floating and re-docking layer controls rebuilds the histogram canvas.
+
+    Moving a QOpenGLWidget across top-level windows invalidates its OpenGL
+    context, so QtHistogramWidget must recreate its VisPy SceneCanvas when
+    its top-level window changes.
+    """
+    viewer = make_napari_viewer(show=True)
+    layer = viewer.add_image(np.random.default_rng(0).random((32, 32)))
+    layer.histogram.enabled = True
+
+    dock = viewer.window._qt_viewer.dockLayerControls
+    qtbot.waitUntil(lambda: dock.findChild(QtHistogramWidget) is not None)
+    widget = dock.findChild(QtHistogramWidget)
+    assert widget is not None
+
+    initial_canvas = widget.canvas
+    dock.setFloating(True)
+    qtbot.waitUntil(lambda: widget.canvas is not initial_canvas)
+    floating_canvas = widget.canvas
+
+    layer.histogram.enabled = False
+    qtbot.wait(20)
+    layer.histogram.enabled = True
+    qtbot.wait(20)
+
+    dock.setFloating(False)
+    qtbot.waitUntil(lambda: widget.canvas is not floating_canvas)
+    assert not widget._cleaned_up
