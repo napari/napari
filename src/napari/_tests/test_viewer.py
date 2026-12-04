@@ -80,9 +80,9 @@ def test_viewer(make_napari_viewer):
     """Test instantiating viewer."""
     viewer = make_napari_viewer()
     view = viewer.window._qt_viewer
-    with pytest.warns(DeprecationWarning, match='title'):
+    with pytest.warns(FutureWarning, match='title'):
         assert viewer.title == 'napari'
-    with pytest.warns(DeprecationWarning, match='title'):
+    with pytest.warns(FutureWarning, match='title'):
         viewer.title = 'test'
 
     assert view.viewer == viewer
