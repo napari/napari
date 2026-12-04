@@ -285,11 +285,10 @@ class QtDynamicLayerControls(QFrame):
 
         for widgets in controls:
             self.layout().addRow(*widgets)
-            if len(widgets) == 2:
-                # center the field when its label wraps to several lines
-                self.layout().setAlignment(
-                    widgets[1], Qt.AlignmentFlag.AlignVCenter
-                )
+            # center the field when its label wraps to several lines
+            self.layout().setAlignment(
+                widgets[-1], Qt.AlignmentFlag.AlignVCenter
+            )
 
     @property
     def ndisplay(self) -> int:
