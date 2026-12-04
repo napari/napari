@@ -629,6 +629,7 @@ def _property_to_event_emitter(
             category=prop.category,
             new_path=prop.new_name,
             type_name=type_name,
+            stacklevel=4,
         )
 
     non_direct = [d for d in dependencies if '.' in d]
