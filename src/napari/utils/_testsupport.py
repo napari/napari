@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from napari import Viewer
     from napari._app_model._app import NapariApplication
     from napari._qt.qt_viewer import QtViewer
-    from napari._vispy.mouse_event import VectorF64
+    from napari._vispy.mouse_event import Vector
     from napari.utils._proxies import PublicOnlyProxy
 
 _SAVE_GRAPH_OPNAME = '--save-leaked-object-graph'
@@ -520,7 +520,7 @@ class _MouseEvent:
     is_dragging: bool = False
     dims_displayed: Sequence[int] = (0, 1)
     dims_point: tuple[float, ...] = (0, 0)
-    view_direction: Sequence[float] | VectorF64 | None = None
+    view_direction: Sequence[float] | Vector | None = None
     pos: tuple[int, int] = (0, 0)
     button: int | None = None
     handled: bool = False
