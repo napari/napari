@@ -23,6 +23,11 @@ from napari.utils._test_utils import (
 )
 from napari.utils.colormaps.standardize_color import transform_color
 
+_legacy_color_api = pytest.mark.filterwarnings(
+    'ignore:.*is deprecated since 0.11.0:FutureWarning'
+)
+
+
 SHAPE_DIM_0 = 10
 SHAPE_DIM_1 = 4
 SHAPE_DIM_2 = 2
@@ -69,6 +74,7 @@ def test_update_thumbnail_empty_shapes():
     layer._update_thumbnail()
 
 
+@_legacy_color_api
 def test_empty_shapes_with_features():
     """See the following for the points issues this covers:
     https://github.com/napari/napari/issues/5632
@@ -172,8 +178,8 @@ def test_adding_properties(attribute):
     layer.properties = properties_list
     assert isinstance(layer.properties['shape_type'], np.ndarray)
 
-    # removing a property that was the _*_color_property should give a warning
-    setattr(layer, f'_{attribute}_color_property', 'shape_type')
+    # removing a feature used for the colors should give a warning
+    setattr(layer, f'{attribute}_color', 'shape_type')
     properties_2 = {
         'not_shape_type': _make_cycled_properties(['A', 'B'], SHAPE_DIM_0)
     }
@@ -1785,6 +1791,7 @@ def test_blending():
 
 
 @pytest.mark.parametrize('attribute', ['edge', 'face'])
+@_legacy_color_api
 def test_switch_color_mode(attribute):
     """Test switching between color modes"""
     np.random.seed(0)
@@ -1815,19 +1822,14 @@ def test_switch_color_mode(attribute):
         layer_color, np.repeat([initial_color], SHAPE_DIM_0, axis=0)
     )
 
-    # there should not be an edge_color_property
-    color_property = getattr(layer, f'_{attribute}_color_property')
-    assert color_property == ''
+    # the color is not derived from a feature
+    encoding = getattr(layer.style, f'{attribute}_color')
+    assert not hasattr(encoding, 'feature')
 
-    # transitioning to colormap should raise a warning
-    # because there isn't an edge color property yet and
-    # the first property in shapes.properties is being automatically selected
-    with pytest.warns(
-        UserWarning, match='was not set, setting to: shape_truthiness'
-    ):
-        setattr(layer, f'{attribute}_color_mode', 'colormap')
-    color_property = getattr(layer, f'_{attribute}_color_property')
-    assert color_property == next(iter(properties))
+    # transitioning to colormap automatically selects the first feature
+    setattr(layer, f'{attribute}_color_mode', 'colormap')
+    encoding = getattr(layer.style, f'{attribute}_color')
+    assert encoding.feature == next(iter(properties))
     layer_color = getattr(layer, f'{attribute}_color')
     np.testing.assert_allclose(layer_color[-1], [1, 1, 1, 1])
 
@@ -1930,6 +1932,7 @@ default_color_str = color_cycle_str[(SHAPE_DIM_0 + 1) % len(color_cycle_str)]
     'color_cycle',
     [color_cycle_str, color_cycle_rgb, color_cycle_rgba],
 )
+@_legacy_color_api
 def test_color_cycle(attribute, color_cycle):
     """Test setting edge/face color with a color cycle list"""
     np.random.seed(0)
@@ -1987,7 +1990,9 @@ def test_color_cycle(attribute, color_cycle):
     layer.current_properties = current_properties
     new_shape_2 = np.random.random((1, 4, 2))
     layer.add(new_shape_2)
-    color_cycle_map = getattr(layer, f'{attribute}_color_cycle_map')
+    color_cycle_map = getattr(
+        layer.style, f'{attribute}_color'
+    ).colormap.colormap
 
     assert 'new' in color_cycle_map
     np.testing.assert_allclose(
@@ -1996,6 +2001,7 @@ def test_color_cycle(attribute, color_cycle):
 
 
 @pytest.mark.parametrize('attribute', ['edge', 'face'])
+@_legacy_color_api
 def test_add_color_cycle_to_empty_layer(attribute):
     """Test adding a shape to an empty layer when edge/face color is a color cycle
 
@@ -2012,8 +2018,8 @@ def test_add_color_cycle_to_empty_layer(attribute):
 
     # verify the current_edge_color is correct
     expected_color = transform_color(color_cycle[0])
-    current_color = getattr(layer, f'_current_{attribute}_color')
-    np.testing.assert_allclose(current_color, expected_color)
+    current_color = getattr(layer, f'current_{attribute}_color')
+    np.testing.assert_allclose(transform_color(current_color), expected_color)
 
     # add a shape
     np.random.seed(0)
@@ -2039,6 +2045,7 @@ def test_add_color_cycle_to_empty_layer(attribute):
 
 
 @pytest.mark.parametrize('attribute', ['edge', 'face'])
+@_legacy_color_api
 def test_adding_value_color_cycle(attribute):
     """Test that adding values to properties used to set a color cycle
     and then calling Shapes.refresh_colors() performs the update and adds the
@@ -2060,7 +2067,9 @@ def test_adding_value_color_cycle(attribute):
     layer.properties['shape_type'] = shape_types
     layer.refresh_colors(update_color_mapping=False)
 
-    color_cycle_map = getattr(layer, f'{attribute}_color_cycle_map')
+    color_cycle_map = getattr(
+        layer.style, f'{attribute}_color'
+    ).colormap.colormap
     color_map_keys = [*color_cycle_map]
     assert 'C' in color_map_keys
 
@@ -2074,6 +2083,7 @@ default_color_colormap_str = color_colormap_cycle[
 
 
 @pytest.mark.parametrize('attribute', ['edge', 'face'])
+@_legacy_color_api
 def test_color_colormap(attribute):
     """Test setting edge/face color with a colormap"""
     np.random.seed(0)
@@ -2145,7 +2155,7 @@ def test_colormap_without_properties(attribute):
     data = 20 * np.random.random(SHAPE_DIMS)
     layer = Shapes(data)
 
-    with pytest.raises(ValueError, match=r'must be a valid Shapes.properties'):
+    with pytest.raises(ValueError, match=r'requires at least one feature'):
         setattr(layer, f'{attribute}_color_mode', 'colormap')
 
 
@@ -2156,14 +2166,12 @@ def test_colormap_with_categorical_properties(attribute):
     data = 20 * np.random.random(SHAPE_DIMS)
     layer = Shapes(data, properties=COMMON_PROPERTIES_ARRAY)
 
-    with (
-        pytest.warns(UserWarning, match='was not set, setting to: shape_type'),
-        pytest.raises(TypeError, match='selected property must be numeric'),
-    ):
+    with pytest.raises(TypeError, match='requires a numeric feature'):
         setattr(layer, f'{attribute}_color_mode', 'colormap')
 
 
 @pytest.mark.parametrize('attribute', ['edge', 'face'])
+@_legacy_color_api
 def test_add_colormap(attribute):
     """Test  directly adding a vispy Colormap object"""
     np.random.seed(0)

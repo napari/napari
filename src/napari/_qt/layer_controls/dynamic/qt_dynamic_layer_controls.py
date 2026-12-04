@@ -44,7 +44,6 @@ from napari._qt.layer_controls.dynamic.widgets._points import (
     QtSymbolComboBoxControl,
 )
 from napari._qt.layer_controls.dynamic.widgets._shapes import (
-    QtEdgeColorControl,
     QtEdgeWidthSliderControl,
 )
 from napari._qt.layer_controls.dynamic.widgets._surface import (
@@ -122,12 +121,11 @@ controls_dict = {
         QtGammaSliderControl,
         QtColormapControl,
     ),
-    Points | Shapes: (
-        QtTextVisibilityControl,
-        QtFaceColorControl,
-    ),
+    Points | Shapes: (QtTextVisibilityControl,),
     StyledLayerMixin: (QtStyleControl,),
     Points: (
+        # TODO: replace with QtStyleControl once Points uses the StyledLayerMixin
+        QtFaceColorControl,
         QtBorderColorControl,
         QtCurrentSizeSliderControl,
         QtSymbolComboBoxControl,
@@ -149,10 +147,7 @@ controls_dict = {
         QtInterpolationComboBoxControl,
         QtImageRenderControl,
     ),
-    Shapes: (
-        QtEdgeColorControl,
-        QtEdgeWidthSliderControl,
-    ),
+    Shapes: (QtEdgeWidthSliderControl,),
     Tracks: (
         QtColorPropertiesComboBoxControl,
         QtColormapComboBoxControl,

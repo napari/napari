@@ -30,7 +30,13 @@ features = {
     'likelihood': [21.23423, 51.2315, 100],
     'class': ['hand', 'face', 'camera'],
 }
-edge_color_cycle = ['blue', 'magenta', 'green']
+style = {
+    'edge_color': {
+        'feature': 'class',
+        'colormap': ['blue', 'magenta', 'green'],
+    },
+    'face_color': 'transparent',
+}
 
 text = {
     'string': '{class}: {likelihood:0.1f}%',
@@ -46,9 +52,7 @@ shapes_layer = viewer.add_shapes(
     features=features,
     shape_type='polygon',
     edge_width=3,
-    edge_color='class',
-    edge_color_cycle=edge_color_cycle,
-    face_color='transparent',
+    style=style,
     text=text,
     name='shapes',
 )

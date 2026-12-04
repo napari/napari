@@ -66,7 +66,13 @@ features = {
     'likelihood': [0.2, 0.5, 1],
     'class': ['sky', 'person', 'building'],
 }
-face_color_cycle = ['blue', 'magenta', 'green']
+style = {
+    'edge_color': {'feature': 'likelihood', 'colormap': 'gray'},
+    'face_color': {
+        'feature': 'class',
+        'colormap': ['blue', 'magenta', 'green'],
+    },
+}
 
 # add polygons
 layer = viewer.add_shapes(
@@ -74,10 +80,7 @@ layer = viewer.add_shapes(
     features=features,
     shape_type='polygon',
     edge_width=1,
-    edge_color='likelihood',
-    edge_colormap='gray',
-    face_color='class',
-    face_color_cycle=face_color_cycle,
+    style=style,
     name='shapes',
 )
 

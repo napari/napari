@@ -14,14 +14,16 @@ def test_shape_controls_face_color(qtbot):
     qtbot.addWidget(qtctrl)
     target_color = transform_color(layer.current_face_color)[0]
     np.testing.assert_almost_equal(
-        qtctrl._face_color_control.face_color_edit.color, target_color
+        qtctrl._style_control.channel_widgets['face_color'].color_edit.color,
+        target_color,
     )
 
     # Update current face color
     layer.current_face_color = 'red'
     target_color = transform_color(layer.current_face_color)[0]
     np.testing.assert_almost_equal(
-        qtctrl._face_color_control.face_color_edit.color, target_color
+        qtctrl._style_control.channel_widgets['face_color'].color_edit.color,
+        target_color,
     )
 
 
@@ -32,14 +34,16 @@ def test_shape_controls_edge_color(qtbot):
     qtbot.addWidget(qtctrl)
     target_color = transform_color(layer.current_edge_color)[0]
     np.testing.assert_almost_equal(
-        qtctrl._edge_color_control.edge_color_edit.color, target_color
+        qtctrl._style_control.channel_widgets['edge_color'].color_edit.color,
+        target_color,
     )
 
     # Update current edge color
     layer.current_edge_color = 'red'
     target_color = transform_color(layer.current_edge_color)[0]
     np.testing.assert_almost_equal(
-        qtctrl._edge_color_control.edge_color_edit.color, target_color
+        qtctrl._style_control.channel_widgets['edge_color'].color_edit.color,
+        target_color,
     )
 
 
