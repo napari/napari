@@ -10,7 +10,9 @@
 name: "Benchmarks - Report"
 
 on:
-  workflow_run:
+  # Needs a write token to comment on PRs from forks. It runs no code from
+  # the artifact and only reads the PR number and message text from it.
+  workflow_run:  # zizmor: ignore[dangerous-triggers]
     workflows: [Benchmarks, "Benchmark Trigger by Label"]
     types:
       - completed
