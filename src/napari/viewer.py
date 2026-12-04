@@ -126,6 +126,7 @@ class Viewer(ViewerModel):
     title = RenamedProperty(
         new_name='window.title',
         since_version='0.10.1',
+        stacklevel=5,
     )
 
     def update_console(self, variables):

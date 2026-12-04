@@ -70,6 +70,7 @@ class RenamedProperty(property):
         category: type[Warning] = FutureWarning,
         writable: bool = True,
         doc: str | None = None,
+        stacklevel: int = 2,
     ) -> None:
         parts = new_name.split('.')
         if any(not part.isidentifier() for part in parts):  # pragma: no cover
@@ -83,6 +84,7 @@ class RenamedProperty(property):
         self._name: str | None = None
         self._parent_path = tuple(parts[:-1])
         self._target_name = parts[-1]
+        self._stacklevel = stacklevel
         doc = doc or ''
         if '.. deprecated::' not in doc:
             doc += (
@@ -165,12 +167,16 @@ class RenamedProperty(property):
 
     def _get_value(self, instance: object) -> object:
         """Warn and read the target attribute."""
-        warnings.warn(self.message, self._category, stacklevel=2)
+        warnings.warn(
+            self.message, self._category, stacklevel=self._stacklevel
+        )
         return getattr(self._resolve_parent(instance), self._target_name)
 
     def _set_value(self, instance: object, value: object) -> None:
         """Warn and assign to the target attribute."""
-        warnings.warn(self.message, self._category, stacklevel=2)
+        warnings.warn(
+            self.message, self._category, stacklevel=self._stacklevel
+        )
         setattr(self._resolve_parent(instance), self._target_name, value)
 
     def _resolve_parent(self, instance: object) -> object:

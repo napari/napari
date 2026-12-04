@@ -318,7 +318,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
     @deprecated(
         _TITLE_DEPRECATION_MSG,
         category=FutureWarning,
-        stacklevel=2,
+        stacklevel=4,
     )
     def title(self) -> str:
         """Title of the viewer window.
@@ -332,7 +332,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
     @deprecated(
         _TITLE_DEPRECATION_MSG,
         category=FutureWarning,
-        stacklevel=2,
+        stacklevel=4,
     )
     def title(self, title: str) -> None:
         """Title of the viewer window.
