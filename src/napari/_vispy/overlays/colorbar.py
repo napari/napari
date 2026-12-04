@@ -6,6 +6,11 @@ import numpy as np
 
 from napari._vispy.overlays.base import LayerOverlayMixin, VispyCanvasOverlay
 from napari._vispy.visuals.colorbar import ColorBar
+from napari.layers.utils.color_encoding import (
+    ColorEncodingType,
+    _calculate_contrast_limits,
+)
+from napari.utils.colormaps import ensure_colormap
 from napari.utils.colormaps.colormap_utils import (
     _coerce_contrast_limits,
     _napari_cmap_to_vispy,
@@ -17,6 +22,7 @@ if TYPE_CHECKING:
     from napari._vispy.utils.qt_font import FontInfo
     from napari.components.overlays import ColorBarOverlay
     from napari.layers import Image, Surface
+    from napari.layers.style_mixin import StyledLayerMixin
     from napari.layers.utils.color_manager import ColorManager
     from napari.utils.colormaps import Colormap
 
@@ -64,6 +70,44 @@ class ColorManagerWrapper:
         return self.color_manager.continuous_colormap
 
 
+class StyleChannelWrapper:
+    def __init__(self, layer: StyledLayerMixin, channel: str) -> None:
+        self.layer = layer
+        self.channel = channel
+
+    @property
+    def _quantitative(self) -> bool:
+        encoding = getattr(self.layer.style, self.channel)
+        return encoding.encoding_type == ColorEncodingType.QUANTITATIVE
+
+    @property
+    def contrast_limits(self) -> tuple[float, float] | None:
+        # only quantitative encodings have a colorbar
+        if not self._quantitative:
+            return None
+        encoding = getattr(self.layer.style, self.channel)
+        if encoding.contrast_limits is not None:
+            return encoding.contrast_limits
+        return _calculate_contrast_limits(
+            self.layer.features[encoding.feature].to_numpy()
+        )
+
+    @property
+    def dtype(self) -> DTypeLike:
+        return np.float32
+
+    @property
+    def gamma(self) -> float:
+        return 1
+
+    @property
+    def colormap(self) -> Colormap:
+        # categorical colormap not yet supported
+        if not self._quantitative:
+            return ensure_colormap('gray')
+        return getattr(self.layer.style, self.channel).colormap
+
+
 class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
     overlay: ColorBarOverlay
     layer: Image | Surface
@@ -82,7 +126,9 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
         self.x_size = 50
         self.y_size = 250
 
-        self.source_wrapper: IntensityLayerWrapper | ColorManagerWrapper
+        self.source_wrapper: (
+            IntensityLayerWrapper | ColorManagerWrapper | StyleChannelWrapper
+        )
         if self.overlay.colormanager_attribute is not None:
             color_manager = getattr(
                 self.layer, self.overlay.colormanager_attribute
@@ -92,6 +138,20 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
             color_manager.events.continuous_colormap.connect(
                 self._on_colormap_change
             )
+        elif self.overlay.style_channel is not None:
+            style_wrapper = StyleChannelWrapper(
+                self.layer,  # pyrefly: ignore [bad-argument-type]
+                self.overlay.style_channel,
+            )
+            self.source_wrapper = style_wrapper
+            # this also fires for in-place changes, like a new colormap
+            channel_event = getattr(
+                style_wrapper.layer.style.events, self.overlay.style_channel
+            )
+            channel_event.connect(self._on_data_change)
+            channel_event.connect(self._on_colormap_change)
+            # contrast limits may be computed from the features
+            self.layer.events.features.connect(self._on_data_change)
         else:
             self.source_wrapper = IntensityLayerWrapper(self.layer)
 

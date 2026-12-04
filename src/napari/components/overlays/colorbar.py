@@ -45,3 +45,5 @@ class ColorBarOverlay(CanvasOverlay):
     colormanager_attribute: str | None = Field(
         default=None, frozen=True, repr=False
     )
+    # the style channel of a styled layer to show, instead of its colormap
+    style_channel: str | None = Field(default=None, frozen=True, repr=False)
