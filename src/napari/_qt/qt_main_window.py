@@ -78,7 +78,7 @@ from napari.plugins._npe2 import index_npe1_adapters
 from napari.settings import get_settings
 from napari.utils import perf
 from napari.utils._proxies import MappingProxy, PublicOnlyProxy
-from napari.utils.events import Event
+from napari.utils.events import EmitterGroup, Event
 from napari.utils.io import imsave
 from napari.utils.misc import (
     in_ipython,
@@ -726,6 +726,9 @@ class Window:
         # create QApplication if it doesn't already exist
         qapp = get_qapp()
 
+        self.events = EmitterGroup(source=self, title=None)
+        # Consider using psygnal
+
         # Dictionary holding dock widgets
         self._wrapped_dock_widgets: MutableMapping[str, QtViewerDockWidget] = (
             WeakValueDictionary()
@@ -744,6 +747,8 @@ class Window:
             title=title,
         )
         qapp.installEventFilter(self._qt_window)
+
+        self._qt_window.windowTitleChanged.connect(self._emit_title_event)
 
         # connect theme events before collecting plugin-provided themes
         # to ensure icons from the plugins are generated correctly.
@@ -799,6 +804,14 @@ class Window:
                 [self._qt_viewer.dockLayerControls.minimumHeight(), 10000],
                 Qt.Orientation.Vertical,
             )
+
+    def _emit_title_event(self, title: str) -> None:
+        """Emit title event.
+
+        This function allow to detect change of title directly on
+        the Qt window, not only if someone set a property on the Window object.
+        """
+        self.events.title(value=title)
 
     def _setup_existing_themes(self, connect: bool = True):
         """This function is only executed once at the startup of napari

@@ -5,6 +5,7 @@ import magicgui as mgui
 import numpy as np
 from typing_extensions import deprecated
 
+from napari._pydantic_util import NapariConfigDict
 from napari.components.viewer_model import ViewerModel
 from napari.utils import _magicgui
 from napari.utils.events.event_utils import disconnect_events
@@ -19,7 +20,7 @@ if typing.TYPE_CHECKING:
 
 
 _TITLE_DEPRECATION_MSG = (
-    'viewer.title is a deprecated attribute since 0.9.1. Use viewer.window.title instead.'
+    'viewer.title is a deprecated attribute since 0.10.1. Use viewer.window.title instead.'
     ' There is currently no planned date for removal of the legacy attribute.'
 )
 
@@ -46,6 +47,12 @@ class Viewer(ViewerModel):
 
     _window: 'Window' = None  # pyrefly: ignore [bad-assignment]
     _instances: typing.ClassVar[WeakSet['Viewer']] = WeakSet()
+    model_config = NapariConfigDict(
+        **ViewerModel.model_config,
+        child_dependencies={
+            'title': ['window.title'],
+        },
+    )
 
     def __init__(
         self,
@@ -120,11 +127,12 @@ class Viewer(ViewerModel):
     @deprecated(
         _TITLE_DEPRECATION_MSG,
         stacklevel=2,
+        category=FutureWarning,
     )
     def title(self) -> str:
         """Title of the viewer window.
 
-        .. deprecated:: 0.9.1
+        .. deprecated:: 0.10.1
             The title property is deprecated. Use `viewer.window.title` instead.
         """
         return self.window.title
@@ -133,11 +141,12 @@ class Viewer(ViewerModel):
     @deprecated(
         _TITLE_DEPRECATION_MSG,
         stacklevel=2,
+        category=FutureWarning,
     )
     def title(self, title: str) -> None:
         """Title of the viewer window.
 
-        .. deprecated:: 0.9.1
+        .. deprecated:: 0.10.1
             The title property is deprecated. Use `viewer.window.title` instead.
         """
         self.window.title = title  # pyrefly: ignore [missing-attribute]
