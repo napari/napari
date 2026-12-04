@@ -55,6 +55,7 @@ from napari.layers import (
     Surface,
     Tracks,
     Vectors,
+    _Graph,
 )
 from napari.layers._scalar_field import ScalarFieldBase
 from napari.layers._source import Source, layer_source
@@ -1957,6 +1958,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
             ) from exc
         return layer if isinstance(layer, list) else [layer]
 
+    _add_graph = create_add_method(_Graph)
     add_labels = create_add_method(Labels)
     add_points = create_add_method(Points)
     add_shapes = create_add_method(Shapes)
