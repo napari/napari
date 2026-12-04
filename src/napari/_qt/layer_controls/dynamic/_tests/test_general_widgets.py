@@ -8,7 +8,6 @@ from qtpy.QtWidgets import QLabel, QWidget
 from napari._qt.layer_controls.dynamic.widgets import (
     QtColormapControl,
     QtContrastLimitsControl,
-    QtFaceColorControl,
     QtGammaSliderControl,
     QtHistogramControl,
     QtMultiscaleLevelControl,
@@ -216,27 +215,6 @@ class TestQContrastLimitsPopup:
         widget._reset()
         assert image.contrast_limits == [0, 255]
         assert widget.slider.maximum() == 255
-
-
-class TestQtFaceColorControl:
-    def test_init(self, qt_wrap: QtWrap) -> None:
-        points = Points(np.random.rand(10, 2))
-        control = QtFaceColorControl([points])
-        qt_wrap.add_control(control)
-
-    def test_change_face_color(self, qt_wrap: QtWrap) -> None:
-        points = Points(np.random.rand(10, 2))
-        control = QtFaceColorControl([points])
-        qt_wrap.add_control(control)
-
-        assert points.current_face_color == 'white'  # Default white
-        assert np.all(control.face_color_edit.color == (1, 1, 1, 1))
-
-        control.face_color_edit.setColor((1, 0, 0))  # Set to red
-        assert points.current_face_color == 'red'
-
-        points.current_face_color = 'blue'
-        assert np.all(control.face_color_edit.color == (0, 0, 1, 1))
 
 
 class TestQtGammaSliderControl:
