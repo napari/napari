@@ -59,6 +59,7 @@ class Viewer(ViewerModel):
             'title': ['window.title'],
         },
     )
+
     def __init__(
         self,
         *,
@@ -133,6 +134,7 @@ class Viewer(ViewerModel):
         since_version='0.10.1',
         stacklevel=5,
     )
+
     def update_console(
         self, variables: dict[str, Any] | str | list[str] | tuple[str, ...]
     ) -> None:
