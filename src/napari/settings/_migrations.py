@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from importlib.metadata import distributions
 from typing import TYPE_CHECKING, NamedTuple
 
-from napari.settings._fields import Version
+from napari.settings._fields import Theme, Version
 from napari.settings._shortcuts import ShortcutsSettings
 from napari.utils.triangulation_backend import TriangulationBackend
 
@@ -209,3 +209,22 @@ def v092_0100(model: NapariSettings) -> None:
     autoswap_buffers was moved from experimental to advanced.
     """
     model.advanced.autoswap_buffers = model.experimental.autoswap_buffers
+
+
+@migrator('0.10.0', '0.11.0')
+def v010_011(model: NapariSettings) -> None:
+    """Migrate from v0.10.0 to v0.11.0.
+
+    Themes now have light/dark pairs, so they are selected via their `full_id`
+    (e.g: napari-dark).
+    """
+    match model.appearance.theme:
+        case 'dark':
+            model.appearance.theme = Theme('napari-dark')
+        case 'light':
+            model.appearance.theme = Theme('napari-light')
+        case 'system':
+            pass
+        case _:
+            # TODO: is this sufficient to cover most cases?
+            model.appearance.theme = Theme(model.appearance.theme + '-dark')
