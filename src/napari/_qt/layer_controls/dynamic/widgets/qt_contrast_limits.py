@@ -32,8 +32,11 @@ from napari._qt.utils import (
 )
 from napari._qt.widgets.qt_mode_buttons import QtModePushButton
 from napari.utils._dtype import normalize_dtype
-from napari.utils.events import disconnect_events
-from napari.utils.events.event_utils import connect_no_arg, connect_setattr
+from napari.utils.events.event_utils import (
+    _disconnect_all_events,
+    connect_no_arg,
+    connect_setattr,
+)
 
 if TYPE_CHECKING:
     from napari.layers import Image, Surface
@@ -603,7 +606,7 @@ class QtContrastLimitsControl(QtWidgetControlsBase):
     def disconnect_widget_controls(self) -> None:
         """Disconnect histogram model events and base controls."""
         for layer in self._layers:
-            disconnect_events(layer.histogram.events, self)
+            _disconnect_all_events(layer.histogram, self)
         super().disconnect_widget_controls()
 
     def get_widget_controls(
