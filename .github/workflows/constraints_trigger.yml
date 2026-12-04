@@ -1,0 +1,26 @@
+# The autofix.ci action refuses to run unless the workflow that starts it
+# is named "autofix.ci". Do not rename this workflow.
+name: autofix.ci
+on:
+  pull_request:
+    types: [labeled, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    name: Update constraints on pull request
+    if: |
+      (github.event.action == 'labeled' &&
+       github.event.label.name == 'update constraints') ||
+      (github.event.action == 'edited' &&
+       github.event.changes.body != null &&
+       contains(github.event.pull_request.body, 'update constraints') &&
+       !contains(github.event.changes.body.from, 'update constraints'))
+    concurrency:
+      group: constraints-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    uses: $/.github/workflows/upgrade_test_constraints.yml
+    with:
+      autofix: true
