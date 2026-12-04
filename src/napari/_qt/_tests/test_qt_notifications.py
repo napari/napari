@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 import warnings
+import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
@@ -318,14 +319,17 @@ def test_notification_close_restarts_timer_below(qt_viewer_, monkeypatch):
     second = NapariQtNotification.from_notification(
         Notification('second'), canvas
     )
-    NapariQtNotification._instances.extend([first, second])
+    NapariQtNotification._instances.extend(
+        [weakref.ref(first), weakref.ref(second)]
+    )
 
     restarted = []
     monkeypatch.setattr(first, 'timer_start', lambda: restarted.append(first))
 
     second.close()
 
-    assert NapariQtNotification._instances == [first]
+    assert len(NapariQtNotification._instances) == 1
+    assert NapariQtNotification._instances[0]() == first
     assert restarted == [first]
     first.close()
 
