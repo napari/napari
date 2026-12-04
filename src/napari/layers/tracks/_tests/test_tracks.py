@@ -10,6 +10,11 @@ from napari.utils._test_utils import (
     validate_kwargs_sorted,
 )
 
+_legacy_color_api = pytest.mark.filterwarnings(
+    'ignore:.*is deprecated since 0.11.0:FutureWarning'
+)
+
+
 # def test_empty_tracks():
 #     """Test instantiating Tracks layer without data."""
 #     pts = Tracks()
@@ -111,6 +116,7 @@ def test_track_layer_properties_flipped(properties):
 
 
 @pytest.mark.filterwarnings('ignore:.*track_id.*:UserWarning')
+@_legacy_color_api
 def test_track_layer_colorby_nonexistent():
     """Test error handling for non-existent properties with color_by"""
     data = np.zeros((100, 4))
@@ -123,6 +129,7 @@ def test_track_layer_colorby_nonexistent():
         )
 
 
+@_legacy_color_api
 def test_track_layer_properties_changed_colorby():
     """Test behaviour when changes to properties invalidate current color_by"""
     properties_dict_1 = {'time': np.arange(100), 'prop1': np.arange(100)}
@@ -306,7 +313,8 @@ def test_track_coloring() -> None:
     colors = np.random.random(size=(100, 4))
     layer.track_colors = colors
 
-    assert np.array_equal(layer._track_colors, colors)
+    np.testing.assert_allclose(layer.track_colors, colors)
+    assert layer.style.color.encoding_type == 'manual'
 
 
 def test_hide_completed_tracks() -> None:
