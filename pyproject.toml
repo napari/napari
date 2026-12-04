@@ -53,7 +53,7 @@ dependencies = [
     "napari-resources>=1.0.1",
     "napari-svg>=0.1.8",
     "npe2>=0.10.0",
-    "numpy>=1.25",
+    "numpy>=1.25.0",
     "pandas>=1.5.0",
     "Pillow>=10.0",
     "pint>=0.17",
@@ -95,11 +95,11 @@ Documentation = "https://napari.org"
 
 [project.optional-dependencies]
 pyside6 = [
-    "pyside6-essentials >= 6.8.3, !=6.11.0, !=6.11.1"  # Qt 6.11.1 causes dock widget and layout resizing problems
+    "pyside6-essentials >= 6.8.3, !=6.11.0, !=6.11.1, !=6.11.3, !=6.12.0"  # Qt 6.11.1 causes dock widget and layout resizing problems, 6.11.3 and 6.12.0 hide magicgui slider values (QTBUG-151308)
 ]
 pyqt6 = [
     "PyQt6 >= 6.7",
-    "pyqt6-qt6 !=6.11.0, !=6.11.1"  # Qt 6.11.1 causes dock widget and layout resizing problems
+    "pyqt6-qt6 !=6.11.0, !=6.11.1, !=6.11.3, !=6.12.0"  # Qt 6.11.1 causes dock widget and layout resizing problems, 6.11.3 and 6.12.0 hide magicgui slider values (QTBUG-151308)
 ]
 pyside = [
     "napari[pyside6]"
@@ -616,11 +616,9 @@ project-excludes = [
     'src/napari/layers/utils/stack_utils.py',
     'src/napari/layers/utils/text_manager.py',
     'src/napari/utils/_magicgui.py',
-    'src/napari/utils/events/containers/_evented_list.py',
     'src/napari/utils/events/containers/_nested_list.py',
     'src/napari/utils/events/event.py',
     'src/napari/utils/events/evented_model.py',
-    'src/napari/utils/transforms/transforms.py',
 ]
 
 python-platform = "all"
@@ -646,10 +644,6 @@ errors = { unannotated-return = "ignore", implicit-any-parameter = "ignore" }
 
 [[tool.pyrefly.sub-config]]
 matches = "src/napari/components/viewer_model.py"
-errors = { unannotated-return = "ignore", implicit-any-parameter = "ignore" }
-
-[[tool.pyrefly.sub-config]]
-matches = "src/napari/view_layers.py"
 errors = { unannotated-return = "ignore", implicit-any-parameter = "ignore" }
 
 [[tool.pyrefly.sub-config]]
