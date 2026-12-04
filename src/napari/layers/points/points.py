@@ -8,7 +8,6 @@ from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
-    Literal,
     Optional,
 )
 
@@ -37,25 +36,25 @@ from napari.layers.points._points_utils import (
     points_to_squares,
 )
 from napari.layers.points._slice import _PointSliceRequest, _PointSliceResponse
-from napari.layers.utils._color_manager_constants import ColorMode
+from napari.layers.style_mixin import StyledLayerMixin
 from napari.layers.utils._slice_input import (
     _SliceInput,
     _ThickNDSlice,
 )
-from napari.layers.utils.color_manager import ColorManager
-from napari.layers.utils.color_transformations import ColorType
+from napari.layers.utils.color_encoding import (
+    ColorEncoding,
+    ConstantColorEncoding,
+)
 from napari.layers.utils.interactivity_utils import (
     displayed_plane_from_nd_line_segment,
 )
 from napari.layers.utils.layer_utils import (
-    _features_to_properties,
     _FeatureTable,
     _unique_element,
 )
+from napari.layers.utils.style_encoding import StyleCollection
 from napari.layers.utils.text_manager import TextManager
 from napari.types import LayerDataType
-from napari.utils.colormaps import Colormap, ValidColormapArg
-from napari.utils.colormaps.standardize_color import hex_to_name, rgb_to_hex
 from napari.utils.events import Event
 from napari.utils.events.custom_types import Array
 from napari.utils.events.event import WarningEmitter
@@ -71,7 +70,6 @@ if TYPE_CHECKING:
         Sequence,
         Set as AbstractSet,
     )
-    from itertools import cycle
 
     import pandas as pd
 
@@ -87,7 +85,7 @@ _OUT_SLICE_DISP_WARNING_MSG = (
 )
 
 
-class Points(Layer):
+class Points(StyledLayerMixin, Layer):
     """Points layer.
 
     Parameters
@@ -113,18 +111,6 @@ class Points(Layer):
         alpha values of the layer visual get mixed. Allowed values are
         {'opaque', 'translucent', 'translucent_no_depth', 'additive', 'minimum',
         and 'multiplicative'}.
-    border_color : str, array-like, dict
-        Color of the point marker border. Numeric color values should be RGB(A).
-    border_color_cycle : np.ndarray, list
-        Cycle of colors (provided as string name, RGB, or RGBA) to map to border_color if a
-        categorical attribute is used to color the points.
-    border_colormap : str, napari.utils.Colormap
-        Colormap to set border_color if a continuous attribute is used to set border_color.
-    border_contrast_limits : None, (float, float)
-        clims for mapping the property to a color map. These are the min and max value
-        of the specified property that are mapped to 0 and 1, respectively.
-        The default value is None. If set to None, the clims will be set to
-        (property.min(), property.max())
     border_width : float, array
         Width of the symbol border in pixels.
     border_width_is_relative : bool
@@ -138,18 +124,6 @@ class Points(Layer):
         Each dict defines a clipping plane in 3D in data coordinates.
         Valid dictionary keys are {'position', 'normal', and 'enabled'}.
         Values on the negative side of the normal are discarded if the plane is enabled.
-    face_color : str, array-like, dict
-        Color of the point marker body. Numeric color values should be RGB(A).
-    face_color_cycle : np.ndarray, list
-        Cycle of colors (provided as string name, RGB, or RGBA) to map to face_color if a
-        categorical attribute is used to color the points.
-    face_colormap : str, napari.utils.Colormap
-        Colormap to set face_color if a continuous attribute is used to set face_color.
-    face_contrast_limits : None, (float, float)
-        clims for mapping the property to a color map. These are the min and max value
-        of the specified property that are mapped to 0 and 1, respectively.
-        The default value is None. If set to None, the clims will be set to
-        (property.min(), property.max())
     feature_defaults : dict[str, Any] or DataFrame
         The default value of each feature in a table with one row.
     features : dict[str, array-like] or DataFrame
@@ -193,6 +167,9 @@ class Points(Layer):
         Size of the point marker in data pixels. If given as a scalar, all points are made
         the same size. If given as an array, size must be the same or broadcastable
         to the same shape as the data.
+    style : dict, Points.Style
+        Encodings of the face and border colors of the points, either constant,
+        manual (one value per point), or derived from features.
     symbol : str, array
         Symbols to be used for the point markers. Must be one of the
         following: arrow, clobber, cross, diamond, disc, hbar, ring,
@@ -239,30 +216,6 @@ class Points(Layer):
         Width of the marker borders in pixels for all points
     border_width_is_relative : bool
         If enabled, border_width is interpreted as a fraction of the point size.
-    border_color : Nx4 numpy array
-        Array of border color RGBA values, one for each point.
-    border_color_cycle : np.ndarray, list
-        Cycle of colors (provided as string name, RGB, or RGBA) to map to border_color if a
-        categorical attribute is used to color the points.
-    border_colormap : str, napari.utils.Colormap
-        Colormap to set border_color if a continuous attribute is used to set border_color.
-    border_contrast_limits : None, (float, float)
-        clims for mapping the property to a color map. These are the min and max value
-        of the specified property that are mapped to 0 and 1, respectively.
-        The default value is None. If set to None, the clims will be set to
-        (property.min(), property.max())
-    face_color : Nx4 numpy array
-        Array of face color RGBA values, one for each point.
-    face_color_cycle : np.ndarray, list
-        Cycle of colors (provided as string name, RGB, or RGBA) to map to face_color if a
-        categorical attribute is used to color the points.
-    face_colormap : str, napari.utils.Colormap
-        Colormap to set face_color if a continuous attribute is used to set face_color.
-    face_contrast_limits : None, (float, float)
-        clims for mapping the property to a color map. These are the min and max value
-        of the specified property that are mapped to 0 and 1, respectively.
-        The default value is None. If set to None, the clims will be set to
-        (property.min(), property.max())
     current_symbol : Symbol
         Symbol for the next point to be added or the currently selected points.
     current_size : float
@@ -291,22 +244,6 @@ class Points(Layer):
 
         In TRANSFORM mode the layer can be translated, rescaled or rotated
         by dragging the handles of the transform box.
-    face_color_mode : str
-        Face color setting mode.
-
-        DIRECT (default mode) allows each point to be set arbitrarily
-
-        CYCLE allows the color to be set via a color cycle over an attribute
-
-        COLORMAP allows color to be set via a color map over an attribute
-    border_color_mode : str
-        Border color setting mode.
-
-        DIRECT (default mode) allows each point to be set arbitrarily
-
-        CYCLE allows the color to be set via a color cycle over an attribute
-
-        COLORMAP allows color to be set via a color map over an attribute
     shading : Shading
         Shading mode.
     antialiasing : float
@@ -363,7 +300,9 @@ class Points(Layer):
         Mode.SELECT: 'standard',
     }
 
-    # TODO  write better documentation for border_color and face_color
+    class Style(StyleCollection):
+        border_color: ColorEncoding = ConstantColorEncoding(constant='dimgray')
+        face_color: ColorEncoding = ConstantColorEncoding(constant='white')
 
     # The max number of points that will ever be used to render the thumbnail
     # If more points are present then they are randomly subsampled
@@ -380,19 +319,11 @@ class Points(Layer):
         antialiasing=1,
         axis_labels=None,
         blending='translucent',
-        border_color='dimgray',
-        border_color_cycle=None,
-        border_colormap='viridis',
-        border_contrast_limits=None,
         border_width=0.05,
         border_width_is_relative=True,
         cache=True,
         canvas_size_limits=(2, 10000),
         experimental_clipping_planes=None,
-        face_color='white',
-        face_color_cycle=None,
-        face_colormap='viridis',
-        face_contrast_limits=None,
         feature_defaults=None,
         features=None,
         metadata=None,
@@ -407,6 +338,7 @@ class Points(Layer):
         shear=None,
         shown=True,
         size=10,
+        style=None,
         symbol='o',
         text=None,
         translate=None,
@@ -473,12 +405,6 @@ class Points(Layer):
             border_width=Event,
             current_border_width=Event,
             border_width_is_relative=Event,
-            face_color=Event,
-            current_face_color=Event,
-            face_contrast_limits=Event,
-            face_colormap=Event,
-            border_color=Event,
-            current_border_color=Event,
             properties=Event,
             current_properties=Event,
             symbol=Event,
@@ -529,27 +455,8 @@ class Points(Layer):
             np.asarray(border_width) if np.isscalar(border_width) else 0.1
         )
 
-        color_properties = (
-            self._feature_table.properties()
-            if self._data.size > 0
-            else self._feature_table.currents()
-        )
-        self._border = ColorManager._from_layer_kwargs(
-            n_colors=len(data),
-            colors=border_color,
-            continuous_colormap=border_colormap,
-            contrast_limits=border_contrast_limits,
-            categorical_colormap=border_color_cycle,
-            properties=color_properties,
-        )
-        self._face = ColorManager._from_layer_kwargs(
-            n_colors=len(data),
-            colors=face_color,
-            continuous_colormap=face_colormap,
-            contrast_limits=face_contrast_limits,
-            categorical_colormap=face_color_cycle,
-            properties=color_properties,
-        )
+        if style is not None:
+            self.style = style
 
         # Save the point style params
         with self._block_refresh():
@@ -569,19 +476,6 @@ class Points(Layer):
         # Trigger generation of view slice and thumbnail
         self.refresh(extent=False)
         self._slicing_state.slice_done.connect(self._refresh_highlight)
-
-        from napari.components.overlays import ColorBarOverlay
-
-        self._overlays.update(
-            {
-                'face_colorbar': ColorBarOverlay(
-                    colormanager_attribute='_face'
-                ),
-                'border_colorbar': ColorBarOverlay(
-                    colormanager_attribute='_border'
-                ),
-            }
-        )
 
     @property
     def data(self) -> np.ndarray:
@@ -631,32 +525,19 @@ class Points(Layer):
         self._data = data
 
         # Add/remove property and style values based on the number of new points.
-        with (
-            self.events.blocker_all(),
-            self._border.events.blocker_all(),
-            self._face.events.blocker_all(),
-        ):
+        with self.events.blocker_all(), self.style.events.blocker_all():
             self._feature_table.resize(len(data))
+            self.style._apply(self.features)
             self.text.apply(self.features)
             if len(data) < cur_npoints:
-                # If there are now fewer points, remove the size and colors of the
-                # extra ones
-                if len(self._border.colors) > len(data):
-                    self._border._remove(
-                        np.arange(len(data), len(self._border.colors))
-                    )
-                if len(self._face.colors) > len(data):
-                    self._face._remove(
-                        np.arange(len(data), len(self._face.colors))
-                    )
+                # If there are now fewer points, remove the size of the extra ones
                 self._shown = self._shown[: len(data)]
                 self._size = self._size[: len(data)]
                 self._border_width = self._border_width[: len(data)]
                 self._symbol = self._symbol[: len(data)]
 
             elif len(data) > cur_npoints:
-                # If there are now more points, add the size and colors of the
-                # new ones
+                # If there are now more points, add the size of the new ones
                 adding = len(data) - cur_npoints
                 size = np.repeat(self.current_size, adding, axis=0)
 
@@ -665,15 +546,6 @@ class Points(Layer):
 
                 new_symbol = self.current_symbol
                 symbol = np.repeat([new_symbol], adding, axis=0)
-
-                # Add new colors, updating the current property value before
-                # to handle any in-place modification of feature_defaults.
-                # Also see: https://github.com/napari/napari/issues/5634
-                current_properties = self._feature_table.currents()
-                self._border._update_current_properties(current_properties)
-                self._border._add(n_colors=adding)
-                self._face._update_current_properties(current_properties)
-                self._face._add(n_colors=adding)
 
                 shown = np.repeat([True], adding, axis=0)
                 self._shown = np.concatenate((self._shown, shown), axis=0)
@@ -719,12 +591,6 @@ class Points(Layer):
         features: dict[str, np.ndarray] | pd.DataFrame,
     ) -> None:
         self._feature_table.set_values(features, num_data=len(self.data))
-        self._update_color_manager(
-            self._face, self._feature_table, 'face_color'
-        )
-        self._update_color_manager(
-            self._border, self._feature_table, 'border_color'
-        )
         self.text.refresh(self.features)
         self.events.properties()
         self.events.features()
@@ -742,9 +608,6 @@ class Points(Layer):
         self, defaults: dict[str, Any] | pd.DataFrame
     ) -> None:
         self._feature_table.set_defaults(defaults)
-        current_properties = self.current_properties
-        self._border._update_current_properties(current_properties)
-        self._face._update_current_properties(current_properties)
         self.events.current_properties()
         self.events.feature_defaults()
 
@@ -767,24 +630,6 @@ class Points(Layer):
         """dict {str: np.ndarray (N,)}, DataFrame: Annotations for each point"""
         return self._feature_table.properties()
 
-    @staticmethod
-    def _update_color_manager(color_manager, feature_table, name):
-        if color_manager.color_properties is not None:
-            color_name = color_manager.color_properties.name
-            if color_name not in feature_table.values:
-                color_manager.color_mode = ColorMode.DIRECT
-                color_manager.color_properties = None
-                warnings.warn(
-                    f'property used for {name} dropped',
-                    RuntimeWarning,
-                )
-            else:
-                color_manager.color_properties = {
-                    'name': color_name,
-                    'values': feature_table.values[color_name].to_numpy(),
-                    'current_value': feature_table.defaults[color_name][0],
-                }
-
     @properties.setter
     def properties(
         self, properties: dict[str, Array] | pd.DataFrame | None
@@ -804,9 +649,6 @@ class Points(Layer):
         self._feature_table.set_currents(
             current_properties, update_indices=update_indices
         )
-        current_properties = self.current_properties
-        self._border._update_current_properties(current_properties)
-        self._face._update_current_properties(current_properties)
         self.events.current_properties()
         self.events.feature_defaults()
         if update_indices is not None:
@@ -1103,257 +945,6 @@ class Points(Layer):
             self.events.border_width()
         self.events.current_border_width()
 
-    @property
-    def border_color(self) -> np.ndarray:
-        """(N x 4) np.ndarray: Array of RGBA border colors for each point"""
-        return self._border.colors
-
-    @border_color.setter
-    def border_color(self, border_color):
-        self._border._set_color(
-            color=border_color,
-            n_colors=len(self.data),
-            properties=self.properties,
-            current_properties=self.current_properties,
-        )
-        self.events.border_color()
-        if len(self.data) == 0:
-            self.events.current_border_color()
-
-    @property
-    def border_color_cycle(self) -> np.ndarray:
-        """Union[list, np.ndarray] :  Color cycle for border_color.
-        Can be a list of colors defined by name, RGB or RGBA
-        """
-        return self._border.categorical_colormap.fallback_color.values
-
-    @border_color_cycle.setter
-    def border_color_cycle(
-        self, border_color_cycle: list | np.ndarray
-    ) -> None:
-        self._border.categorical_colormap = border_color_cycle
-
-    @property
-    def border_colormap(self) -> Colormap:
-        """Return the colormap to be applied to a property to get the border color.
-
-        Returns
-        -------
-        colormap : napari.utils.Colormap
-            The Colormap object.
-        """
-        return self._border.continuous_colormap
-
-    @border_colormap.setter
-    def border_colormap(self, colormap: ValidColormapArg) -> None:
-        self._border.continuous_colormap = colormap
-
-    @property
-    def border_contrast_limits(self) -> tuple[float, float]:
-        """None, (float, float): contrast limits for mapping
-        the border_color colormap property to 0 and 1
-        """
-        return self._border.contrast_limits
-
-    @border_contrast_limits.setter
-    def border_contrast_limits(
-        self, contrast_limits: tuple[float, float] | None
-    ) -> None:
-        self._border.contrast_limits = contrast_limits
-
-    @property
-    def current_border_color(self) -> str:
-        """str: border color of marker for the next added point or the selected point(s)."""
-        hex_ = rgb_to_hex(self._border.current_color)[0]
-        return hex_to_name.get(hex_, hex_)
-
-    @current_border_color.setter
-    def current_border_color(self, border_color: ColorType) -> None:
-        if self._update_properties and len(self.selected_data) > 0:
-            update_indices = list(self.selected_data)
-        else:
-            update_indices = []
-        self._border._update_current_color(
-            border_color, update_indices=update_indices
-        )
-        self.events.current_border_color()
-
-    @property
-    def border_color_mode(self) -> str:
-        """str: border color setting mode
-
-        DIRECT (default mode) allows each point to be set arbitrarily
-
-        CYCLE allows the color to be set via a color cycle over an attribute
-
-        COLORMAP allows color to be set via a color map over an attribute
-        """
-        return self._border.color_mode
-
-    @border_color_mode.setter
-    def border_color_mode(self, border_color_mode: str | ColorMode) -> None:
-        self._set_color_mode(border_color_mode, 'border')
-
-    @property
-    def face_color(self) -> np.ndarray:
-        """(N x 4) np.ndarray: Array of RGBA face colors for each point"""
-        return self._face.colors
-
-    @face_color.setter
-    def face_color(self, face_color):
-        self._face._set_color(
-            color=face_color,
-            n_colors=len(self.data),
-            properties=self.properties,
-            current_properties=self.current_properties,
-        )
-        self.events.face_color()
-        if len(self.data) == 0:
-            self.events.current_face_color()
-
-    @property
-    def face_color_cycle(self) -> np.ndarray:
-        """Union[np.ndarray, cycle]:  Color cycle for face_color
-        Can be a list of colors defined by name, RGB or RGBA
-        """
-        return self._face.categorical_colormap.fallback_color.values
-
-    @face_color_cycle.setter
-    def face_color_cycle(self, face_color_cycle: np.ndarray | cycle) -> None:
-        self._face.categorical_colormap = face_color_cycle
-
-    @property
-    def face_colormap(self) -> Colormap:
-        """Return the colormap to be applied to a property to get the face color.
-
-        Returns
-        -------
-        colormap : napari.utils.Colormap
-            The Colormap object.
-        """
-        return self._face.continuous_colormap
-
-    @face_colormap.setter
-    def face_colormap(self, colormap: ValidColormapArg) -> None:
-        self._face.continuous_colormap = colormap
-
-    @property
-    def face_contrast_limits(self) -> tuple[float, float] | None:
-        """None, (float, float) : clims for mapping the face_color
-        colormap property to 0 and 1
-        """
-        return self._face.contrast_limits
-
-    @face_contrast_limits.setter
-    def face_contrast_limits(
-        self, contrast_limits: tuple[float, float] | None
-    ) -> None:
-        self._face.contrast_limits = contrast_limits
-
-    @property
-    def current_face_color(self) -> str:
-        """Face color of marker for the next added point or the selected point(s)."""
-        hex_ = rgb_to_hex(self._face.current_color)[0]
-        return hex_to_name.get(hex_, hex_)
-
-    @current_face_color.setter
-    def current_face_color(self, face_color: ColorType) -> None:
-        if self._update_properties and len(self.selected_data) > 0:
-            update_indices = list(self.selected_data)
-        else:
-            update_indices = []
-        self._face._update_current_color(
-            face_color, update_indices=update_indices
-        )
-        self.events.current_face_color()
-
-    @property
-    def face_color_mode(self) -> str:
-        """str: Face color setting mode
-
-        DIRECT (default mode) allows each point to be set arbitrarily
-
-        CYCLE allows the color to be set via a color cycle over an attribute
-
-        COLORMAP allows color to be set via a color map over an attribute
-        """
-        return self._face.color_mode
-
-    @face_color_mode.setter
-    def face_color_mode(self, face_color_mode):
-        self._set_color_mode(face_color_mode, 'face')
-
-    def _set_color_mode(
-        self,
-        color_mode: ColorMode | str,
-        attribute: Literal['border', 'face'],
-    ) -> None:
-        """Set the face_color_mode or border_color_mode property
-
-        Parameters
-        ----------
-        color_mode : str, ColorMode
-            The value for setting border or face_color_mode. If color_mode is a string,
-            it should be one of: 'direct', 'cycle', or 'colormap'
-        attribute : str in {'border', 'face'}
-            The name of the attribute to set the color of.
-            Should be 'border' for border_color_mode or 'face' for face_color_mode.
-        """
-        color_mode = ColorMode(color_mode)
-        color_manager = getattr(self, f'_{attribute}')
-
-        if color_mode == ColorMode.DIRECT:
-            color_manager.color_mode = color_mode
-        elif color_mode in (ColorMode.CYCLE, ColorMode.COLORMAP):
-            if color_manager.color_properties is not None:
-                color_property = color_manager.color_properties.name
-            else:
-                color_property = ''
-            if color_property == '':
-                if self.features.shape[1] > 0:
-                    new_color_property = next(iter(self.features))
-                    color_manager.color_properties = {
-                        'name': new_color_property,
-                        'values': self.features[new_color_property].to_numpy(),
-                        'current_value': np.squeeze(
-                            self.current_properties[new_color_property]
-                        ),
-                    }
-                    warnings.warn(
-                        f'_{attribute}_color_property was not set, setting to: {new_color_property}'
-                    )
-                else:
-                    raise ValueError(
-                        f'There must be a valid Points.properties to use {color_mode}'
-                    )
-
-            # ColorMode.COLORMAP can only be applied to numeric properties
-            color_property = color_manager.color_properties.name
-            if (color_mode == ColorMode.COLORMAP) and not issubclass(
-                self.features[color_property].dtype.type, np.number
-            ):
-                raise TypeError(
-                    'selected property must be numeric to use ColorMode.COLORMAP'
-                )
-            color_manager.color_mode = color_mode
-
-    def refresh_colors(self, update_color_mapping: bool = False) -> None:
-        """Calculate and update face and border colors if using a cycle or color map
-
-        Parameters
-        ----------
-        update_color_mapping : bool
-            If set to True, the function will recalculate the color cycle map
-            or colormap (whichever is being used). If set to False, the function
-            will use the current color cycle map or color map. For example, if you
-            are adding/modifying points and want them to be colored with the same
-            mapping as the other points (i.e., the new points shouldn't affect
-            the color cycle map or colormap), set ``update_color_mapping=False``.
-            Default value is False.
-        """
-        self._border._refresh_colors(self.properties, update_color_mapping)
-        self._face._refresh_colors(self.properties, update_color_mapping)
-
     def _get_state(self) -> dict[str, Any]:
         """Get dictionary of layer state.
 
@@ -1370,22 +961,6 @@ class Points(Layer):
                 ),
                 'border_width': self.border_width,
                 'border_width_is_relative': self.border_width_is_relative,
-                'face_color': (
-                    self.face_color
-                    if self.data.size
-                    else [self.current_face_color]
-                ),
-                'face_color_cycle': self.face_color_cycle,
-                'face_colormap': self.face_colormap.model_dump(),
-                'face_contrast_limits': self.face_contrast_limits,
-                'border_color': (
-                    self.border_color
-                    if self.data.size
-                    else [self.current_border_color]
-                ),
-                'border_color_cycle': self.border_color_cycle,
-                'border_colormap': self.border_colormap.model_dump(),
-                'border_contrast_limits': self.border_contrast_limits,
                 'properties': self.properties,
                 'property_choices': self.property_choices,
                 'text': self.text.model_dump(),
@@ -1398,6 +973,7 @@ class Points(Layer):
                 'antialiasing': self.antialiasing,
                 'canvas_size_limits': self.canvas_size_limits,
                 'shown': self.shown,
+                'style': self._style_state(),
             }
         )
         return state
@@ -1417,18 +993,6 @@ class Points(Layer):
             return
         index = list(self._selected_data)
         with self.block_update_properties():
-            if (
-                unique_border_color := _unique_element(
-                    self.border_color[index]
-                )
-            ) is not None:
-                self.current_border_color = unique_border_color
-
-            if (
-                unique_face_color := _unique_element(self.face_color[index])
-            ) is not None:
-                self.current_face_color = unique_face_color
-
             if (unique_size := _unique_element(self.size[index])) is not None:
                 self.current_size = unique_size
 
@@ -1450,6 +1014,7 @@ class Points(Layer):
             if all(p is not None for p in unique_properties.values()):
                 self.current_properties = unique_properties
 
+        self._update_current_style(index)
         self._set_highlight()
 
     def interaction_box(self, index: list[int]) -> np.ndarray | None:
@@ -1648,7 +1213,7 @@ class Points(Layer):
             RGBA color array for the face colors of the N points in view.
             If there are no points in view, returns array of length 0.
         """
-        return self.face_color[self._view_indices]
+        return self._get_colors('face_color', self._view_indices)
 
     @property
     def _view_border_color(self) -> np.ndarray:
@@ -1660,7 +1225,7 @@ class Points(Layer):
             RGBA color array for the border colors of the N points in view.
             If there are no points in view, returns array of length 0.
         """
-        return self.border_color[self._view_indices]
+        return self._get_colors('border_color', self._view_indices)
 
     def _reset_editable(self) -> None:
         """Set editable mode based on layer properties."""
@@ -1987,7 +1552,7 @@ class Points(Layer):
             # Draw single pixel points in the colormapped thumbnail.
             colormapped = np.zeros((*thumbnail_shape, 4))
             colormapped[..., 3] = 1
-            colors = self._face.colors[thumbnail_indices]
+            colors = self._get_colors('face_color', thumbnail_indices)
             colormapped[coords[:, 0], coords[:, 1]] = colors
 
         colormapped[..., 3] *= self.opacity
@@ -2040,11 +1605,9 @@ class Points(Layer):
             self._size = np.delete(self._size, indices, axis=0)
             self._symbol = np.delete(self._symbol, indices, axis=0)
             self._border_width = np.delete(self._border_width, indices, axis=0)
-            with self._border.events.blocker_all():
-                self._border._remove(indices_to_remove=indices)
-            with self._face.events.blocker_all():
-                self._face._remove(indices_to_remove=indices)
             self._feature_table.remove(indices)
+            with self.style.events.blocker_all():
+                self.style._delete(indices)
             self.text.remove(indices)
             if self._value in indices:
                 self._value = None
@@ -2233,23 +1796,12 @@ class Points(Layer):
             self._feature_table.append(self._clipboard['features'])
 
             self.text._paste(**self._clipboard['text'])
+            self.style._paste(**self._clipboard['style'])
 
             self._border_width = np.append(
                 self.border_width,
                 deepcopy(self._clipboard['border_width']),
                 axis=0,
-            )
-            self._border._paste(
-                colors=self._clipboard['border_color'],
-                properties=_features_to_properties(
-                    self._clipboard['features']
-                ),
-            )
-            self._face._paste(
-                colors=self._clipboard['face_color'],
-                properties=_features_to_properties(
-                    self._clipboard['features']
-                ),
             )
 
             self._selected_data.update(
@@ -2263,15 +1815,14 @@ class Points(Layer):
             index = list(self.selected_data)
             self._clipboard = {
                 'data': deepcopy(self.data[index]),
-                'border_color': deepcopy(self.border_color[index]),
-                'face_color': deepcopy(self.face_color[index]),
+                'style': self.style._copy(index),
+                'text': self.text._copy(index),
                 'shown': deepcopy(self.shown[index]),
                 'size': deepcopy(self.size[index]),
                 'symbol': deepcopy(self.symbol[index]),
                 'border_width': deepcopy(self.border_width[index]),
                 'features': deepcopy(self.features.iloc[index]),
                 'indices': self._data_slice,
-                'text': self.text._copy(index),
             }
         else:
             self._clipboard = {}

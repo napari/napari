@@ -23,7 +23,6 @@ if TYPE_CHECKING:
     from napari.components.overlays import ColorBarOverlay
     from napari.layers import Image, Points, Surface
     from napari.layers.style_mixin import StyledLayerMixin
-    from napari.layers.utils.color_manager import ColorManager
     from napari.utils.colormaps import Colormap
 
 
@@ -46,29 +45,6 @@ class IntensityLayerWrapper:
     @property
     def colormap(self) -> Colormap:
         return self.layer.colormap
-
-
-# TODO: this is temporary while colormanager is still used by Points
-class ColorManagerWrapper:
-    def __init__(self, color_manager: ColorManager) -> None:
-        self.color_manager = color_manager
-
-    @property
-    def contrast_limits(self) -> tuple[float, float] | None:
-        return self.color_manager.contrast_limits
-
-    @property
-    def dtype(self) -> DTypeLike:
-        return np.float32
-
-    @property
-    def gamma(self) -> float:
-        return 1
-
-    @property
-    def colormap(self) -> Colormap:
-        # categorical colormap not yet supported
-        return self.color_manager.continuous_colormap
 
 
 class StyleChannelWrapper:
@@ -129,19 +105,8 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
         self.x_size = 50
         self.y_size = 250
 
-        self.source_wrapper: (
-            IntensityLayerWrapper | ColorManagerWrapper | StyleChannelWrapper
-        )
-        if self.overlay.colormanager_attribute is not None:
-            color_manager = getattr(
-                self.layer, self.overlay.colormanager_attribute
-            )
-            self.source_wrapper = ColorManagerWrapper(color_manager)
-            color_manager.events.contrast_limits.connect(self._on_data_change)
-            color_manager.events.continuous_colormap.connect(
-                self._on_colormap_change
-            )
-        elif self.overlay.style_channel is not None:
+        self.source_wrapper: IntensityLayerWrapper | StyleChannelWrapper
+        if self.overlay.style_channel is not None:
             style_wrapper = StyleChannelWrapper(
                 cast('StyledLayerMixin', self.layer),
                 self.overlay.style_channel,

@@ -39,7 +39,6 @@ from napari._qt.layer_controls.dynamic.widgets._labels import (
     QtPreserveLabelsCheckBoxControl,
 )
 from napari._qt.layer_controls.dynamic.widgets._points import (
-    QtBorderColorControl,
     QtCurrentSizeSliderControl,
     QtSymbolComboBoxControl,
 )
@@ -122,13 +121,9 @@ controls_dict = {
         QtGammaSliderControl,
         QtColormapControl,
     ),
-    Points | Shapes: (
-        QtTextVisibilityControl,
-        QtFaceColorControl,
-    ),
+    Points | Shapes: (QtTextVisibilityControl,),
     StyledLayerMixin: (QtStyleControl,),
     Points: (
-        QtBorderColorControl,
         QtCurrentSizeSliderControl,
         QtSymbolComboBoxControl,
     ),
@@ -150,6 +145,8 @@ controls_dict = {
         QtImageRenderControl,
     ),
     Shapes: (
+        # TODO: replace with QtStyleControl once Shapes uses the StyledLayerMixin
+        QtFaceColorControl,
         QtEdgeColorControl,
         QtEdgeWidthSliderControl,
     ),
