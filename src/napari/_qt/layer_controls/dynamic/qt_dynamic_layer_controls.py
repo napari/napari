@@ -62,7 +62,6 @@ from napari._qt.layer_controls.dynamic.widgets._tracks import (
     QtTailWidthSliderControl,
 )
 from napari._qt.layer_controls.dynamic.widgets._vectors import (
-    QtEdgeColorFeatureControl,
     QtLengthSpinBoxControl,
     QtVectorStyleComboBoxControl,
     QtWidthSpinBoxControl,
@@ -165,7 +164,6 @@ controls_dict = {
         QtTailDisplayCheckBoxControl,
     ),
     Vectors: (
-        QtEdgeColorFeatureControl,
         QtWidthSpinBoxControl,
         QtLengthSpinBoxControl,
         QtVectorStyleComboBoxControl,

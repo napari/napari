@@ -98,8 +98,8 @@ viewer.add_vectors(
   coords_displacements_all,
   vector_style='arrow',
   length=1,
-  properties={'disp_norm': lengths_all},
-  edge_colormap='plasma',
+  features={'disp_norm': lengths_all},
+  style={'edge_color': {'feature': 'disp_norm', 'colormap': 'plasma'}},
   edge_width=3,
 )
 

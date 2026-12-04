@@ -5,14 +5,17 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from napari.layers.base import Layer, _LayerSlicingState
-from napari.layers.utils._color_manager_constants import ColorMode
+from napari.layers.style_mixin import StyledLayerMixin
 from napari.layers.utils._slice_input import (
     _SliceInput,
     _ThickNDSlice,
 )
-from napari.layers.utils.color_manager import ColorManager
-from napari.layers.utils.color_transformations import ColorType
+from napari.layers.utils.color_encoding import (
+    ColorEncoding,
+    ConstantColorEncoding,
+)
 from napari.layers.utils.layer_utils import _FeatureTable
+from napari.layers.utils.style_encoding import StyleCollection
 from napari.layers.vectors._slice import (
     _VectorSliceRequest,
     _VectorSliceResponse,
@@ -23,7 +26,6 @@ from napari.layers.vectors._vectors_constants import (
     VectorStyle,
 )
 from napari.types import LayerDataType
-from napari.utils.colormaps import Colormap, ValidColormapArg
 from napari.utils.events import Event
 from napari.utils.events.custom_types import Array
 from napari.utils.events.event import WarningEmitter
@@ -41,7 +43,7 @@ _OUT_SLICE_DISP_WARNING_MSG = (
 )
 
 
-class Vectors(Layer):
+class Vectors(StyledLayerMixin, Layer):
     """
     Vectors layer renders lines onto the canvas.
 
@@ -69,18 +71,6 @@ class Vectors(Layer):
     cache : bool
         Whether slices of out-of-core datasets should be cached upon retrieval.
         Currently, this only applies to dask arrays.
-    edge_color : str
-        Color of all of the vectors.
-    edge_color_cycle : np.ndarray, list
-        Cycle of colors (provided as string name, RGB, or RGBA) to map to edge_color if a
-        categorical attribute is used color the vectors.
-    edge_colormap : str, napari.utils.Colormap
-        Colormap to set vector color if a continuous attribute is used to set edge_color.
-    edge_contrast_limits : None, (float, float)
-        clims for mapping the property to a color map. These are the min and max value
-        of the specified property that are mapped to 0 and 1, respectively.
-        The default value is None. If set the none, the clims will be set to
-        (property.min(), property.max())
     edge_width : float
         Width for all vectors in pixels.
     experimental_clipping_planes : list of dicts, list of ClippingPlane, or ClippingPlaneList
@@ -122,6 +112,9 @@ class Vectors(Layer):
     shear : 1-D array or n-D array
         Either a vector of upper triangular values, or an nD shear matrix with
         ones along the main diagonal.
+    style : dict, Vectors.Style
+        Encoding of the color of the vectors, either constant, manual
+        (one value per vector), or derived from features.
     translate : tuple of float
         Translation values for the layer.
     units : tuple of str or pint.Unit, optional
@@ -161,18 +154,8 @@ class Vectors(Layer):
             Vectors are displayed as arrows.
     length : float
         Multiplicative factor on projections for length of all vectors.
-    edge_color : str
-        Color of all of the vectors.
-    edge_color_cycle : np.ndarray, list
-        Cycle of colors (provided as string name, RGB, or RGBA) to map to edge_color if a
-        categorical attribute is used color the vectors.
-    edge_colormap : str, napari.utils.Colormap
-        Colormap to set vector color if a continuous attribute is used to set edge_color.
-    edge_contrast_limits : None, (float, float)
-        clims for mapping the property to a color map. These are the min and max value
-        of the specified property that are mapped to 0 and 1, respectively.
-        The default value is None. If set the none, the clims will be set to
-        (property.min(), property.max())
+    style : Vectors.Style
+        Encoding of the color of the vectors.
     units: tuple of pint.Unit
         Units of the layer data in world coordinates.
 
@@ -196,6 +179,10 @@ class Vectors(Layer):
     """
 
     _projectionclass = VectorsProjectionMode
+
+    class Style(StyleCollection):
+        edge_color: ColorEncoding = ConstantColorEncoding(constant='red')
+
     _slicing_state: '_VectorsSlicingState'
 
     # The max number of vectors that will ever be used to render the thumbnail
@@ -211,10 +198,6 @@ class Vectors(Layer):
         axis_labels=None,
         blending='translucent',
         cache=True,
-        edge_color='red',
-        edge_color_cycle=None,
-        edge_colormap='viridis',
-        edge_contrast_limits=None,
         edge_width=1,
         experimental_clipping_planes=None,
         feature_defaults=None,
@@ -230,6 +213,7 @@ class Vectors(Layer):
         rotate=None,
         scale=None,
         shear=None,
+        style=None,
         translate=None,
         units=None,
         vector_style='triangle',
@@ -264,9 +248,7 @@ class Vectors(Layer):
         self.events.add(
             length=Event,
             edge_width=Event,
-            edge_color=Event,
             vector_style=Event,
-            edge_color_mode=Event,
             properties=Event,
             out_of_slice_display=WarningEmitter(
                 _OUT_SLICE_DISP_WARNING_MSG,
@@ -293,19 +275,8 @@ class Vectors(Layer):
             num_data=len(self.data),
         )
 
-        self._edge = ColorManager._from_layer_kwargs(
-            n_colors=len(self.data),
-            colors=edge_color,
-            continuous_colormap=edge_colormap,
-            contrast_limits=edge_contrast_limits,
-            categorical_colormap=edge_color_cycle,
-            properties=(
-                self.properties
-                if self._data.size > 0
-                else self._feature_table.currents()
-            ),
-        )
-        self._edge.events.color_mode.connect(self.events.edge_color_mode)
+        if style is not None:
+            self.style = style
 
         # now that everything is set up, make the layer visible (if set to visible)
         self.refresh()
@@ -337,30 +308,13 @@ class Vectors(Layer):
 
     @data.setter
     def data(self, vectors: np.ndarray) -> None:
-        previous_n_vectors = len(self.data)
-
         self._data, _ = fix_data_vectors(vectors, self.ndim)
         n_vectors = len(self.data)
 
-        # Adjust the props/color arrays when the number of vectors has changed
-        with self.events.blocker_all(), self._edge.events.blocker_all():
+        # Adjust the features and colors when the number of vectors has changed
+        with self.events.blocker_all(), self.style.events.blocker_all():
             self._feature_table.resize(n_vectors)
-            if n_vectors < previous_n_vectors:
-                # If there are now fewer points, remove the size and colors of the
-                # extra ones
-                if len(self._edge.colors) > n_vectors:
-                    self._edge._remove(
-                        np.arange(n_vectors, len(self._edge.colors))
-                    )
-
-            elif n_vectors > previous_n_vectors:
-                # If there are now more points, add the size and colors of the
-                # new ones
-                adding = n_vectors - previous_n_vectors
-                self._edge._update_current_properties(
-                    self._feature_table.currents()
-                )
-                self._edge._add(n_colors=adding)
+            self.style._apply(self.features)
 
         self._update_dims()
         self.events.data(value=self.data)
@@ -390,22 +344,6 @@ class Vectors(Layer):
         features: 'dict[str, np.ndarray] | pd.DataFrame',
     ) -> None:
         self._feature_table.set_values(features, num_data=len(self.data))
-        if self._edge.color_properties is not None:
-            if self._edge.color_properties.name not in self.features:
-                self._edge.color_mode = ColorMode.DIRECT
-                self._edge.color_properties = None
-                warnings.warn(
-                    'property used for edge_color dropped',
-                    RuntimeWarning,
-                )
-            else:
-                edge_color_name = self._edge.color_properties.name
-                property_values = self.features[edge_color_name].to_numpy()
-                self._edge.color_properties = {  # pyrefly: ignore [bad-assignment]
-                    'name': edge_color_name,
-                    'values': property_values,
-                    'current_value': self.feature_defaults[edge_color_name][0],
-                }
         self.events.properties()
         self.events.features()
 
@@ -451,14 +389,7 @@ class Vectors(Layer):
                 'length': self.length,
                 'edge_width': self.edge_width,
                 'vector_style': self.vector_style,
-                'edge_color': (
-                    self.edge_color
-                    if self.data.size
-                    else [self._edge.current_color]
-                ),
-                'edge_color_cycle': self.edge_color_cycle,
-                'edge_colormap': self.edge_colormap.model_dump(),
-                'edge_contrast_limits': self.edge_contrast_limits,
+                'style': self._style_state(),
                 'data': self.data,
                 'properties': self.properties,
                 'property_choices': self.property_choices,
@@ -566,138 +497,11 @@ class Vectors(Layer):
         self.refresh()
 
     @property
-    def edge_color(self) -> np.ndarray:
-        """(1 x 4) np.ndarray: Array of RGBA edge colors (applied to all vectors)"""
-        return self._edge.colors
-
-    @edge_color.setter
-    def edge_color(self, edge_color: ColorType) -> None:
-        self._edge._set_color(
-            color=edge_color,
-            n_colors=len(self.data),
-            properties=self.properties,
-            current_properties=self._feature_table.currents(),
-        )
-        self.events.edge_color()
-
-    def refresh_colors(self, update_color_mapping: bool = False) -> None:
-        """Calculate and update edge colors if using a cycle or color map
-
-        Parameters
-        ----------
-        update_color_mapping : bool
-            If set to True, the function will recalculate the color cycle map
-            or colormap (whichever is being used). If set to False, the function
-            will use the current color cycle map or color map. For example, if you
-            are adding/modifying vectors and want them to be colored with the same
-            mapping as the other vectors (i.e., the new vectors shouldn't affect
-            the color cycle map or colormap), set update_color_mapping=False.
-            Default value is False.
-        """
-        self._edge._refresh_colors(self.properties, update_color_mapping)
-
-    @property
-    def edge_color_mode(self) -> ColorMode:
-        """str: Edge color setting mode
-
-        DIRECT (default mode) allows each vector to be set arbitrarily
-
-        CYCLE allows the color to be set via a color cycle over an attribute
-
-        COLORMAP allows color to be set via a color map over an attribute
-        """
-        return self._edge.color_mode
-
-    @edge_color_mode.setter
-    def edge_color_mode(self, edge_color_mode: str | ColorMode) -> None:
-        edge_color_mode = ColorMode(edge_color_mode)
-
-        if edge_color_mode == ColorMode.DIRECT:
-            self._edge.color_mode = edge_color_mode
-        elif edge_color_mode in (ColorMode.CYCLE, ColorMode.COLORMAP):
-            if self._edge.color_properties is not None:
-                color_property = self._edge.color_properties.name
-            else:
-                color_property = ''
-            if color_property == '':
-                if self.properties:
-                    color_property = next(iter(self.properties))
-                    self._edge.color_properties = {  # pyrefly: ignore [bad-assignment]
-                        'name': color_property,
-                        'values': self.features[color_property].to_numpy(),
-                        'current_value': self.feature_defaults[color_property][
-                            0
-                        ],
-                    }
-                    warnings.warn(
-                        f'edge_color property was not set, setting to: {color_property}',
-                        RuntimeWarning,
-                    )
-                else:
-                    raise ValueError(
-                        f'There must be a valid Vectors.properties to use {edge_color_mode}'
-                    )
-
-            # ColorMode.COLORMAP can only be applied to numeric properties
-            if (edge_color_mode == ColorMode.COLORMAP) and not issubclass(
-                self.properties[color_property].dtype.type,
-                np.number,
-            ):
-                raise TypeError(
-                    'selected property must be numeric to use ColorMode.COLORMAP'
-                )
-
-            self._edge.color_mode = edge_color_mode
-            self.events.edge_color()
-
-    @property
-    def edge_color_cycle(self) -> np.ndarray:
-        """list, np.ndarray :  Color cycle for edge_color.
-        Can be a list of colors defined by name, RGB or RGBA
-        """
-        return self._edge.categorical_colormap.fallback_color.values
-
-    @edge_color_cycle.setter
-    def edge_color_cycle(self, edge_color_cycle: list | np.ndarray) -> None:
-        self._edge.categorical_colormap = edge_color_cycle  # pyrefly: ignore [bad-assignment]
-
-    @property
-    def edge_colormap(self) -> Colormap:
-        """Return the colormap to be applied to a property to get the edge color.
-
-        Returns
-        -------
-        colormap : napari.utils.Colormap
-            The Colormap object.
-        """
-        return self._edge.continuous_colormap
-
-    @edge_colormap.setter
-    def edge_colormap(self, colormap: ValidColormapArg) -> None:
-        self._edge.continuous_colormap = colormap  # pyrefly: ignore [bad-assignment]
-
-    @property
-    def edge_contrast_limits(self) -> tuple[float, float]:
-        """None, (float, float): contrast limits for mapping
-        the edge_color colormap property to 0 and 1
-        """
-        return self._edge.contrast_limits  # pyrefly: ignore [bad-return]
-
-    @edge_contrast_limits.setter
-    def edge_contrast_limits(
-        self, contrast_limits: tuple[float, float] | None
-    ) -> None:
-        self._edge.contrast_limits = contrast_limits
-
-    @property
     def _view_face_color(self) -> np.ndarray:
         """(Mx4) np.ndarray : colors for the M in view triangles"""
 
         # Create as many colors as there are visible vectors.
-        # Using fancy array indexing implicitly creates a new
-        # array rather than creating a view of the original one
-        # in ColorManager
-        face_color = self.edge_color[self._view_indices]
+        face_color = self._get_colors('edge_color', self._view_indices)
         face_color[:, -1] *= self._view_alphas
 
         # Generally, several triangles are drawn for each vector,
@@ -761,7 +565,9 @@ class Vectors(Layer):
             downsampled = np.clip(
                 downsampled, 0, np.subtract(self._thumbnail_shape[:2], 1)
             )
-            edge_colors = self._edge.colors[thumbnail_color_indices]
+            edge_colors = self._get_colors(
+                'edge_color', thumbnail_color_indices
+            )
             for v, ec in zip(downsampled, edge_colors, strict=False):
                 start = v[0]
                 stop = v[1]
