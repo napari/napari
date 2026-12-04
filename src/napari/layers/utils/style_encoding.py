@@ -140,7 +140,31 @@ class StyleCollection(EventedModel):
         'edge_color': array([[1, 1, 1, 1], [0.5, 0.5, 0.5, 1], [0, 0, 0, 1]]),
         'face_color': array([[0, 1, 0, 1], [0, 0, 1, 1]]),
     }
+
+    Events of encodings are reemitted as an event of its channel, so listeners
+    only need to connect to the whole collection.
     """
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        for channel, encoding in zip(
+            self._channels, self._encodings, strict=True
+        ):
+            encoding.events.connect(self._on_encoding_change)
+            getattr(self.events, channel).connect(self._on_channel_change)
+
+    def _on_channel_change(self, event: Any) -> None:
+        # connecting is a no-op if the encoding is already connected
+        event.value.events.connect(self._on_encoding_change)
+
+    def _on_encoding_change(self, event: Any) -> None:
+        # replaced encodings stay connected, so only forward from current ones
+        for channel, encoding in zip(
+            self._channels, self._encodings, strict=True
+        ):
+            if event.source is encoding:
+                getattr(self.events, channel)(value=encoding)
+                self.events(type_name=channel, value=encoding)
 
     def __call__(
         self, features: Any
@@ -309,13 +333,18 @@ class _ManualStyleEncoding(
         return self.array
 
     def _apply(self, features: Any) -> None:
-        self.array = self(features)
+        self._update_array(self(features))
 
     def _append(self, array: StyleArray) -> None:
-        self.array = np.append(self.array, array, axis=0)
+        self._update_array(np.append(self.array, array, axis=0))
 
     def _delete(self, indices: IndicesType) -> None:
-        self.array = np.delete(self.array, indices, axis=0)
+        self._update_array(np.delete(self.array, indices, axis=0))
+
+    def _update_array(self, array: StyleArray) -> None:
+        # These follow the elements added to or removed from a layer, which the
+        # layer notifies itself, so skip the events and their costly comparisons.
+        self._super_setattr_('array', array)
 
     def _clear(self) -> None:
         pass

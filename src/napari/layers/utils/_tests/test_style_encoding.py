@@ -9,6 +9,7 @@ is important to napari at the time of writing, but may be removed in the future.
 """
 
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -362,3 +363,49 @@ def test_style_collection_copy_paste(features: pd.DataFrame):
     np.testing.assert_equal(
         style.direct._values, features['scalar'][[0, 1, 2, 0, 2]]
     )
+
+
+def test_style_collection_forwards_in_place_encoding_changes():
+    style = Style()
+    channel_events = []
+    style.events.manual.connect(channel_events.append)
+    group_events = []
+    style.events.connect(group_events.append)
+
+    style.manual.array = [1, 2, 3]
+
+    assert len(channel_events) == 1
+    assert channel_events[0].value is style.manual
+    assert [event.type for event in group_events] == ['manual']
+
+
+def test_style_collection_forwards_changes_of_replaced_encodings_only():
+    style = Style()
+    old = style.manual
+    style.manual = ScalarManualEncoding(array=[1, 2, 3])
+    events = []
+    style.events.manual.connect(events.append)
+
+    old.array = [4, 5, 6]
+    assert events == []
+
+    style.manual.array = [4, 5, 6]
+    assert len(events) == 1
+
+
+def test_style_collection_does_not_compare_or_emit_on_cache_updates(
+    features: pd.DataFrame,
+):
+    style = Style()
+    events = []
+    style.events.connect(events.append)
+
+    with patch.object(
+        ScalarManualEncoding, '_check_if_differ', side_effect=AssertionError
+    ):
+        style._apply(features)
+        style._delete([0])
+        style._paste(manual=np.array([7]))
+
+    assert events == []
+    np.testing.assert_equal(style.manual.array, [4, 6, 7])
