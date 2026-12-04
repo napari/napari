@@ -3,12 +3,12 @@ from weakref import WeakSet
 
 import magicgui as mgui
 import numpy as np
-from typing_extensions import deprecated
 
 from napari._pydantic_util import NapariConfigDict
 from napari.components.viewer_model import ViewerModel
 from napari.utils import _magicgui
 from napari.utils.events.event_utils import disconnect_events
+from napari.utils.migrations import RenamedProperty
 
 if typing.TYPE_CHECKING:
     # helpful for IDE support
@@ -123,33 +123,10 @@ class Viewer(ViewerModel):
     def window(self) -> 'Window':
         return self._window
 
-    @property
-    @deprecated(
-        _TITLE_DEPRECATION_MSG,
-        stacklevel=2,
-        category=FutureWarning,
+    title = RenamedProperty(
+        new_name='window.title',
+        since_version='0.10.1',
     )
-    def title(self) -> str:
-        """Title of the viewer window.
-
-        .. deprecated:: 0.10.1
-            The title property is deprecated. Use `viewer.window.title` instead.
-        """
-        return self.window.title
-
-    @title.setter
-    @deprecated(
-        _TITLE_DEPRECATION_MSG,
-        stacklevel=2,
-        category=FutureWarning,
-    )
-    def title(self, title: str) -> None:
-        """Title of the viewer window.
-
-        .. deprecated:: 0.10.1
-            The title property is deprecated. Use `viewer.window.title` instead.
-        """
-        self.window.title = title  # pyrefly: ignore [missing-attribute]
 
     def update_console(self, variables):
         """Update console's namespace with desired variables.
