@@ -28,7 +28,7 @@ class _Graph(Layer):
     data : nx.Graph, optional
         The graph data to be displayed in the layer. If None, an empty graph is created.
         Each node in the graph must have a 'coordinates' attribute as an array of length D dimensions.
-    ndim : int, optional
+    ndim : int
         Number of dimensions for graph. When data is not None, ndim must be D.
         An empty graph layer can be instantiated with arbitrary ndim.
     affine : n-D array or napari.utils.transforms.Affine
