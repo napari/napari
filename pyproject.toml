@@ -95,11 +95,11 @@ Documentation = "https://napari.org"
 
 [project.optional-dependencies]
 pyside6 = [
-    "pyside6-essentials >= 6.8.3, !=6.11.0, !=6.11.1"  # Qt 6.11.1 causes dock widget and layout resizing problems
+    "pyside6-essentials >= 6.8.3, !=6.11.0, !=6.11.1, !=6.11.3, !=6.12.0"  # Qt 6.11.1 causes dock widget and layout resizing problems, 6.11.3 and 6.12.0 hide magicgui slider values (QTBUG-151308)
 ]
 pyqt6 = [
     "PyQt6 >= 6.7",
-    "pyqt6-qt6 !=6.11.0, !=6.11.1"  # Qt 6.11.1 causes dock widget and layout resizing problems
+    "pyqt6-qt6 !=6.11.0, !=6.11.1, !=6.11.3, !=6.12.0"  # Qt 6.11.1 causes dock widget and layout resizing problems, 6.11.3 and 6.12.0 hide magicgui slider values (QTBUG-151308)
 ]
 pyside = [
     "napari[pyside6]"
@@ -360,6 +360,7 @@ write_to = "src/napari/_version.py"
 fallback_version = "0.7.1.dev0"
 
 [tool.uv]
+required-version = ">=0.13.4"
 no-build-package = ["numpy"]
 required-environments = [
     "sys_platform == 'win32' and platform_machine == 'AMD64' and python_version == '3.14'",
@@ -622,7 +623,6 @@ project-excludes = [
     'src/napari/utils/events/containers/_nested_list.py',
     'src/napari/utils/events/event.py',
     'src/napari/utils/events/evented_model.py',
-    'src/napari/utils/transforms/transforms.py',
 ]
 
 python-platform = "all"
@@ -651,19 +651,11 @@ matches = "src/napari/components/viewer_model.py"
 errors = { unannotated-return = "ignore", implicit-any-parameter = "ignore" }
 
 [[tool.pyrefly.sub-config]]
-matches = "src/napari/viewer.py"
-errors = { unannotated-return = "ignore", implicit-any-parameter = "ignore" }
-
-[[tool.pyrefly.sub-config]]
 matches = "src/napari/utils/transforms/transform_utils.py"
 errors = { unannotated-return = "ignore", implicit-any-parameter = "ignore" }
 
 [[tool.pyrefly.sub-config]]
 matches = "src/napari/utils/misc.py"
-errors = { unannotated-return = "ignore", implicit-any-parameter = "ignore" }
-
-[[tool.pyrefly.sub-config]]
-matches = "src/napari/utils/migrations.py"
 errors = { unannotated-return = "ignore", implicit-any-parameter = "ignore" }
 
 [[tool.pyrefly.sub-config]]
