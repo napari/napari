@@ -1305,6 +1305,8 @@ class LodstoneProgressiveLoader(ProgressiveLoader):
         stream = self._lodstone_stream
         self._lodstone_stream = None
         self._lodstone_enabled = False
+        # the base close() drops self._viewer, which owns the shared runtime
+        viewer = self._viewer
         # a plan still being built is dropped on delivery (loader closed)
         self._plan_executor.shutdown(wait=False, cancel_futures=True)
         disconnect_status = self._disconnect_lodstone_status
@@ -1321,7 +1323,7 @@ class LodstoneProgressiveLoader(ProgressiveLoader):
         runtime = self._lodstone_runtime
         self._lodstone_runtime = None
         if runtime is not None:
-            _release_viewer_runtime(self._viewer, runtime)
+            _release_viewer_runtime(viewer, runtime)
 
 
 def add_lodstone_loading_image(

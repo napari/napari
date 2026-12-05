@@ -864,6 +864,21 @@ class ProgressiveLoader:
             layer._slicing_state._slice_request_class._project_slice,
         )
 
+        # Closing the window schedules the canvas widget for deletion but
+        # leaves the layers in place, so _on_layer_removed never runs:
+        # close with the canvas, or the loader's workers outlive it.
+        with contextlib.suppress(AttributeError, RuntimeError, TypeError):
+            loader_ref = weakref.ref(self)
+
+            def _on_canvas_destroyed(*_args) -> None:
+                loader = loader_ref()
+                if loader is not None:
+                    loader.close()
+
+            viewer.window._qt_viewer.canvas.native.destroyed.connect(
+                _on_canvas_destroyed
+            )
+
         # GL texture size limits: clamp intervals so no axis exceeds
         # what the driver can allocate in glTexImage2D / glTexImage3D.
         try:
