@@ -149,6 +149,8 @@ class VispySurfaceLayer(VispyBaseLayer):
         ):
             return
         meshdata = self._meshdata
+        if meshdata is None:
+            return
         meshdata._face_normals = face_normals
         meshdata._vertex_normals = vertex_normals
         meshdata._vertices_indexed_by_faces = corners

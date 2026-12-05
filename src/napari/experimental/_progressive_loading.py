@@ -791,6 +791,11 @@ class ProgressiveLoader:
         self._debounce_timer.setSingleShot(True)
         self._debounce_timer.setInterval(debounce_ms)
         self._debounce_timer.timeout.connect(self._check)
+        # backdrop preparation runs from the event loop; a loader-owned
+        # timer lets close() cancel a pending run or lock retry
+        self._backdrop_timer = QTimer()
+        self._backdrop_timer.setSingleShot(True)
+        self._backdrop_timer.timeout.connect(self._prepare_backdrop)
 
         def _debounced_check(event=None):
             self._debounce_timer.start()
@@ -972,6 +977,9 @@ class ProgressiveLoader:
             )
         with contextlib.suppress(Exception):
             self._debounce_timer.stop()
+        with contextlib.suppress(Exception):
+            self._backdrop_timer.stop()
+            self._backdrop_timer.timeout.disconnect(self._prepare_backdrop)
         self._restore_slicing()
         if self._layer is not None:
             # the hooks call back into this loader's pyramid and viewer
@@ -1014,14 +1022,15 @@ class ProgressiveLoader:
         # above may already have queued its response for QtViewer through
         # the cross-thread ``_slice_ready`` signal.  Wait for all slice
         # workers, then deliver those posted calls while the viewer and its
-        # layers are still alive.
+        # layers are still alive.  PyQt delivers a queued call to an
+        # undecorated Python slot through an internal proxy object rather
+        # than the QtViewer, so the posted calls are sent for all
+        # receivers, not only the QtViewer.
         with contextlib.suppress(AttributeError, TimeoutError):
             self._viewer._layer_slicer.wait_until_idle(timeout=5)
         if QCoreApplication is not None and QEvent is not None:
-            with contextlib.suppress(AttributeError, RuntimeError):
-                QCoreApplication.sendPostedEvents(
-                    self._viewer.window._qt_viewer, QEvent.Type.MetaCall
-                )
+            with contextlib.suppress(RuntimeError):
+                QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall)
 
     # -- view tracking --
 
@@ -2146,7 +2155,7 @@ class ProgressiveLoader:
         ):
             return
         self._backdrop_pending = True
-        QTimer.singleShot(0, self._prepare_backdrop)
+        self._backdrop_timer.start(0)
 
     def _sync_backdrop_2d(self, level, min_coord, max_coord) -> bool:
         """Backdrop a just-sliced empty 2D level before it can paint.
@@ -2375,7 +2384,7 @@ class ProgressiveLoader:
                 # a worker is writing this level; check again shortly
                 # rather than stall the GUI thread until it finishes
                 self._backdrop_pending = True
-                QTimer.singleShot(_LOCK_RETRY_MS, self._prepare_backdrop)
+                self._backdrop_timer.start(_LOCK_RETRY_MS)
                 return
         else:
             covered = self._data[level].covers(min_coord, max_coord)

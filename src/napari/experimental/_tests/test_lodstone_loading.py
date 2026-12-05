@@ -129,6 +129,22 @@ class _VirtualData:
         return True
 
 
+def _wait_for_submitted_plan(qtbot, loader, comparison_count):
+    """Wait for a new pass to be planned and its plan submitted.
+
+    Comparisons are recorded on the planning thread, before the plan is
+    submitted on the Qt thread, and a newer pass can replace one still
+    being planned: wait until the submitted plan matches the latest one.
+    """
+
+    def submitted():
+        assert len(loader.plan_comparisons) > comparison_count
+        assert loader._submitted_plan is not None
+        _assert_submitted_uses_selected_geometry(loader)
+
+    qtbot.waitUntil(submitted, timeout=10000)
+
+
 def _assert_submitted_uses_selected_geometry(loader):
     comparison = loader.bounded_plan_comparisons[-1]
     expected = (
@@ -462,10 +478,7 @@ def test_real_3d_fetch_pass_records_napari_and_lodstone_plans(
         loader._data[0].loaded_chunks.clear()
         loader._active = None
         loader._check()
-        qtbot.waitUntil(
-            lambda: len(loader.plan_comparisons) > comparison_count,
-            timeout=10000,
-        )
+        _wait_for_submitted_plan(qtbot, loader, comparison_count)
         comparison = loader.plan_comparisons[-1]
         assert (
             comparison.napari.target_level == comparison.lodstone.target_level
@@ -477,10 +490,7 @@ def test_real_3d_fetch_pass_records_napari_and_lodstone_plans(
         loader._data[1].loaded_chunks.clear()
         loader._active = None
         loader._check()
-        qtbot.waitUntil(
-            lambda: len(loader.plan_comparisons) > comparison_count,
-            timeout=10000,
-        )
+        _wait_for_submitted_plan(qtbot, loader, comparison_count)
         comparison = loader.plan_comparisons[-1]
         assert comparison.napari.target_level == 1
         assert comparison.lodstone.target_level == 1
@@ -724,10 +734,7 @@ def test_bounded_region_plan_is_used_when_generic_plan_differs(
         loader._active = None
 
         loader._check()
-        qtbot.waitUntil(
-            lambda: len(loader.plan_comparisons) > comparison_count,
-            timeout=10000,
-        )
+        _wait_for_submitted_plan(qtbot, loader, comparison_count)
 
         comparison = loader.plan_comparisons[-1]
         assert not comparison.geometry_matches

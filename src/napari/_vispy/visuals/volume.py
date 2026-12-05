@@ -860,7 +860,7 @@ class Volume(TextureMixin, BaseVolume):
         self._refresh_origin()
         if self._requested_step_size is not None:
             # back to one uniform step, with vispy's bound
-            BaseVolume.relative_step_size.fset(self, self._requested_step_size)  # type: ignore[attr-defined]
+            BaseVolume.relative_step_size.fset(self, self._requested_step_size)
         self._need_interpolation_update = True
         self.update()
 
@@ -1011,9 +1011,9 @@ class Volume(TextureMixin, BaseVolume):
             self._install_clipmap_lookup()
             return
         for index in self.clipmap_rings:
-            self._clipmap_lookup[f'ring{index}_texture'] = self._clipmap_rings[
-                index
-            ]['texture']  # type: ignore[index]
+            ring = self._clipmap_rings[index]
+            if ring is not None:
+                self._clipmap_lookup[f'ring{index}_texture'] = ring['texture']
         self._refresh_origin()
 
     def set_clipmap_ring_data(
@@ -1071,11 +1071,11 @@ class Volume(TextureMixin, BaseVolume):
 
     @property
     def raycasting_mode(self) -> str:
-        return BaseVolume.raycasting_mode.fget(self)  # type: ignore[attr-defined]
+        return BaseVolume.raycasting_mode.fget(self)
 
     @raycasting_mode.setter
     def raycasting_mode(self, value: str) -> None:
-        BaseVolume.raycasting_mode.fset(self, value)  # type: ignore[attr-defined]
+        BaseVolume.raycasting_mode.fset(self, value)
         if hasattr(self, '_clipmap_enabled'):
             # the floating origin applies to volume rays only
             self._refresh_origin()
@@ -1090,7 +1090,7 @@ class Volume(TextureMixin, BaseVolume):
     def relative_step_size(self) -> float:
         if self._requested_step_size is not None:
             return self._requested_step_size
-        return BaseVolume.relative_step_size.fget(self)  # type: ignore[attr-defined]
+        return BaseVolume.relative_step_size.fget(self)
 
     @relative_step_size.setter
     def relative_step_size(self, value: float) -> None:
@@ -1104,7 +1104,7 @@ class Volume(TextureMixin, BaseVolume):
             self._update_clipmap_stepping()
             self.update()
         else:
-            BaseVolume.relative_step_size.fset(self, value)  # type: ignore[attr-defined]
+            BaseVolume.relative_step_size.fset(self, value)
 
     def _clipmap_step_sizes(self) -> tuple[float, float, float] | None:
         """(coarse step, fine fraction, coarse weight), or None.
@@ -1165,6 +1165,8 @@ class Volume(TextureMixin, BaseVolume):
             return
         coarse, fine, weight = sizes
         low, high = self._clipmap_detail_bounds or ((0.0,) * 3, (0.0,) * 3)
+        if self._overview_texture is None:
+            return
         overview = np.asarray(self._overview_texture.shape[:3], dtype=float)
         detail = np.asarray(self._texture.shape[:3], dtype=float)
         span = np.maximum(np.asarray(high, float) - np.asarray(low, float), 0)
@@ -1418,7 +1420,11 @@ class Volume(TextureMixin, BaseVolume):
         if eye is not None:
             program['u_eye'] = tuple(eye)
         lookup = self._clipmap_lookup
-        if lookup is not None and self.clipmap_rings:
+        if (
+            lookup is not None
+            and self.clipmap_rings
+            and self._clipmap_shape is not None
+        ):
             # the ring gate (CLIPMAP_RING_GATE), in texture coordinates
             # relative to the origin
             full = np.asarray(self._clipmap_shape[-3:], dtype=float)[::-1]

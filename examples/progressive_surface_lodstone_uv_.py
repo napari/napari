@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = [
 #     "napari[pyqt6]",
-#     "lodstone[mesh]>=0.1.0a6",
+#     "lodstone[mesh]>=0.1.0a7",
 # ]
 #
 # [tool.uv.sources]

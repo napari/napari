@@ -12,6 +12,7 @@ from napari._qt.utils import qt_signals_blocked
 
 if TYPE_CHECKING:
     from napari.layers import Surface
+    from napari.utils.events import Event
 
 
 def _loader(layer: Surface) -> Any:
@@ -57,7 +58,7 @@ class QtStreamedLevelControl(QtWidgetControlsBase):
         self._layer.events.data.connect(self._on_data_change)
         self._on_data_change()
 
-    def _on_data_change(self, event=None) -> None:
+    def _on_data_change(self, event: Event | None = None) -> None:
         loader = _loader(self._layer)
         if loader is None:
             self.level_combobox.hide()
