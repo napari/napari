@@ -449,6 +449,8 @@ def add_mouse_pan_zoom_toggles(
 
 
 MouseToggledPanZoomCamera = add_mouse_pan_zoom_toggles(PanZoomCamera)
+
+
 class MouseToggledArcballCamera(add_mouse_pan_zoom_toggles(ArcballCamera)):  # type: ignore[misc]
     """Arcball camera whose drag rotation can be scaled down.
 

@@ -49,6 +49,7 @@ def _qt_int(value: int) -> int:
     """Clamp to the 32-bit range Qt widgets hold (see _update_range)."""
     return min(int(value), _QT_INT_MAX)
 
+
 class _ModifiedScrollBar(ModifiedScrollBar):
     def mousePressEvent(self, event):
         """Update the slider, or, on right-click, pop-up the margin controls.
@@ -828,6 +829,10 @@ class QMarginSlidersPopup(QMirroredSlidersPopup):
             qt_signals_blocked(self.right_slider),
         ):
             self.left_slider.setRange(0, _qt_int(dims.nsteps[self.axis] - 1))
-            self.left_slider.setValue(_qt_int(dims.margin_left_step[self.axis]))
+            self.left_slider.setValue(
+                _qt_int(dims.margin_left_step[self.axis])
+            )
             self.right_slider.setRange(0, _qt_int(dims.nsteps[self.axis] - 1))
-            self.right_slider.setValue(_qt_int(dims.margin_right_step[self.axis]))
+            self.right_slider.setValue(
+                _qt_int(dims.margin_right_step[self.axis])
+            )
