@@ -29,7 +29,7 @@ squares = [
 
 features = {'z_index': z_planes}
 text = {
-    'string': 'z = {z_index}',  # format string filled from features
+    'string': 'z = {z_index}',  # napari fills {z_index} with each shape's value from features
     'size': 20,
     'color': 'yellow',
     'anchor': 'center',
