@@ -747,7 +747,7 @@ pyqt6-sip==13.13.1
     # via pyqt6
 pyscipopt==6.3.0
     # via ilpy
-pyside6-essentials==6.12.0
+pyside6-essentials==6.12.1
     # via napari (pyproject.toml)
 pysocks==1.7.1
     # via requests
@@ -877,7 +877,7 @@ shapely==2.2.0
     # via geopandas
 shellingham==1.5.4
     # via typer
-shiboken6==6.12.0
+shiboken6==6.12.1
     # via pyside6-essentials
 six==1.17.0
     # via python-dateutil
