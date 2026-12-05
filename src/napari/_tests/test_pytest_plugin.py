@@ -25,8 +25,11 @@ def test_make_napari_viewer(pytester_pretty):
 
     """
     )
-    # run all tests with pytest
-    result = pytester_pretty.runpytest()
+    # run all tests with pytest. pytest-pystack keeps its monitor process
+    # in module globals, so an inner session that loads it stops the outer
+    # session's monitor at sessionfinish; the outer queue then fills its
+    # pipe and blocks interpreter exit.
+    result = pytester_pretty.runpytest('-p', 'no:pystack')
 
     # check that all 1 test passed
     result.assert_outcomes(passed=1)
