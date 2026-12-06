@@ -135,8 +135,9 @@ class _LayerSlicingState(ABC):
             order=tuple(range(self.ndim)),
         )
         self._loaded: bool = True
+        self._last_notified_loaded = True
         self._last_slice_id: int = -1
-        # Last submitted request that predates an edit of the layer data.
+        # Last request superseded by a data edit or direct display refresh.
         self._discard_through_slice_id: int = -1
 
     def set_view_slice(self) -> None:
@@ -310,10 +311,16 @@ class _LayerSlicingState(ABC):
         return self._loaded
 
     def _set_loaded(self, loaded: bool) -> None:
-        """Set the loaded state and notify a change with the loaded event."""
-        if self._loaded != loaded:
-            self._loaded = loaded
+        """Set the loaded state and notify observers once per transition."""
+        self._loaded = loaded
+        if self._last_notified_loaded != loaded:
+            self._last_notified_loaded = loaded
             self.loaded_data.emit()
+
+    def _mark_slice_pending(self, slice_id: int) -> None:
+        """Publish the new pending state before any layer notifies observers."""
+        self._last_slice_id = slice_id
+        self._loaded = False
 
     def _set_unloaded_slice_id(self, slice_id: int) -> None:
         """Set this layer to be unloaded and associated with a pending slice ID.
@@ -334,16 +341,15 @@ class _LayerSlicingState(ABC):
             self._set_loaded(True)
 
     def _set_data_changed(self) -> None:
-        """Mark the slices requested so far as computed for outdated data.
+        """Invalidate outstanding responses after editing or reslicing the layer.
 
-        Their responses may not match the new data (e.g. Points responses
-        hold indices of points that were removed), so they must not be
-        applied.
+        Responses may refer to old data (such as indices of removed points)
+        or replace the slice that a synchronous refresh just published.
         """
         self._discard_through_slice_id = self._last_slice_id
 
     def _is_for_outdated_data(self, slice_id: int) -> bool:
-        """True if the given slice was requested before the data last changed."""
+        """Return whether a data edit or display refresh superseded the slice."""
         return slice_id <= self._discard_through_slice_id
 
 
@@ -1508,8 +1514,8 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
         dims : Dims
             The dims model to use to slice this layer.
         force : bool
-            True if slicing should be forced to occur, even when some cache thinks
-            it already has a valid slice ready. False otherwise.
+            Set the slice input and refresh the display from the existing
+            slice, even if the input is unchanged.
         """
         logger.debug(
             'Layer._slice_dims: %s, dims=%s, force=%s',
@@ -1517,7 +1523,10 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
             dims,
             force,
         )
-        changed = self._slicing_state.set_slice_input_from_dims(dims, force)
+        state = self._slicing_state
+        previous_request = state._last_slice_id
+        changed = state.set_slice_input_from_dims(dims, force)
+        state._update_loaded_slice_id(previous_request)
         if force or changed:
             self._refresh_sync(
                 data_displayed=True,
@@ -1754,13 +1763,19 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
             # eagerly refresh the extent, even if the layer is invisible, because
             # the viewer needs to know if the extent changed to update the gui
             self._refresh_sync(extent=extent, force=True)
-            # full async slice reload, it will also update everything when done slicing
-            # via the callback of layer.loaded which calls _refresh_sync
+            # Qt refreshes the display and thumbnail after applying the response.
             self.events.reload(layer=self)
         # Otherwise, slice immediately on the calling thread.
         else:
             if self.visible:
+                state = self._slicing_state
+                previous_request = state._last_slice_id
+                if data_displayed:
+                    state._set_data_changed()
                 self.set_view_slice()
+                # A refresh of auxiliary state leaves pending navigation intact.
+                if data_displayed:
+                    state._update_loaded_slice_id(previous_request)
                 self._refresh_sync(
                     thumbnail=thumbnail,
                     data_displayed=data_displayed,
