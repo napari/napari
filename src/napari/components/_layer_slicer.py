@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from threading import Condition
+from time import perf_counter
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -145,6 +146,9 @@ class _LayerSlicer:
         self._queued: deque[tuple[_SliceGroup, _SliceTask]] = deque()
         self._unfinished: set[Future[dict]] = set()
         self._reads = 0
+        self._read_times: weakref.WeakKeyDictionary[Layer, float] = (
+            weakref.WeakKeyDictionary()
+        )
         self._submitting = 0
         self._shutdown = False
         self._view_update_id = 0
@@ -432,7 +436,12 @@ class _LayerSlicer:
             return None
         for index, group in enumerate(self._waiting):
             if group.tasks.keys().isdisjoint(self._busy_layers):
-                for task in group.tasks.values():
+                # With fewer slots than layers, the slowest reads should
+                # have a chance to overlap the rest of the group.
+                tasks = sorted(
+                    group.tasks.values(), key=self._read_time, reverse=True
+                )
+                for task in tasks:
                     if (threads := self._reserve_threads(task)) is None:
                         continue
                     del self._waiting[index]
@@ -440,14 +449,16 @@ class _LayerSlicer:
                     self._busy_layers.update(group.tasks)
                     group.unread = len(group.tasks)
                     self._queued.extend(
-                        (group, other)
-                        for other in group.tasks.values()
-                        if other is not task
+                        (group, other) for other in tasks if other is not task
                     )
                     return group, task, threads
             if group.view_update:
                 break
         return None
+
+    def _read_time(self, task: _SliceTask) -> float:
+        layer = task.layer()
+        return 0.0 if layer is None else self._read_times.get(layer, 0.0)
 
     def _dispatch(self) -> None:
         """Start reads while slots are free. The thread pool never runs inline."""
@@ -494,12 +505,17 @@ class _LayerSlicer:
         del layer
         if skip:
             task.future.cancel()
+        duration = None
         if task.future.set_running_or_notify_cancel():
+            start = perf_counter()
             try:
                 task.response = task.request()
             except BaseException as error:  # noqa: BLE001 - delivered via the future
                 task.error = error
+            duration = perf_counter() - start
         with self._lock:
+            if duration is not None and (layer := task.layer()) is not None:
+                self._read_times[layer] = duration
             self._reads -= 1
             group.unread -= 1
             done = not group.unread
