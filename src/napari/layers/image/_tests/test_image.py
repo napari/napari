@@ -1087,6 +1087,37 @@ def test_ndisplay_3_auto_contrast():
     layer._slice_dims(Dims(ndim=3, ndisplay=3))
 
 
+def test_transform_listener_applies_newer_slice_before_auto_contrast():
+    data = np.arange(60, dtype=np.float32).reshape(3, 4, 5)
+    layer = Image(data, auto_contrast=True, contrast_limits=(0, 60))
+    state = layer._slicing_state
+    first = state._make_slice_request(Dims(ndim=3, point=(1, 0, 0)))()
+    newer = state._make_slice_request(Dims(ndim=3, point=(2, 0, 0)))()
+
+    observed = []
+    contrast_updates = []
+
+    def apply_newer_slice(event):
+        layer._transforms.events.changed.disconnect(apply_newer_slice)
+        observed.append(
+            (layer._slice.request_id, layer._slice_input.world_slice.point)
+        )
+        state._update_slice_response(newer)
+
+    layer._transforms.events.changed.connect(apply_newer_slice)
+    layer.events.contrast_limits.connect(
+        lambda: contrast_updates.append(layer.contrast_limits)
+    )
+    state._update_slice_response(first)
+
+    assert observed == [(first.request_id, (1, 0, 0))]
+    assert layer._slice.request_id == newer.request_id
+    assert layer._slice_input.world_slice.point == (2, 0, 0)
+    npt.assert_array_equal(layer._slice.image.raw, data[2])
+    assert contrast_updates
+    assert all(limits == [40, 59] for limits in contrast_updates)
+
+
 def test_thick_slice_multiscale():
     data = np.ones((5, 5, 5)) * np.arange(5).reshape(-1, 1, 1)
     data_zoom = data.repeat(2, 0).repeat(2, 1).repeat(2, 2)

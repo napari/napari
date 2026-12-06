@@ -6,6 +6,7 @@ import sys
 import traceback
 import warnings
 import weakref
+from collections import deque
 from concurrent.futures import Future
 from pathlib import Path
 from typing import (
@@ -155,6 +156,7 @@ class QtViewer(QSplitter):
     _instances: ClassVar[WeakSet[QtViewer]] = WeakSet()
     # Slice responses, passed from the slicing thread to the main thread.
     _slice_ready = Signal(object)
+    _slice_failed = Signal(object, object, arguments=['layer', 'request_id'])
 
     # emitted from any thread when a future is done, handled on the main thread
     _future_ready = Signal(Future)
@@ -228,8 +230,19 @@ class QtViewer(QSplitter):
         self.setOrientation(Qt.Orientation.Vertical)
         self.addWidget(main_widget)
 
+        self._pending_slice_groups: deque[
+            dict[weakref.ReferenceType[Layer], Any]
+        ] = deque()
+        self._applying_slice_groups = False
+        self._presented_slice_ids: weakref.WeakKeyDictionary[Layer, int] = (
+            weakref.WeakKeyDictionary()
+        )
         self._slice_ready.connect(self._on_slice_ready)
+        self._slice_failed.connect(self._on_slice_failed)
         self.viewer._layer_slicer.events.ready.connect(self._emit_slice_ready)
+        self.viewer._layer_slicer.events.failed.connect(
+            self._emit_slice_failed
+        )
 
         self._on_active_change()
         self.viewer.layers.events.inserted.connect(self._update_camera_depth)
@@ -617,7 +630,7 @@ class QtViewer(QSplitter):
         """Callback connected to `viewer._layer_slicer.events.ready`.
 
         Pass the slice response data to the main thread via a Qt signal.
-        Do not use ensure_main_theard on Qt object because it creates
+        Do not use ensure_main_thread on Qt objects because it creates
         temporary objects that result in deadlocks on CI.
         """
         self._slice_ready.emit(event.value)
@@ -625,33 +638,77 @@ class QtViewer(QSplitter):
     def _on_slice_ready(
         self, responses: dict[weakref.ReferenceType[Layer], Any]
     ) -> None:
-        """Provide updates on the main thread using the slice response data.
-
-        This only gets triggered on the async slicing path.
-        """
+        """Apply complete slice groups on the main thread."""
         logging.getLogger('napari').debug(
             'QtViewer._on_slice_ready: %s', responses
         )
+        self._pending_slice_groups.append(responses)
+        if self._applying_slice_groups:
+            return
+
+        # A listener can process Qt events while receiving a layer update.
+        # Drain nested deliveries in order after the current group.
+        self._applying_slice_groups = True
+        try:
+            with self.canvas._hold_draw():
+                while self._pending_slice_groups:
+                    self._apply_slice_group(
+                        self._pending_slice_groups.popleft()
+                    )
+        finally:
+            self._applying_slice_groups = False
+
+    def _can_apply_slice(self, layer: Layer, request_id: int) -> bool:
+        return (
+            layer in self.layer_to_visual
+            and layer.visible
+            and not self.viewer._layer_slicer._is_outdated(layer, request_id)
+        )
+
+    def _apply_slice_group(
+        self, responses: dict[weakref.ReferenceType[Layer], Any]
+    ) -> None:
         for weak_layer, response in responses.items():
-            if layer := weak_layer():
-                # Update the layer slice state to temporarily support behavior
-                # that depends on it.
-                layer._slicing_state._update_slice_response(response)  # pyrefly: ignore [missing-attribute]
-                # Update the layer's loaded state before everything else,
-                # because they may rely on its updated value.
-                layer._slicing_state._update_loaded_slice_id(
-                    response.request_id
-                )
-                # The rest of `Layer.refresh` after `set_view_slice`, where
-                # `set_data` notifies the corresponding vispy layer of the new
-                # slice.
-                layer.events.set_data()
-                layer._refresh_sync(
-                    data_displayed=False,
-                    thumbnail=True,
-                    highlight=True,
-                    extent=False,  # already updated via Layer.refresh()
-                )
+            layer = weak_layer()
+            if layer is None:
+                continue
+            try:
+                self._apply_layer_slice(layer, response)
+            except Exception as error:  # noqa: BLE001 - continue presenting the group
+                self.viewer._layer_slicer._report_error(error)
+
+    def _apply_layer_slice(self, layer: Layer, response: Any) -> None:
+        state = layer._slicing_state
+        request_id = response.request_id
+        last_presented = self._presented_slice_ids.get(layer, -1)
+        if request_id <= last_presented or not self._can_apply_slice(
+            layer, request_id
+        ):
+            # This may be the last request for a hidden or removed layer.
+            state._update_loaded_slice_id(request_id)
+            return
+
+        self._presented_slice_ids[layer] = request_id
+        try:
+            state._update_slice_response(response)  # pyrefly: ignore [missing-attribute]
+        finally:
+            state._update_loaded_slice_id(request_id)
+        # Transform or loaded callbacks may have invalidated this slice.
+        if not self._can_apply_slice(layer, request_id):
+            return
+        layer.events.set_data()
+        if self._can_apply_slice(layer, request_id):
+            layer._refresh_sync(thumbnail=True, highlight=True)
+
+    def _emit_slice_failed(self, event: Event) -> None:
+        self._slice_failed.emit(event.layer, event.request_id)
+        event.handled = True
+
+    def _on_slice_failed(
+        self, weak_layer: weakref.ReferenceType[Layer], request_id: int
+    ) -> None:
+        if (layer := weak_layer()) is not None:
+            layer._slicing_state._update_loaded_slice_id(request_id)
 
     def _on_active_change(self) -> None:
         """When active layer changes change keymap handler."""
