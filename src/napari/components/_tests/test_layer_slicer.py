@@ -724,6 +724,21 @@ def test_parallel_reads_of_disjoint_groups(parallel_slicer):
         assert not reading.done()
 
 
+def test_group_starts_the_slowest_layer_first(layer_slicer):
+    fast, slow = FakeAsyncLayer(), FakeAsyncLayer()
+    layer_slicer._read_times[fast] = 0.1
+    layer_slicer._read_times[slow] = 0.2
+
+    with slow.lock:
+        fast_read, slow_read = layer_slicer.submit(
+            layers=[fast, slow], dims=Dims()
+        )
+        _wait_until_running(slow_read)
+        assert not fast_read.running()
+
+    assert _wait_for_response(fast_read)[fast].id == 1
+
+
 def test_new_layer_cannot_pass_view_group(parallel_slicer):
     slow, added = FakeAsyncLayer(), FakeAsyncLayer()
     shown = _record_ready(parallel_slicer)
