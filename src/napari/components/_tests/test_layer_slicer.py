@@ -1,8 +1,9 @@
 import time
+import weakref
 from concurrent.futures import Future, wait
 from dataclasses import dataclass
 from threading import RLock, current_thread, main_thread
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 import pytest
@@ -12,9 +13,6 @@ from napari.components import Dims
 from napari.components._layer_slicer import _LayerSlicer
 from napari.layers import Image, Labels, Points
 from napari.utils.notifications import notification_manager
-
-if TYPE_CHECKING:
-    import weakref
 
 # The following fakes are used to control execution of slicing across
 # multiple threads, while also allowing us to mimic real classes
@@ -116,6 +114,24 @@ def test_submit_with_multiple_async_layer_no_block(layer_slicer):
     assert _wait_for_response(future2)[layer2].id == 1
 
 
+def test_completed_future_releases_request(layer_slicer, monkeypatch):
+    layer = FakeAsyncLayer()
+    requests = []
+    make_request = layer._make_slice_request
+
+    def track_request(dims):
+        request = make_request(dims)
+        requests.append(weakref.ref(request))
+        return request
+
+    monkeypatch.setattr(layer, '_make_slice_request', track_request)
+    [future] = layer_slicer.submit(layers=[layer], dims=Dims())
+    assert _wait_for_response(future)[layer].id == 1
+    layer_slicer.shutdown()
+
+    assert requests[0]() is None
+
+
 def test_submit_emits_ready_event_when_done(layer_slicer):
     layer = FakeAsyncLayer()
     event_result = None
@@ -192,6 +208,8 @@ def test_submit_multiple_calls_cancels_pending(layer_slicer):
         layer_slicer.submit(layers=[layer], dims=dims)
         assert not blocked.done()
 
+    done, _ = wait([pending], timeout=DEFAULT_TIMEOUT_SECS)
+    assert pending in done
     assert pending.cancelled()
 
 
@@ -285,10 +303,12 @@ def test_submit_task_to_layers_lock(layer_slicer):
 
     with layer.lock:
         [task] = layer_slicer.submit(layers=[layer], dims=dims)
-        assert task in layer_slicer._layer_to_task.values()
+        _wait_until_running(task)
+        assert not task.done()
 
     assert _wait_for_response(task)[layer].id == 1
-    assert task not in layer_slicer._layer_to_task
+    layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+    assert not layer_slicer._active
 
 
 def test_submit_exception_main_thread(layer_slicer):
@@ -349,7 +369,6 @@ def test_wait_until_idle(layer_slicer, single_threaded_executor):
         _wait_until_running(slice_future)
         # The slice task has started, but has not finished yet
         # because we are holding the layer's slicing lock.
-        assert len(layer_slicer._layer_to_task) > 0
         # We can't call wait_until_idle on this thread because we're
         # holding the layer's slice lock, so submit it to be executed
         # on another thread and also wait for it to start.
@@ -360,7 +379,7 @@ def test_wait_until_idle(layer_slicer, single_threaded_executor):
         _wait_until_running(wait_future)
 
     _wait_for_result(wait_future)
-    assert len(layer_slicer._layer_to_task) == 0
+    assert not layer_slicer._active
 
 
 def test_force_sync_on_sync_layer(layer_slicer):
@@ -455,6 +474,160 @@ def test_submit_after_shutdown_raises():
     layer_slicer.shutdown()
     with pytest.raises(RuntimeError):
         layer_slicer.submit(layers=[FakeAsyncLayer()], dims=Dims())
+
+
+def _record_ready(layer_slicer):
+    groups = []
+    layer_slicer.events.ready.connect(
+        lambda event: groups.append(
+            {ref(): response.id for ref, response in event.value.items()}
+        )
+    )
+    return groups
+
+
+def test_group_emits_after_both_reads(layer_slicer):
+    first, second = FakeAsyncLayer(), FakeAsyncLayer()
+    groups = _record_ready(layer_slicer)
+
+    with second.lock:
+        first_read, second_read = layer_slicer.submit(
+            layers=[first, second], dims=Dims()
+        )
+        _wait_until_running(second_read)
+        assert not first_read.done()
+        assert not groups
+
+    layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+    assert groups == [{first: 1, second: 1}]
+
+
+def test_reload_updates_its_waiting_view_group(layer_slicer):
+    first, second, newly_visible = (FakeAsyncLayer() for _ in range(3))
+    groups = _record_ready(layer_slicer)
+    dims = Dims(ndim=3)
+
+    with first.lock:
+        [reading] = layer_slicer.submit(layers=[first], dims=dims)
+        _wait_until_running(reading)
+        superseded, other = layer_slicer.submit(
+            layers=[first, second], dims=dims, view_update=True
+        )
+        [replacement] = layer_slicer.submit(layers=[first], dims=dims)
+        layer_slicer.submit(layers=[newly_visible], dims=dims)
+        assert superseded.cancelled()
+        assert not other.done()
+        assert not replacement.done()
+
+    layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+    assert groups == [{first: 1}, {first: 3, second: 1, newly_visible: 1}]
+
+
+def test_view_submit_replaces_whole_waiting_view(layer_slicer):
+    first, second = FakeAsyncLayer(), FakeAsyncLayer()
+    groups = _record_ready(layer_slicer)
+    dims = Dims(ndim=3)
+
+    with first.lock:
+        [reading] = layer_slicer.submit(layers=[first], dims=dims)
+        _wait_until_running(reading)
+        waiting = layer_slicer.submit(
+            layers=[first, second], dims=dims, view_update=True
+        )
+        second.visible = False
+        layer_slicer.submit(
+            layers=[first, second], dims=dims, view_update=True
+        )
+        assert all(future.cancelled() for future in waiting)
+
+    layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+    assert groups == [{first: 1}, {first: 3}]
+
+
+def test_loaded_observer_replaces_the_whole_waiting_group(layer_slicer):
+    first, second = FakeAsyncLayer(), FakeAsyncLayer()
+    groups = _record_ready(layer_slicer)
+    dims = Dims(ndim=3)
+    mark_unloaded = first._set_unloaded_slice_id
+
+    def submit_again(slice_id):
+        mark_unloaded(slice_id)
+        if slice_id == 1:
+            layer_slicer.submit(
+                layers=[first, second], dims=dims, view_update=True
+            )
+
+    first._set_unloaded_slice_id = submit_again
+    superseded = layer_slicer.submit(
+        layers=[first, second], dims=dims, view_update=True
+    )
+    assert all(future.cancelled() for future in superseded)
+    layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+    assert second._last_slice_id == 2
+    assert groups == [{first: 2, second: 2}]
+
+
+def test_invalidated_queued_read_does_not_hold_group(layer_slicer):
+    first, second = FakeAsyncLayer(), FakeAsyncLayer()
+    groups = _record_ready(layer_slicer)
+
+    with first.lock:
+        first_read, invalidated = layer_slicer.submit(
+            layers=[first, second], dims=Dims()
+        )
+        _wait_until_running(first_read)
+        layer_slicer.invalidate((second,))
+
+    layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+    assert invalidated.cancelled()
+    assert groups == [{first: 1}]
+
+
+def test_executor_rejection_does_not_strand_group(layer_slicer, monkeypatch):
+    first, second = FakeAsyncLayer(), FakeAsyncLayer()
+    executor_submit = layer_slicer._executor.submit
+
+    def reject_first(fn, group, task):
+        if task.layer() is first:
+            raise RuntimeError('executor rejected read')
+        return executor_submit(fn, group, task)
+
+    monkeypatch.setattr(layer_slicer._executor, 'submit', reject_first)
+    monkeypatch.setattr(
+        notification_manager, 'receive_error', lambda *args: None
+    )
+    failed, sibling = layer_slicer.submit(layers=[first, second], dims=Dims())
+
+    with pytest.raises(RuntimeError, match='executor rejected read'):
+        _wait_for_result(failed)
+    assert first.loaded
+    assert _wait_for_response(sibling)[second].id == 1
+    layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+
+
+def test_failing_terminal_listener_does_not_strand_sibling(
+    layer_slicer, monkeypatch
+):
+    first, second = FakeAsyncLayer(), FakeAsyncLayer()
+
+    class FailedRead(FakeSliceRequest):
+        def __call__(self):
+            raise RuntimeError('read failed')
+
+    def broken_listener(event):
+        raise ValueError('listener failed')
+
+    first._make_slice_request = lambda dims: FailedRead(1, first.lock)
+    monkeypatch.setattr(
+        notification_manager, 'receive_error', lambda *args: None
+    )
+    layer_slicer.events.failed.connect(broken_listener)
+    failed, sibling = layer_slicer.submit(layers=[first, second], dims=Dims())
+    with pytest.raises(RuntimeError, match='read failed'):
+        _wait_for_result(failed)
+    assert first.loaded
+    assert _wait_for_response(sibling)[second].id == 1
+    layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
 
 
 def _wait_until_running(future: Future):
