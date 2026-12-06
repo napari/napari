@@ -590,12 +590,88 @@ def test_dask_slicing_keeps_configured_threads(option):
     with ThreadPoolExecutor(2, thread_name_prefix='user-pool') as pool:
         value = pool if option == 'pool' else 2
         with dask.config.set({option: value}):
-            ThreadPoolExecutor(1).submit(request).result(timeout=30)
+            prepared, threads = request.prepare_dask()
+        assert threads == 0
+        with ThreadPoolExecutor(1) as workers:
+            workers.submit(prepared).result(timeout=30)
 
     shared = _dask_utils._SLICE_POOL
     assert not record['threads'] & set(shared._threads if shared else ())
     if option == 'pool':
         assert all(t.name.startswith('user-pool') for t in record['threads'])
+
+
+def test_dask_prepared_slice_keeps_shared_pool():
+    data, record = _recording_blocks((16, 16), (4, 4))
+    [request] = _slice_requests(data, record, 1)
+
+    prepared, threads = request.prepare_dask()
+    assert threads == min(16, _dask_utils._threads_per_slice())
+    with dask.config.set(scheduler='synchronous'):
+        assert request.prepare_dask()[1] == 0
+        prepared()
+
+    assert record['threads']
+    assert record['threads'] <= set(_dask_utils._SLICE_POOL._threads)
+
+
+def test_dask_admission_wakes_waiters_below_limit():
+    admission = _dask_utils._DaskAdmission(lambda: 5)
+    acquired = []
+
+    def wake():
+        acquired.append(admission.try_acquire(2, wake))
+
+    discarded = Event()
+    assert admission.try_acquire(4, wake)
+    assert admission.try_acquire(
+        4, wake
+    )  # the soft limit permits one overshoot
+    assert not admission.try_acquire(2, wake)
+    assert not admission.try_acquire(2, wake)  # only one wakeup per dispatcher
+    assert not admission.try_acquire(2, discarded.set)
+    admission.discard(discarded.set)
+
+    assert admission.release(3) == ()
+    for callback in admission.release(1):
+        callback()
+    assert acquired == [True]
+    assert not discarded.is_set()
+    assert admission.release(6) == ()
+
+
+@pytest.mark.parametrize(
+    ('cpus', 'cap'), [(1, 5), (2, 6), (4, 8), (8, 12), (96, 32)]
+)
+def test_dask_slice_pool_size(cpus, cap, monkeypatch):
+    monkeypatch.setattr(_dask_utils, '_usable_logical_cpus', lambda: cpus)
+    _dask_utils._threads_per_slice.cache_clear()
+    try:
+        assert _dask_utils._threads_per_slice() == cap
+        assert _dask_utils._slice_pool_size() == 2 * cap
+    finally:
+        _dask_utils._threads_per_slice.cache_clear()
+
+
+def test_dask_chunk_count_handles_chunk_boundaries_and_rgb():
+    data = da.zeros((5, 6, 8, 3), chunks=((3, 2), 3, 4, 3))
+    count = _dask_utils._dask_chunk_count
+    assert count(data, (3, slice(1, 3), slice(4, 8))) == 1
+    assert count(data, (slice(2, 4), slice(2, 4), slice(3, 5))) == 8
+    assert count(data, (3, slice(1, 1), slice(None))) == 0
+
+
+def test_dask_slice_reservation_uses_replacement_data():
+    layer = layers.Image(np.zeros((8, 8), dtype=np.uint8), cache=False)
+    dims = Dims(ndim=2)
+    numpy_request = layer._slicing_state._make_slice_request(dims)
+    assert numpy_request.prepare_dask()[1] == 0
+
+    layer.data = da.zeros((8, 8), chunks=(4, 4), dtype=np.uint8)
+    dask_request = layer._slicing_state._make_slice_request(dims)
+    assert dask_request.prepare_dask()[1] == 4
+    assert dask_request.dask_cache is False
+    assert numpy_request.prepare_dask()[1] == 0
 
 
 def test_dask_slice_task_can_compute_dask():

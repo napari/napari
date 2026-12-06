@@ -1,14 +1,16 @@
-"""Dask cache utilities."""
+"""Dask scheduling and cache utilities for layer slicing."""
 
 import atexit
 import collections.abc
 import contextlib
-import os
 import sys
+from bisect import bisect_right
 from collections.abc import Callable, Generator, Hashable
 from concurrent.futures import ThreadPoolExecutor
-from functools import partial
-from threading import Lock, current_thread, main_thread
+from functools import cache, lru_cache, partial
+from itertools import accumulate
+from numbers import Integral
+from threading import Lock, current_thread, get_ident, main_thread
 from time import perf_counter
 from typing import Any
 
@@ -20,6 +22,8 @@ from dask.base import get_scheduler, named_schedulers, tokenize
 from dask.cache import Cache
 from dask.callbacks import Callback
 from dask.local import get_async
+
+from napari.utils.misc import _usable_logical_cpus
 
 try:
     from dask.threaded import ContextAwareThreadPoolExecutor as _PoolExecutor
@@ -91,10 +95,10 @@ def _disable_task_fusion() -> Generator[dict, None, None]:
                 _FUSION_CONTEXT.close()
 
 
+@cache
 def _threads_per_slice() -> int:
-    """Task limit per slice based on the CPython thread pool heuristic."""
-    cpus = getattr(os, 'process_cpu_count', os.cpu_count)() or 1
-    return min(32, cpus + 4)
+    """Affinity-aware task limit per slice, based on the CPython pool heuristic."""
+    return min(32, _usable_logical_cpus() + 4)
 
 
 def _slice_pool_size() -> int:
@@ -102,7 +106,7 @@ def _slice_pool_size() -> int:
     return 2 * _threads_per_slice()
 
 
-def _slice_scheduler() -> Callable:
+def _get_with_slice_pool(graph: Any, keys: Any, **kwargs: Any) -> Any:
     """Run default threaded Dask slice computations on napari's shared pool.
 
     Each computation uses its own task queue and limits its in-flight tasks
@@ -113,7 +117,77 @@ def _slice_scheduler() -> Callable:
         if _SLICE_POOL is None:
             _SLICE_POOL = _PoolExecutor(_slice_pool_size())
             atexit.register(_SLICE_POOL.shutdown)
-    return partial(get_async, _SLICE_POOL.submit, _threads_per_slice())
+    return get_async(
+        _SLICE_POOL.submit,
+        _threads_per_slice(),
+        graph,
+        keys,
+        get_id=get_ident,
+        **kwargs,
+    )
+
+
+class _DaskAdmission:
+    """Share estimated Dask thread reservations between slicers."""
+
+    def __init__(self, limit: Callable[[], int]) -> None:
+        self._limit = limit
+        self._lock = Lock()
+        self._reserved = 0
+        self._waiters: dict[Callable[[], None], None] = {}
+
+    def try_acquire(self, threads: int, wake: Callable[[], None]) -> bool:
+        """Admit a read if demand is currently below the soft limit."""
+        with self._lock:
+            if self._reserved >= self._limit():
+                self._waiters[wake] = None
+                return False
+            self._reserved += threads
+            self._waiters.pop(wake, None)
+            return True
+
+    def release(self, threads: int) -> tuple[Callable[[], None], ...]:
+        """Return dispatchers to wake after the caller unlocks its slicer."""
+        with self._lock:
+            self._reserved -= threads
+            if not self._waiters or self._reserved >= self._limit():
+                return ()
+            waiters = tuple(self._waiters)
+            self._waiters.clear()
+            return waiters
+
+    def discard(self, wake: Callable[[], None]) -> None:
+        """Unsubscribe a dispatcher whose pending work can no longer run."""
+        with self._lock:
+            self._waiters.pop(wake, None)
+
+
+DASK_ADMISSION = _DaskAdmission(_slice_pool_size)
+
+
+@lru_cache(maxsize=256)
+def _chunk_edges(sizes: tuple[int, ...]) -> tuple[int, ...]:
+    return tuple(accumulate(sizes))
+
+
+def _dask_chunk_count(data: Any, index: tuple[slice | int, ...]) -> int:
+    """Count array chunks touched by a slice with contiguous axis ranges."""
+    chunks = getattr(data, 'chunks', None)
+    if not chunks or not isinstance(chunks[0], tuple):
+        return 0
+    count = 1
+    for dim, sizes in enumerate(chunks):
+        key = index[dim] if dim < len(index) else slice(None)
+        if not isinstance(key, slice):
+            continue  # an integer reads one chunk along this axis
+        edges = _chunk_edges(sizes)
+        if not edges or not isinstance(edges[-1], Integral):
+            return 0  # unknown chunk sizes
+        start, stop, _ = key.indices(edges[-1])
+        if stop <= start:
+            return 0
+        count *= bisect_right(edges, stop - 1) - bisect_right(edges, start) + 1
+    return count
 
 
 def _dask_collection(data: Any) -> Any | None:
@@ -125,14 +199,52 @@ def _dask_collection(data: Any) -> Any | None:
     return collection if dask.is_dask_collection(collection) else data
 
 
+def _resolve_slice_scheduler(collection: Any) -> Callable:
+    """Resolve which scheduler to use without starting the shared pool."""
+    # Dask looks up distributed on every call to get_scheduler. Skip the
+    # import lookup for the default case. An active distributed Client has
+    # already imported distributed into this process.
+    if (
+        'distributed' in sys.modules
+        or dask.config.get('scheduler', None)
+        or dask.config.get('get', None)
+    ):
+        scheduler = get_scheduler(collections=[collection])
+    else:
+        scheduler = collection.__dask_scheduler__
+    if scheduler is dask.threaded.get:
+        pool = dask.config.get('pool', None)
+        workers = dask.config.get('num_workers', None)
+        if pool is None and workers is None:
+            return _get_with_slice_pool
+        return partial(scheduler, pool=pool, num_workers=workers)
+    return scheduler
+
+
+def _get_slice_scheduler(data: Any) -> Callable | None:
+    """Capture the scheduler choice for data in an asynchronous request."""
+    collection = _dask_collection(data)
+    if collection is None:
+        return None
+    # Let the normal read report invalid scheduler configuration.
+    with contextlib.suppress(TypeError, ValueError, RuntimeError):
+        return _resolve_slice_scheduler(collection)
+    return None
+
+
 def _is_local_scheduler(scheduler: Callable) -> bool:
     """Whether ``scheduler`` is Dask's local scheduler, which takes callbacks.
 
     An Executor configured as Dask's scheduler becomes a partial of it.
     """
     get = scheduler.func if isinstance(scheduler, partial) else scheduler
-    return get is get_async or any(
-        get is local_scheduler for local_scheduler in named_schedulers.values()
+    return (
+        get is get_async
+        or get is _get_with_slice_pool
+        or any(
+            get is local_scheduler
+            for local_scheduler in named_schedulers.values()
+        )
     )
 
 
@@ -182,7 +294,8 @@ def _asarray_for_slicing(
     ``cache`` is None for data napari doesn't configure for Dask, which is
     computed as ``np.asarray`` would. Otherwise it enables napari's cache for
     local chunks or for completed arrays from a custom scheduler.
-    If no scheduler is passed, resolve it from Dask's configuration.
+    Requests capture their scheduler during preparation so execution and
+    admission agree. Direct calls resolve it from Dask's configuration.
 
     Background reads with a known local scheduler pass computation-local
     callbacks explicitly. A direct main-thread read with only user callbacks
@@ -199,14 +312,7 @@ def _asarray_for_slicing(
         and _has_only_user_callbacks()
     )
     if scheduler is None:
-        scheduler = get_scheduler(collections=[collection])
-    # Share threads if the user left Dask pool selection at its default.
-    if (
-        scheduler is dask.threaded.get
-        and dask.config.get('pool', None) is None
-        and dask.config.get('num_workers', None) is None
-    ):
-        scheduler = _slice_scheduler()
+        scheduler = _resolve_slice_scheduler(collection)
 
     if _is_local_scheduler(scheduler):
         # Keep whole chunks available for repeated plane reads, and restore
