@@ -1,17 +1,19 @@
 import time
 import weakref
-from concurrent.futures import Future, wait
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from threading import RLock, current_thread, main_thread
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pytest
 
 from napari._tests.utils import DEFAULT_TIMEOUT_SECS, LockableData
-from napari.components import Dims
+from napari.components import Dims, _layer_slicer as slicer_module
 from napari.components._layer_slicer import _LayerSlicer
 from napari.layers import Image, Labels, Points
+from napari.utils._dask_utils import _DaskAdmission
 from napari.utils.notifications import notification_manager
 
 # The following fakes are used to control execution of slicing across
@@ -84,7 +86,10 @@ class FakeSyncLayer:
 
 
 @pytest.fixture
-def layer_slicer():
+def layer_slicer(monkeypatch):
+    monkeypatch.setattr(
+        slicer_module, 'resolve_async_slicing_workers', lambda _: 1
+    )
     layer_slicer = _LayerSlicer()
     layer_slicer._force_sync = False
     yield layer_slicer
@@ -97,7 +102,25 @@ def test_submit_with_one_async_layer_no_block(layer_slicer):
     [future] = layer_slicer.submit(layers=[layer], dims=Dims())
 
     assert _wait_for_response(future)[layer].id == 1
-    assert _wait_for_response(future)[layer].id == 1
+
+
+def test_worker_setting_applies_to_new_slicers(monkeypatch):
+    settings = SimpleNamespace(
+        experimental=SimpleNamespace(async_=True, async_slicing_workers=0)
+    )
+    monkeypatch.setattr(slicer_module, 'get_settings', lambda: settings)
+    monkeypatch.setattr(
+        'napari.settings._experimental._usable_logical_cpus', lambda: 8
+    )
+    auto = _LayerSlicer()
+    settings.experimental.async_slicing_workers = 1
+    explicit = _LayerSlicer()
+    try:
+        assert auto._max_reads == 4
+        assert explicit._max_reads == 1
+    finally:
+        auto.shutdown()
+        explicit.shutdown()
 
 
 def test_submit_with_multiple_async_layer_no_block(layer_slicer):
@@ -587,10 +610,10 @@ def test_executor_rejection_does_not_strand_group(layer_slicer, monkeypatch):
     first, second = FakeAsyncLayer(), FakeAsyncLayer()
     executor_submit = layer_slicer._executor.submit
 
-    def reject_first(fn, group, task):
+    def reject_first(fn, group, task, threads):
         if task.layer() is first:
             raise RuntimeError('executor rejected read')
-        return executor_submit(fn, group, task)
+        return executor_submit(fn, group, task, threads)
 
     monkeypatch.setattr(layer_slicer._executor, 'submit', reject_first)
     monkeypatch.setattr(
@@ -628,6 +651,102 @@ def test_failing_terminal_listener_does_not_strand_sibling(
     assert first.loaded
     assert _wait_for_response(sibling)[second].id == 1
     layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+
+
+@pytest.fixture
+def parallel_slicer(monkeypatch, layer_slicer):
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        monkeypatch.setattr(layer_slicer, '_executor', executor)
+        monkeypatch.setattr(layer_slicer, '_max_reads', 2)
+        yield layer_slicer
+        layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+
+
+def test_parallel_reads_of_disjoint_groups(parallel_slicer):
+    slow, fast = FakeAsyncLayer(), FakeAsyncLayer()
+    with slow.lock:
+        [reading] = parallel_slicer.submit(layers=[slow], dims=Dims())
+        _wait_until_running(reading)
+        [independent] = parallel_slicer.submit(layers=[fast], dims=Dims())
+        assert _wait_for_response(independent)[fast].id == 1
+        assert not reading.done()
+
+
+def test_new_layer_cannot_pass_view_group(parallel_slicer):
+    slow, added = FakeAsyncLayer(), FakeAsyncLayer()
+    shown = _record_ready(parallel_slicer)
+    with slow.lock:
+        [reading] = parallel_slicer.submit(
+            layers=[slow], dims=Dims(), view_update=True
+        )
+        _wait_until_running(reading)
+        [addition] = parallel_slicer.submit(layers=[added], dims=Dims())
+        assert not addition.running()
+        assert not addition.done()
+    parallel_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+    assert shown == [{slow: 1}, {added: 1}]
+
+
+@dataclass(frozen=True)
+class FakeDaskSliceRequest(FakeSliceRequest):
+    def prepare_dask(self):
+        return self, 4
+
+
+class FakeDaskLayer(FakeAsyncLayer):
+    def _make_slice_request(self, dims: Dims) -> FakeDaskSliceRequest:
+        self._slice_request_count += 1
+        return FakeDaskSliceRequest(self._slice_request_count, self.lock)
+
+
+@pytest.mark.parametrize('bad_observer', [False, True])
+def test_dask_admission_wakes_another_viewer(
+    layer_slicer, monkeypatch, bad_observer
+):
+    budget = _DaskAdmission(lambda: 4)
+    monkeypatch.setattr(slicer_module, 'DASK_ADMISSION', budget)
+    monkeypatch.setattr(
+        notification_manager, 'receive_error', lambda *args: None
+    )
+    other_slicer = _LayerSlicer()
+    other_slicer._force_sync = False
+    first, second = FakeDaskLayer(), FakeDaskLayer()
+
+    def broken_wakeup():
+        raise RuntimeError('wakeup failed')
+
+    try:
+        with first.lock:
+            [reading] = layer_slicer.submit(layers=[first], dims=Dims())
+            _wait_until_running(reading)
+            if bad_observer:
+                assert not budget.try_acquire(4, broken_wakeup)
+            [waiting] = other_slicer.submit(layers=[second], dims=Dims())
+            assert not waiting.running()
+        assert _wait_for_response(reading)[first].id == 1
+        assert _wait_for_response(waiting)[second].id == 1
+    finally:
+        other_slicer.shutdown()
+
+
+def test_dask_admission_keeps_waiting_reads_replaceable(
+    parallel_slicer, monkeypatch
+):
+    monkeypatch.setattr(
+        slicer_module, 'DASK_ADMISSION', _DaskAdmission(lambda: 4)
+    )
+    slow, queued = FakeDaskLayer(), FakeDaskLayer()
+    memory = FakeAsyncLayer()
+    with slow.lock:
+        [reading] = parallel_slicer.submit(layers=[slow], dims=Dims())
+        _wait_until_running(reading)
+        [old] = parallel_slicer.submit(layers=[queued], dims=Dims())
+        [replacement] = parallel_slicer.submit(layers=[queued], dims=Dims())
+        assert old.cancelled()
+        [memory_read] = parallel_slicer.submit(layers=[memory], dims=Dims())
+        assert _wait_for_response(memory_read)[memory].id == 1
+        assert not replacement.running()
+    assert _wait_for_response(replacement)[queued].id == 2
 
 
 def _wait_until_running(future: Future):
