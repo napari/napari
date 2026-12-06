@@ -951,7 +951,7 @@ class ScalarFieldSlicingState(_LayerSlicingState):
             data_slice=data_slice,
             projection_mode=self.layer.projection_mode,
             multiscale=self.layer.multiscale,
-            corner_pixels=self.layer.corner_pixels,
+            corner_pixels=self.layer.corner_pixels.copy(),
             rgb=len(self.layer.data.shape) != self.ndim,
             data_level=data_level,
             thumbnail_level=len(self.layer.level_shapes) - 1,
@@ -970,8 +970,7 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         # are outside the range of supported by vispy, then data view is
         # rescaled to fit within the range.
         self._slice_input = response.slice_input
-        # this is the temporary patch
-        self.layer._transforms[0] = response.tile_to_data
-        #
         self.transforms = response.tile_to_data
         self._slice = response
+        # Transform observers may inspect this slice or install another one.
+        self.layer._transforms[0] = response.tile_to_data
