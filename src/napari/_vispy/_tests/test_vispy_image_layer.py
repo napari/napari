@@ -273,8 +273,7 @@ def test_3d_multiscale_half_voxel_uses_rendered_level():
 
     A deep pyramid (e.g. 10 levels) has coarsest downsample_factors of
     512. If the offset always used the coarsest level, rendering level 0
-    would apply a ~256-voxel ghost translation — far off-screen. The fix
-    uses data_level so the offset tracks whichever level is displayed.
+    would apply a ~256-voxel ghost translation — far off-screen.
     """
     # 3-level 3D pyramid: level 0 = 64^3, level 1 = 32^3, level 2 = 16^3
     data = [
@@ -288,13 +287,11 @@ def test_3d_multiscale_half_voxel_uses_rendered_level():
     image._slice_dims(Dims(ndim=3, ndisplay=3))
 
     # Render the finest level (downsample factor 1)
-    image._data_level = 0
-    vispy_image._on_matrix_change()
+    image.locked_data_level = 0
     translate_fine = vispy_image.node.transform.matrix[-1, :3].copy()
 
     # Render the coarsest level (downsample factor 4)
-    image._data_level = 2
-    vispy_image._on_matrix_change()
+    image.locked_data_level = 2
     translate_coarse = vispy_image.node.transform.matrix[-1, :3].copy()
 
     # Level 0 has downsample factor 1 → half-voxel offset = 0.
@@ -304,6 +301,51 @@ def test_3d_multiscale_half_voxel_uses_rendered_level():
 
     # Level 2 has downsample factor 4 → half-voxel offset = (4-1)/2 = 1.5
     npt.assert_array_almost_equal(translate_coarse, [1.5, 1.5, 1.5])
+
+
+def test_3d_multiscale_response_keeps_its_transform():
+    image = Image(
+        [np.zeros((16, 24, 32)), np.ones((8, 8, 8))], locked_data_level=1
+    )
+    visual = VispyImageLayer(image, font_info=FontInfo())
+    image._slice_dims(Dims(ndim=3, ndisplay=3))
+    coarse = image._slice
+    coarse_matrix = visual.node.transform.matrix.copy()
+    npt.assert_allclose(coarse_matrix[-1, :3], (1.5, 1, 0.5))
+
+    image.locked_data_level = 0
+    npt.assert_allclose(visual.node.transform.matrix[-1, :3], 0)
+
+    # A completed read can be presented after a newer level was requested.
+    image._slicing_state._update_slice_response(coarse)
+    image.events.set_data()
+    assert image.data_level == 0
+    npt.assert_array_equal(visual.node.transform.matrix, coarse_matrix)
+
+
+def test_2d_multiscale_response_keeps_its_overlay_position(pyramid_layer):
+    image = pyramid_layer
+    font_info = FontInfo()
+    visual = VispyImageLayer(image, font_info=font_info)
+    overlay = create_vispy_overlay(
+        BoundingBoxOverlay(),
+        layer=image,
+        viewer=ViewerModel(),
+        font_info=font_info,
+        parent=visual.node,
+    )
+    image.corner_pixels = np.array([[3, 5], [6, 9]])
+    request = image._slicing_state._make_slice_request(Dims(ndim=2))
+
+    # Simulate the camera moving after the request was made.
+    image.corner_pixels[0] = (5, 6)
+    response = request()
+    image._slicing_state._update_slice_response(response)
+    image.events.set_data()
+
+    assert response.image.raw.shape == (4, 5)
+    npt.assert_allclose(visual.node.transform.matrix[-1, :2], (9.5, 5.5))
+    npt.assert_allclose(overlay.node.transform.matrix[-1, :2], (-4.5, -2.5))
 
 
 def test_world_units_impact_scale():
