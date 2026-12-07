@@ -434,8 +434,10 @@ def _convert_color_encoding(
 
 
 def _default_feature(features: Any, encoding_type: ColorEncodingType) -> str:
-    """Returns the first feature guessed to be of the given encoding type,
-    or the first feature if there is none."""
+    """Returns the first feature guessed to be of the given encoding type.
+
+    If no feature matches, fall back to the first feature.
+    """
     if features.shape[1] == 0:
         raise ValueError(
             f'A {encoding_type} color encoding requires at least one feature.'
@@ -452,7 +454,7 @@ def _default_feature(features: Any, encoding_type: ColorEncodingType) -> str:
 @cache
 def _default_color_cycle() -> np.ndarray:
     """Returns the colors of the default labels colormap, without background."""
-    # slow to import, so only when needed
+    # slow to import, so only when needed and cached
     from napari.utils.colormaps.colormap_utils import label_colormap
 
     # the same colors as the labels 1-49 of a Labels layer
