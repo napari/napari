@@ -65,7 +65,7 @@ donfig==0.8.1.post1
     # via zarr
 executing==2.3.0
     # via stack-data
-filelock==4.3.2
+filelock==4.3.3
     # via
     #   python-discovery
     #   torch
@@ -87,15 +87,15 @@ fsspec==2026.9.0
     #   napari (pyproject.toml)
     #   dask
     #   torch
-google-crc32c==1.9.0
+google-crc32c==1.9.1
     # via zarr
 heapdict==1.0.1
     # via cachey
 hsluv==5.0.5
     # via vispy
-hypothesis==6.170.24
+hypothesis==6.170.32
     # via napari (pyproject.toml)
-idna==3.20
+idna==3.21
     # via
     #   requests
     #   yarl
@@ -118,7 +118,7 @@ ipython==9.19.1
     #   napari (pyproject.toml)
     #   ipykernel
     #   napari-console
-ipython-pygments-lexers==1.1.1
+ipython-pygments-lexers==1.2.0
     # via
     #   ipython
     #   qtconsole
@@ -289,7 +289,7 @@ packaging==26.4
     #   vispy
     #   xarray
     #   zarr
-pandas==3.1.1
+pandas==3.1.2
     # via
     #   napari (pyproject.toml)
     #   xarray
@@ -368,7 +368,7 @@ pydantic-extra-types==2.11.1
     # via
     #   napari (pyproject.toml)
     #   npe2
-pydantic-settings==2.16.3
+pydantic-settings==2.16.4
     # via napari (pyproject.toml)
 pygments==2.21.0
     # via
@@ -420,7 +420,7 @@ python-dateutil==4.0.0
     #   jupyter-client
     #   matplotlib
     #   pandas
-python-discovery==1.9.8
+python-discovery==1.9.10
     # via virtualenv
 python-dotenv==1.2.4
     # via pydantic-settings
@@ -447,7 +447,7 @@ qtpy==2.4.3
     #   napari-plugin-manager
     #   qtconsole
     #   superqt
-rapidfuzz==3.14.6
+rapidfuzz==3.14.7
     # via napari (pyproject.toml)
 referencing==0.37.0
     # via
@@ -508,7 +508,7 @@ toolz==1.2.0
     #   partd
 torch==2.15.0
     # via napari (pyproject.toml:testing-extra)
-tornado==6.6.1
+tornado==6.6.2
     # via
     #   ipykernel
     #   jupyter-client
@@ -556,19 +556,19 @@ tzdata==2026.6
     # via python-dateutil
 urllib3==2.8.0
     # via requests
-virtualenv==21.15.14
+virtualenv==21.16.0
     # via napari (pyproject.toml)
 vispy==0.17.0
     # via
     #   napari (pyproject.toml)
     #   napari-svg
-wcwidth==0.9.5
+wcwidth==0.9.6
     # via prompt-toolkit
 wrapt==2.5.2
     # via
     #   -r resources/constraints/version_denylist.txt
     #   napari (pyproject.toml)
-xarray==2026.9.0
+xarray==2026.12.0
     # via napari (pyproject.toml)
 yarl==1.25.1
     # via aiohttp
