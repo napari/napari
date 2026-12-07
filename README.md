@@ -140,3 +140,7 @@ the bug report template. If you think something isn't working, don't hesitate to
     <img alt="CZI logo" src="https://chanzuckerberg.com/wp-content/themes/czi/img/logo.svg">
   </picture>
 </a>
+
+## Related MCP server
+
+- [Europe PMC Life Sciences MCP](https://mcpstamp.com/free-servers/europepmc-life-sciences-mcp/) lets AI agents search open-access microscopy, bioimaging, and life sciences papers with no API key.
