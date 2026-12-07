@@ -49,7 +49,7 @@ viewer.add_shapes(
 )
 
 # Tilt the camera so the three planes are seen at different depths.
-viewer.camera.angles = (0, 30, 60)
+viewer.scene.camera.angles = (0, 30, 60)
 viewer.fit_to_view()
 
 if __name__ == '__main__':
