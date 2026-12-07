@@ -237,6 +237,8 @@ class ScalarFieldBase(Layer, ABC):
         elif multiscale and not isinstance(data, MultiScaleData):
             data = MultiScaleData(data)
 
+        self._validate_non_empty_data(data)
+
         # Determine dimensionality of the data
         if ndim is None:
             ndim = len(data.shape)
@@ -371,11 +373,27 @@ class ScalarFieldBase(Layer, ABC):
         """Data, possibly in multiscale wrapper. Obeys LayerDataProtocol."""
         return self._data
 
+    @staticmethod
+    def _validate_non_empty_data(
+        data: LayerDataProtocol | MultiScaleData,
+    ) -> None:
+        has_zero = (
+            any(0 in level.shape for level in data)
+            if isinstance(data, MultiScaleData)
+            else 0 in data.shape
+        )
+        if has_zero:
+            raise ValueError(
+                'Image and Labels data must not have zero-sized dimensions.'
+            )
+
     @data.setter
     def data(self, data: LayerDataProtocol | MultiScaleData) -> None:
+        new_data = MultiScaleData(data) if self.multiscale else data  # pyrefly: ignore [bad-argument-type]
+        self._validate_non_empty_data(new_data)
         self._data_raw = data
         # note, we don't support changing from/to multiscale after construction
-        self._data = MultiScaleData(data) if self.multiscale else data  # pyrefly: ignore [bad-argument-type]
+        self._data = new_data
         self._reset_data_level()
         self._slicing_state._reset_thumbnail_plane_cache()
         self._update_dims()

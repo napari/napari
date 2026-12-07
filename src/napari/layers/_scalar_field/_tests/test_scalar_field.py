@@ -881,3 +881,24 @@ class TestXarrayMetadataInit:
         np.testing.assert_allclose(layer.scale, [1.0, 1.0, 1.0])
         np.testing.assert_allclose(layer.translate, [15706.0, 100.0, 200.0])
         assert str(layer.units[0]) == 'day'
+
+
+@pytest.mark.parametrize(('layer_cls', 'dtype'), [(Image, float), (Labels, int)])
+@pytest.mark.parametrize('shape', [(0, 0), (2, 0), (0, 4, 4)])
+def test_zero_sized_data_raises_value_error(layer_cls, dtype, shape):
+    with pytest.raises(ValueError, match='zero-sized dimensions'):
+        layer_cls(np.zeros(shape, dtype=dtype))
+
+
+@pytest.mark.parametrize(('layer_cls', 'dtype'), [(Image, float), (Labels, int)])
+def test_zero_sized_data_setter_preserves_existing_data(layer_cls, dtype):
+    initial = np.ones((4, 4), dtype=dtype)
+    layer = layer_cls(initial)
+    with pytest.raises(ValueError, match='zero-sized dimensions'):
+        layer.data = np.zeros((0, 0), dtype=dtype)
+    np.testing.assert_array_equal(layer.data, initial)
+
+
+def test_zero_sized_multiscale_level_raises_value_error():
+    with pytest.raises(ValueError, match='zero-sized dimensions'):
+        Image([np.zeros((4, 4)), np.zeros((0, 0))], multiscale=True)
