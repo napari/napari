@@ -14,7 +14,7 @@ from typing import (
 import numpy as np
 from pydantic import ConfigDict
 
-from napari.utils.events import EventedModel
+from napari.utils.events import EmitterGroup, EventedModel
 
 IndicesType = Union[range, list[int], np.ndarray]
 
@@ -29,9 +29,10 @@ StyleArray = TypeVar('StyleArray', bound=np.ndarray)
 class StyleEncoding(Protocol[StyleValue, StyleArray]):  # pyrefly: ignore[variance-mismatch]
     """Encodes generic style values, like colors and strings, from layer features.
 
-    The public API of any StyleEncoding is just __call__, such that it can
+    The public API of any StyleEncoding is __call__, such that it can
     be called to generate style values from layer features. That call should
     be stateless, in that the values returned only depend on the given features.
+    It also has events, which are emitted when it changes in place.
 
     A StyleEncoding also has a private API that provides access to and mutation
     of previously generated and cached style values. This currently needs to be
@@ -58,6 +59,10 @@ class StyleEncoding(Protocol[StyleValue, StyleArray]):  # pyrefly: ignore[varian
         KeyError, ValueError
             If generating values from the given features fails.
         """
+
+    @property
+    def events(self) -> EmitterGroup:
+        """The events emitted when this changes in place."""
 
     @property
     def _values(self) -> StyleValue | StyleArray:
