@@ -48,7 +48,8 @@ class CategoricalColormap(EventedModel):
         else:
             color_properties = np.asarray([color_properties])
 
-        # nan is not equal to itself, so all nans are mapped with the same key
+        # nan is not equal to itself, so nans need to be mapped manually to the
+        # same key (without this, we'd get a KeyError with multiple nans)
         nan_key = next((k for k in self.colormap if _is_nan(k)), None)
         colors = []
         for prop in color_properties:
@@ -91,7 +92,8 @@ class CategoricalColormap(EventedModel):
                 f'Invalid input type for CategoricalColormap: {type(values)}'
             )
 
-        # keep only the last nan, which cannot otherwise replace a previous one
+        # keep only the last nan, cause multiple nans do not equal each other
+        # and they mess up mapping
         nan_keys = [k for k in colormap if _is_nan(k)]
         for key in nan_keys[:-1]:
             del colormap[key]
