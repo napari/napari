@@ -62,7 +62,7 @@ class ColorEncoding(StyleEncoding[ColorValue, ColorArray], Protocol):
 
     @property
     def encoding_type(self) -> ColorEncodingType:
-        """The type of this encoding, used to change it into another type."""
+        """The type of this encoding."""
 
     @classmethod
     def __get_pydantic_core_schema__(
@@ -304,7 +304,7 @@ def _guess_color_encoding_type(
 ) -> ColorEncodingType:
     """Guesses whether a feature should be mapped to colors as nominal or quantitative.
 
-    If ``warn`` is True, this warns when guessing that integers are nominal.
+    If warn is True, this warns when guessing that integers are nominal.
     """
     # avoid circular import
     from napari.layers.utils.color_manager_utils import guess_continuous
@@ -318,7 +318,7 @@ def _guess_color_encoding_type(
     return ColorEncodingType.NOMINAL
 
 
-def _patch_color_encoding(
+def _convert_color_encoding(
     encoding: ColorEncoding,
     features: Any,
     feature_defaults: Any,
@@ -327,11 +327,12 @@ def _patch_color_encoding(
 ) -> ColorEncoding:
     """Returns a new color encoding with the given field changes applied.
 
-    This is the single place that defines how to move between encoding types,
-    so that the GUI and the API (including deprecated attributes) behave the same.
-    Fields that are not given are kept if the encoding type does not change,
-    otherwise they are filled with defaults derived from the previous encoding
-    and the features (e.g. its current color becomes the new fallback color).
+    This is the place that defines how to move between encoding types,
+    so both and the API (including deprecated attributes) behave the same.
+
+    Unset field kwargs are kept if the encoding type doesn't change, otherwise
+    they're filled with defaults derived from the previous encoding and the
+    existing features (e.g. its current color becomes the new fallback color).
 
     Parameters
     ----------

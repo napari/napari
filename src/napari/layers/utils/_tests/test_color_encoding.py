@@ -12,8 +12,8 @@ from napari.layers.utils.color_encoding import (
     ManualColorEncoding,
     NominalColorEncoding,
     QuantitativeColorEncoding,
+    _convert_color_encoding,
     _default_color_cycle,
-    _patch_color_encoding,
 )
 from napari.layers.utils.style_encoding import _get_current_style_value
 
@@ -317,7 +317,7 @@ def test_patch_keeps_fields_of_the_same_type(features):
         feature='confidence', colormap='gray', contrast_limits=(0, 2)
     )
 
-    patched = _patch_color_encoding(
+    patched = _convert_color_encoding(
         encoding, features, features.iloc[:1], colormap='magma'
     )
 
@@ -332,7 +332,7 @@ def test_patch_resets_mappings_of_a_different_feature(features):
         colormap={'colormap': {'a': 'red'}, 'fallback_color': ['blue']},
     )
 
-    patched = _patch_color_encoding(
+    patched = _convert_color_encoding(
         encoding, features, features.iloc[:1], feature='custom_colors'
     )
 
@@ -347,7 +347,7 @@ def test_patch_to_nominal_uses_a_categorical_feature(features):
     features = features[['confidence', 'class']]
     features.loc[3] = [np.nan, 'a']
 
-    patched = _patch_color_encoding(
+    patched = _convert_color_encoding(
         encoding, features, features.iloc[:1], encoding_type='nominal'
     )
 
@@ -371,7 +371,7 @@ def test_patch_to_manual_keeps_the_colors(features):
     )
     encoding._apply(features)
 
-    patched = _patch_color_encoding(
+    patched = _convert_color_encoding(
         encoding, features, features.iloc[:1], encoding_type='manual'
     )
 
@@ -383,7 +383,7 @@ def test_patch_to_manual_keeps_the_colors(features):
 def test_patch_to_feature_mapped_uses_the_current_color_as_fallback(features):
     encoding = ConstantColorEncoding(constant='red')
 
-    patched = _patch_color_encoding(
+    patched = _convert_color_encoding(
         encoding,
         features,
         features.iloc[:1],
@@ -400,10 +400,10 @@ def test_patch_guesses_the_type_from_the_feature(features):
     encoding = ConstantColorEncoding(constant='red')
     defaults = features.iloc[:1]
 
-    by_class = _patch_color_encoding(
+    by_class = _convert_color_encoding(
         encoding, features, defaults, feature='class'
     )
-    by_confidence = _patch_color_encoding(
+    by_confidence = _convert_color_encoding(
         encoding, features, defaults, feature='confidence'
     )
 
@@ -416,11 +416,11 @@ def test_patch_errors(features):
     no_features = make_features_with_no_columns(num_rows=3)
 
     with pytest.raises(ValueError, match='requires at least one feature'):
-        _patch_color_encoding(
+        _convert_color_encoding(
             encoding, no_features, no_features, encoding_type='nominal'
         )
     with pytest.raises(TypeError, match='requires a numeric feature'):
-        _patch_color_encoding(
+        _convert_color_encoding(
             encoding,
             features,
             features.iloc[:1],
@@ -428,7 +428,7 @@ def test_patch_errors(features):
             feature='class',
         )
     with pytest.raises(TypeError, match='requires a feature with color'):
-        _patch_color_encoding(
+        _convert_color_encoding(
             encoding,
             features,
             features.iloc[:1],
