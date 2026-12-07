@@ -883,14 +883,18 @@ class TestXarrayMetadataInit:
         assert str(layer.units[0]) == 'day'
 
 
-@pytest.mark.parametrize(('layer_cls', 'dtype'), [(Image, float), (Labels, int)])
+@pytest.mark.parametrize(
+    ('layer_cls', 'dtype'), [(Image, float), (Labels, int)]
+)
 @pytest.mark.parametrize('shape', [(0, 0), (2, 0), (0, 4, 4)])
 def test_zero_sized_data_raises_value_error(layer_cls, dtype, shape):
     with pytest.raises(ValueError, match='zero-sized dimensions'):
         layer_cls(np.zeros(shape, dtype=dtype))
 
 
-@pytest.mark.parametrize(('layer_cls', 'dtype'), [(Image, float), (Labels, int)])
+@pytest.mark.parametrize(
+    ('layer_cls', 'dtype'), [(Image, float), (Labels, int)]
+)
 def test_zero_sized_data_setter_preserves_existing_data(layer_cls, dtype):
     initial = np.ones((4, 4), dtype=dtype)
     layer = layer_cls(initial)
