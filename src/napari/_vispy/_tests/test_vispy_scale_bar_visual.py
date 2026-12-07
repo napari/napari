@@ -58,7 +58,7 @@ def test_scale_bar_width_ratio(
     model.canvas_ratio = 0.2
     assert vispy_scale_bar._canvas_length == 200
 
-    # weird values should get the closest "nice" value below
+    # weird values should get the closest "nice" value below from `utils._units.PREFERRED_VALUES`
     model.canvas_ratio = 0.45
     assert vispy_scale_bar._canvas_length == 200
     model.canvas_ratio = 0.16
