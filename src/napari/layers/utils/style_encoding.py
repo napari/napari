@@ -342,8 +342,11 @@ class _ManualStyleEncoding(
         self._update_array(np.delete(self.array, indices, axis=0))
 
     def _update_array(self, array: StyleArray) -> None:
-        # These follow the elements added to or removed from a layer, which the
-        # layer notifies itself, so skip the events and their costly comparisons.
+        # This should only called when the edited from a layer, which already fires
+        # events itself. By bypassing this we skip event comparisons which are expensive.
+        # Direct use of the setters still compares and fires events.
+        # TODO: might be good to get a smarter lazy event connection for this kind of case
+        #       directly in EventedModel, which currently does not quite cover this
         self._super_setattr_('array', array)
 
     def _clear(self) -> None:
