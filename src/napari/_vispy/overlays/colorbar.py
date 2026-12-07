@@ -17,6 +17,7 @@ from napari.utils.colormaps.colormap_utils import (
 )
 
 if TYPE_CHECKING:
+    import numpy.typing as npt
     from numpy.typing import DTypeLike
 
     from napari._vispy.utils.qt_font import FontInfo
@@ -25,6 +26,9 @@ if TYPE_CHECKING:
     from napari.layers.style_mixin import StyledLayerMixin
     from napari.layers.utils.color_manager import ColorManager
     from napari.utils.colormaps import Colormap
+
+"""The most rows of a legend of categories, so it does not fill the canvas."""
+MAX_LEGEND_ROWS = 20
 
 
 class IntensityLayerWrapper:
@@ -46,6 +50,14 @@ class IntensityLayerWrapper:
     @property
     def colormap(self) -> Colormap:
         return self.layer.colormap
+
+    @property
+    def has_legend(self) -> bool:
+        return True
+
+    @property
+    def categories(self) -> None:
+        return None
 
 
 # TODO: this is temporary while colormanager is still used by Points
@@ -70,6 +82,15 @@ class ColorManagerWrapper:
         # categorical colormap not yet supported
         return self.color_manager.continuous_colormap
 
+    @property
+    def has_legend(self) -> bool:
+        # only continuous colormaps are supported
+        return self.contrast_limits is not None
+
+    @property
+    def categories(self) -> None:
+        return None
+
 
 class StyleChannelWrapper:
     def __init__(self, layer: StyledLayerMixin, channel: str) -> None:
@@ -77,9 +98,39 @@ class StyleChannelWrapper:
         self.channel = channel
 
     @property
+    def _encoding_type(self) -> ColorEncodingType:
+        return getattr(self.layer.style, self.channel).encoding_type
+
+    @property
     def _quantitative(self) -> bool:
+        return self._encoding_type == ColorEncodingType.QUANTITATIVE
+
+    @property
+    def has_legend(self) -> bool:
+        # other encodings do not map features to colors through a colormap
+        return self._encoding_type in (
+            ColorEncodingType.QUANTITATIVE,
+            ColorEncodingType.NOMINAL,
+        )
+
+    @property
+    def categories(self) -> tuple[list[str], npt.NDArray] | None:
+        """The labels and colors of the categories of a nominal encoding,
+        in the order they are first used."""
+        if self._encoding_type != ColorEncodingType.NOMINAL:
+            return None
         encoding = getattr(self.layer.style, self.channel)
-        return encoding.encoding_type == ColorEncodingType.QUANTITATIVE
+        values = self.layer.features[encoding.feature].unique()
+        if len(values) <= MAX_LEGEND_ROWS:
+            shown = values
+        else:
+            # the last row says how many are not shown
+            shown = values[: MAX_LEGEND_ROWS - 1]
+        labels = [str(value) for value in shown]
+        colors = encoding.colormap.map(np.asarray(shown))
+        if len(shown) < len(values):
+            labels.append(f'… and {len(values) - len(shown)} more')
+        return labels, colors
 
     @property
     def contrast_limits(self) -> tuple[float, float] | None:
@@ -185,17 +236,16 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
         self._on_gamma_change()
         self._on_ticks_change()
 
+    def _should_be_visible(self) -> bool:
+        # e.g. a constant color encoding has nothing to show
+        return super()._should_be_visible() and self.source_wrapper.has_legend
+
     def _on_data_change(self) -> None:
-        # TODO: this branching is unfortunately necessary for now until we
-        #       support some kind of colorbar for categorical data
-        # currently unsupported path of categorical colormap
-        # we just make invisible and bail out, and everywhere else
-        # we make sure to not update things when invisible
+        # this also lays out the legend of categories, if any
+        self._on_visible_change()
         clim = self.source_wrapper.contrast_limits
-        if clim is None:
-            self.node.visible = False
-        else:
-            self._on_visible_change()
+        # everywhere else we make sure to not update things when invisible
+        if self.node.visible and clim is not None:
             self.node.set_data_and_clim(
                 clim=_coerce_contrast_limits(clim).contrast_limits,
                 dtype=self.source_wrapper.dtype,
@@ -224,8 +274,6 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
         # `UserWarning` which is emitted when RGB values are above 1
         if not self.node.visible:
             return
-        if self.source_wrapper.contrast_limits is None:
-            return
 
         color = self.overlay.color
 
@@ -240,22 +288,33 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
             else self._default_font_size
         )
 
-        text_width, line_height = self.node.set_ticks_and_get_text_size(
-            tick_length=self.overlay.tick_length,
-            font_size=font_size,
-            clim=_coerce_contrast_limits(
-                self.source_wrapper.contrast_limits
-            ).contrast_limits,
-            color=color,
-        )
+        categories = self.source_wrapper.categories
+        clim = self.source_wrapper.contrast_limits
+        if categories is not None:
+            labels, colors = categories
+            self.x_size, self.y_size = self.node.set_categories_and_get_size(
+                labels=labels,
+                colors=colors,
+                font_size=font_size,
+                color=color,
+            )
+        elif clim is not None:
+            text_width, line_height = self.node.set_ticks_and_get_text_size(
+                tick_length=self.overlay.tick_length,
+                font_size=font_size,
+                clim=_coerce_contrast_limits(clim).contrast_limits,
+                color=color,
+            )
 
-        # Calculate proper layout with explicit spacing constants
-        self.x_size = (
-            self.overlay.size[0]  # Colorbar width
-            + self.overlay.tick_length  # Tick marks length
-            + text_width  # Text width with margins
-        )
-        self.y_size = self.overlay.size[1] + line_height / 2
+            # Calculate proper layout with explicit spacing constants
+            self.x_size = (
+                self.overlay.size[0]  # Colorbar width
+                + self.overlay.tick_length  # Tick marks length
+                + text_width  # Text width with margins
+            )
+            self.y_size = self.overlay.size[1] + line_height / 2
+        else:
+            return
 
         self._on_position_change()
 
