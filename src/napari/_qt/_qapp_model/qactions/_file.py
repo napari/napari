@@ -16,6 +16,7 @@ from napari._app_model.context import (
     LayerListContextKeys as LLCK,
     LayerListSelectionContextKeys as LLSCK,
 )
+from napari._qt.qt_event_loop import quit_app
 from napari._qt.qt_main_window import Window
 from napari._qt.qt_viewer import QtViewer
 
@@ -51,7 +52,10 @@ def _close_window(window: Window) -> None:
         window._qt_window.close(quit_app=False, confirm_need=True)
 
 
-def _close_app(window: Window) -> None:
+def _close_app(window: Window | None = None) -> None:
+    if window is None:
+        quit_app()
+        return
     window._qt_window.close(quit_app=True, confirm_need=True)
 
 
