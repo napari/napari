@@ -42,10 +42,8 @@ class ColorBarOverlay(CanvasOverlay):
     tick_length: float = 5
     font_size: float | None = None
     position: CanvasPosition = CanvasPosition.TOP_RIGHT
-    # only used by layers that still use the ColorManager (Points),
-    # until they use style encodings
+    # TODO: remove once Points moves to Style and we get rid of ColorManager
     colormanager_attribute: str | None = Field(
         default=None, frozen=True, repr=False
     )
-    # the style channel of a styled layer to show, instead of its colormap
     style_channel: str | None = Field(default=None, frozen=True, repr=False)

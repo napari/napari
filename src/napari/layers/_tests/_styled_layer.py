@@ -25,6 +25,8 @@ class _LayerBase:
 
 
 class StyledLayer(StyledLayerMixin, _LayerBase):
+    """Simple mock StyledLayer to test the behavior."""
+
     class Style(StyleCollection):
         face_color: ColorEncoding = ConstantColorEncoding(constant='white')
         # a channel without a prefix, like in Tracks
@@ -58,7 +60,7 @@ class StyledLayer(StyledLayerMixin, _LayerBase):
 
 
 class RenamedStyledLayer(StyledLayer):
-    """A styled layer whose channel was renamed, like in Shapes and Vectors."""
+    """A StyledLayer with renamed channels (like it will be for e.g Vectors)"""
 
     _legacy_channel_names = {'border_color': 'edge_color'}
 

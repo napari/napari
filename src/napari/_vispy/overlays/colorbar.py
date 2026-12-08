@@ -111,9 +111,8 @@ class StyleChannelWrapper:
 
 class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
     overlay: ColorBarOverlay
-    # layers that can have a colorbar: intensity layers use their colormap,
-    # Points (until it uses style encodings) their ColorManager, and styled
-    # layers the colorbar of a style channel
+    # these have to be listed directly cause python doesn't have type intersections
+    # (something like Layer & StyledLayerMixin)
     layer: Image | Surface | Points
 
     def __init__(
@@ -148,7 +147,6 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
                 self.overlay.style_channel,
             )
             self.source_wrapper = style_wrapper
-            # this also fires for in-place changes, like a new colormap
             channel_event = getattr(
                 style_wrapper.layer.style.events, self.overlay.style_channel
             )

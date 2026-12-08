@@ -45,17 +45,17 @@ if TYPE_CHECKING:
 
 
 class StyledLayerMixin:
-    """A mixin that adds style encodings derived from features to Layers.
+    """A mixin that adds style encodings derived from features.
 
-    When used, this should come before the Layer in the inheritance, e.g.:
+    Used as follows:
 
         class Points(StyledLayerMixin, Layer):
             class Style(StyleCollection):
                 face_color: ColorEncoding = ConstantColorEncoding(constant='white')
 
-    The layer must have ``features`` and ``feature_defaults``, and is
+    The layer must have features and feature_defaults, and is
     responsible for keeping the style in sync with the number of elements
-    (see ``StyleCollection._apply``, ``_delete`` and ``_paste``).
+    (see _apply, _delete and _paste).
 
     Everything else is derived from the ``Style`` of the layer. For each
     color channel (e.g. ``face_color``), this adds:
