@@ -616,7 +616,7 @@ def test_remove_selected_removes_corresponding_attributes():
     assert_layer_state_equal(state_layer, state_expected)
     for channel in ('face_color', 'border_color'):
         np.testing.assert_allclose(
-            style_layer[channel].array, style_expected[channel].array
+            style_layer[channel]['array'], style_expected[channel]['array']
         )
 
 
