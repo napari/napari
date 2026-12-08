@@ -973,7 +973,7 @@ class Points(StyledLayerMixin, Layer):
                 'antialiasing': self.antialiasing,
                 'canvas_size_limits': self.canvas_size_limits,
                 'shown': self.shown,
-                'style': self._style_state(),
+                'style': self.style.model_dump(),
             }
         )
         return state
