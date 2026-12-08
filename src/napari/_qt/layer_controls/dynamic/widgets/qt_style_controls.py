@@ -340,7 +340,7 @@ class QtColorEncodingEditor(QtPopup):
     style channel. Changes are applied to all layers.
 
     The widgets are generated from the fields of the encoding model (see
-    ``_field_editor``), so new encoding types or fields get an editor, as
+    _field_editor), so new encoding types or fields get an editor, as
     long as their field types are supported. Unsupported fields (e.g. the
     manual array with one color per element) are not shown.
 
