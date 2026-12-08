@@ -316,10 +316,6 @@ def _napari_colormap_to_cmap(colormap: Colormap) -> cmap.Colormap:
                 )
                 for edge in (start, stop)
             ]
-    else:
-        raise ValueError(
-            f'Unrecognized colormap interpolation: {colormap.interpolation}'
-        )
     return cmap.Colormap(
         value,
         name=colormap._display_name or colormap.name,
@@ -331,12 +327,15 @@ def _napari_colormap_to_cmap(colormap: Colormap) -> cmap.Colormap:
 
 
 def _known_napari_colormap(colormap: cmap.Colormap) -> Colormap | None:
-    """Return the registered napari colormap that a cmap colormap was made
-    from with ``_napari_colormap_to_cmap``, if any."""
+    """Get an existing matching napari colormap from a cmap colormap.
+
+    With this we ensure that we always go back to the original napari
+    colormap when roundtripping through cmap.
+    """
     for known in AVAILABLE_COLORMAPS.values():
         if colormap.name not in (known.name, known._display_name):
             continue
-        # the name may be reused by a different colormap
+        # the name may be reused by a different colormap, so check colors too
         known_stops = _napari_colormap_to_cmap(known).color_stops
         stops = colormap.color_stops
         if (
@@ -351,11 +350,9 @@ def _known_napari_colormap(colormap: cmap.Colormap) -> Colormap | None:
 def _cmap_to_napari_colormap(colormap: cmap.Colormap) -> Colormap:
     """Convert a cmap colormap to its equivalent napari colormap.
 
-    If it was made from a registered napari colormap, that colormap is
-    returned, so it keeps its own name and interpolation. Otherwise, the
-    napari colormap has the same name as the cmap colormap, which includes
-    its namespace (e.g. 'bids:viridis'), so it does not clash with napari's
-    own colormaps.
+    If it was made from a registered napari colormap, return that colormap.
+    Otherwise, make a new one with the cmap name, including its namespace
+    (e.g. 'bids:viridis').
     """
     if (known := _known_napari_colormap(colormap)) is not None:
         return known
