@@ -13,6 +13,8 @@ from napari.layers.utils.color_encoding import (
     ColorEncoding,
     ColorEncodingType,
     ManualColorEncoding,
+    NominalColorEncoding,
+    QuantitativeColorEncoding,
     _update_color_encoding,
 )
 from napari.layers.utils.style_encoding import (
@@ -204,9 +206,9 @@ class StyledLayerMixin:
         if update_color_mapping:
             for encoding in self.style._encodings:
                 # changing an encoding in place also refreshes it
-                if encoding.encoding_type == ColorEncodingType.QUANTITATIVE:
+                if isinstance(encoding, QuantitativeColorEncoding):
                     encoding.contrast_limits = None
-                elif encoding.encoding_type == ColorEncodingType.NOMINAL:
+                elif isinstance(encoding, NominalColorEncoding):
                     encoding.colormap = CategoricalColormap(
                         fallback_color=encoding.colormap.fallback_color.values
                     )
