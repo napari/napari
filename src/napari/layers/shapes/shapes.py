@@ -1088,6 +1088,18 @@ class Shapes(StyledLayerMixin, Layer):
         if prev_scale != self.scale_factor and self.selected_data:
             self._set_highlight(force=True)
 
+    @rename_argument(
+        from_name='edge_color',
+        to_name='border_color',
+        version='a future version',
+        since_version='0.11.0',
+    )
+    @rename_argument(
+        from_name='edge_width',
+        to_name='border_width',
+        version='a future version',
+        since_version='0.11.0',
+    )
     def add_rectangles(
         self,
         data,
@@ -1146,6 +1158,18 @@ class Shapes(StyledLayerMixin, Layer):
             z_index=z_index,
         )
 
+    @rename_argument(
+        from_name='edge_color',
+        to_name='border_color',
+        version='a future version',
+        since_version='0.11.0',
+    )
+    @rename_argument(
+        from_name='edge_width',
+        to_name='border_width',
+        version='a future version',
+        since_version='0.11.0',
+    )
     def add_ellipses(
         self,
         data,
@@ -1204,6 +1228,18 @@ class Shapes(StyledLayerMixin, Layer):
             z_index=z_index,
         )
 
+    @rename_argument(
+        from_name='edge_color',
+        to_name='border_color',
+        version='a future version',
+        since_version='0.11.0',
+    )
+    @rename_argument(
+        from_name='edge_width',
+        to_name='border_width',
+        version='a future version',
+        since_version='0.11.0',
+    )
     def add_polygons(
         self,
         data,
@@ -1259,6 +1295,18 @@ class Shapes(StyledLayerMixin, Layer):
             z_index=z_index,
         )
 
+    @rename_argument(
+        from_name='edge_color',
+        to_name='border_color',
+        version='a future version',
+        since_version='0.11.0',
+    )
+    @rename_argument(
+        from_name='edge_width',
+        to_name='border_width',
+        version='a future version',
+        since_version='0.11.0',
+    )
     def add_lines(
         self,
         data,
@@ -1315,6 +1363,18 @@ class Shapes(StyledLayerMixin, Layer):
             z_index=z_index,
         )
 
+    @rename_argument(
+        from_name='edge_color',
+        to_name='border_color',
+        version='a future version',
+        since_version='0.11.0',
+    )
+    @rename_argument(
+        from_name='edge_width',
+        to_name='border_width',
+        version='a future version',
+        since_version='0.11.0',
+    )
     def add_paths(
         self,
         data,
@@ -1370,6 +1430,18 @@ class Shapes(StyledLayerMixin, Layer):
             z_index=z_index,
         )
 
+    @rename_argument(
+        from_name='edge_color',
+        to_name='border_color',
+        version='a future version',
+        since_version='0.11.0',
+    )
+    @rename_argument(
+        from_name='edge_width',
+        to_name='border_width',
+        version='a future version',
+        since_version='0.11.0',
+    )
     def add(
         self,
         data,

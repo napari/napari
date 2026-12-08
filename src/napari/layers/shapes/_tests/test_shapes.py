@@ -2824,6 +2824,15 @@ def test_edge_width_is_a_deprecated_alias_of_border_width():
     assert layer.current_border_width == 5
 
 
+def test_add_kwargs_accept_the_deprecated_names():
+    data = [np.random.random((4, 2)) for _ in range(2)]
+    layer = Shapes()
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer.add_rectangles(data, edge_width=2, edge_color='red')
+    assert layer.border_width == [2, 2]
+    assert_colors_equal(layer.border_color, ['red', 'red'])
+
+
 def test_docstring():
     validate_all_params_in_docstring(Shapes)
     validate_kwargs_sorted(Shapes)
