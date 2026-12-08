@@ -13,13 +13,13 @@ if TYPE_CHECKING:
 
 
 class _VispyGraphLayer(VispyBaseLayer):
-    def __init__(self, layer: _Graph, font_info: FontInfo) -> None:
-        _node: _GraphVisual
-        layer: _Graph
+    node: _GraphVisual
+    layer: _Graph
 
+    def __init__(self, layer: _Graph, font_info: FontInfo) -> None:
         super().__init__(
             layer,
-            _GraphVisual(font_info),  # pyrefly: ignore [bad-argument-type] # type: ignore[reportArgumentType]
+            _GraphVisual(font_info),
             font_info=font_info,
         )
 
@@ -27,6 +27,8 @@ class _VispyGraphLayer(VispyBaseLayer):
 
     def _on_data_change(self) -> None:
         graph_slice = self.layer._slicing_state._view
+        # _view is set when the layer is created
+        assert graph_slice is not None
 
         # Nodes are [Node, Coordinates] we need to reverse coordinates from napari zyx to
         # vispy xyz

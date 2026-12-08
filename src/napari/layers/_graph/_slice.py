@@ -9,19 +9,26 @@ from napari.layers.base import _LayerSlicingState
 from napari.layers.utils._slice_input import _SliceInput, _ThickNDSlice
 
 if TYPE_CHECKING:
-    from networkx import Graph
+    from networkx import Graph as nxGraph
+
+    from napari.layers._graph._graph import _Graph
+    from napari.types import LayerDataType
 
 
 @dataclass
 class _GraphSlice:
-    node_coordinates: np.ndarray
-    edge_coordinates: np.ndarray
+    node_coordinates: np.ndarray[tuple[int, int], np.dtype[np.float64]]
+    edge_coordinates: np.ndarray[tuple[int, int, int], np.dtype[np.float64]]
 
 
 class _GraphSlicingState(_LayerSlicingState):
-    def __init__(self, layer, data, cache):
+    layer: _Graph
+
+    def __init__(
+        self, layer: _Graph, data: LayerDataType, cache: bool
+    ) -> None:
         super().__init__(layer, data, cache)
-        self._view = None
+        self._view: _GraphSlice | None = None
 
     def _set_view_slice(self) -> None:
         self._view = _slice_graph(
@@ -30,7 +37,7 @@ class _GraphSlicingState(_LayerSlicingState):
 
 
 def _slice_graph(
-    graph: Graph, slice_input: _SliceInput, data_slice: _ThickNDSlice
+    graph: nxGraph, slice_input: _SliceInput, data_slice: _ThickNDSlice
 ) -> _GraphSlice:
     displayed = np.asarray(slice_input.displayed, dtype=int)
     not_displayed = np.asarray(slice_input.not_displayed, dtype=int)
