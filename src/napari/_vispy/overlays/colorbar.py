@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
     from napari._vispy.utils.qt_font import FontInfo
     from napari.components.overlays import ColorBarOverlay
-    from napari.layers import Image, Surface
+    from napari.layers import Image, Points, Surface
     from napari.layers.style_mixin import StyledLayerMixin
     from napari.layers.utils.color_manager import ColorManager
     from napari.utils.colormaps import Colormap
@@ -111,7 +111,10 @@ class StyleChannelWrapper:
 
 class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
     overlay: ColorBarOverlay
-    layer: Image | Surface
+    # layers that can have a colorbar: intensity layers use their colormap,
+    # Points (until it uses style encodings) their ColorManager, and styled
+    # layers the colorbar of a style channel
+    layer: Image | Surface | Points
 
     def __init__(
         self,
@@ -141,7 +144,7 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
             )
         elif self.overlay.style_channel is not None:
             style_wrapper = StyleChannelWrapper(
-                self.layer,  # pyrefly: ignore [bad-argument-type]
+                cast('StyledLayerMixin', self.layer),
                 self.overlay.style_channel,
             )
             self.source_wrapper = style_wrapper
@@ -154,7 +157,9 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
             # contrast limits may be computed from the features
             self.layer.events.features.connect(self._on_data_change)
         else:
-            self.source_wrapper = IntensityLayerWrapper(self.layer)
+            self.source_wrapper = IntensityLayerWrapper(
+                cast('Image | Surface', self.layer)
+            )
 
             self.layer.events.colormap.connect(self._on_colormap_change)
             self.layer.events.contrast_limits.connect(self._on_data_change)
