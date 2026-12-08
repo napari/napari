@@ -13,7 +13,7 @@ from napari.layers.utils.color_encoding import (
     ColorEncoding,
     ColorEncodingType,
     ManualColorEncoding,
-    _convert_color_encoding,
+    _update_color_encoding,
 )
 from napari.layers.utils.style_encoding import (
     StyleCollection,
@@ -185,12 +185,12 @@ class StyledLayerMixin:
         # we should just create a new instance of the encoding?
         self._refresh_style()
 
-    def _patched_encoding(self, channel: str, **changes: Any) -> ColorEncoding:
+    def _update_encoding(self, channel: str, **changes: Any) -> ColorEncoding:
         """Returns a new encoding of a channel with the given changes.
 
-        See ``_convert_color_encoding`` for how changes are applied.
+        See ``_update_color_encoding`` for how changes are applied.
         """
-        return _convert_color_encoding(
+        return _update_color_encoding(
             getattr(self.style, channel),
             self.features,
             self.feature_defaults,
@@ -206,12 +206,12 @@ class StyledLayerMixin:
             )
         }
 
-    def _legacy_patched_encoding(
+    def _update_encoding_with_legacy_values(
         self, channel: str, **changes: Any
     ) -> ColorEncoding:
-        """Like ``_patched_encoding``, but also applies the values of deprecated
+        """Like ``_update_encoding``, but also applies the values of deprecated
         attributes that were set for the resulting encoding type."""
-        encoding = self._patched_encoding(channel, **changes)
+        encoding = self._update_encoding(channel, **changes)
         legacy_values = {
             field: value
             for field, value in self._legacy_style_values.get(
@@ -220,7 +220,7 @@ class StyledLayerMixin:
             if field not in changes
         }
         if legacy_values:
-            encoding = _convert_color_encoding(
+            encoding = _update_color_encoding(
                 encoding, self.features, self.feature_defaults, **legacy_values
             )
         return encoding
@@ -249,7 +249,9 @@ class StyledLayerMixin:
         if isinstance(colors, str) and colors in self.features:
             # a feature name used to mean coloring by that feature
             self.style = {
-                channel: self._legacy_patched_encoding(channel, feature=colors)
+                channel: self._update_encoding_with_legacy_values(
+                    channel, feature=colors
+                )
             }
             return
         encoding = ColorEncoding.validate(colors)
@@ -275,7 +277,9 @@ class StyledLayerMixin:
                 ColorMode(colors['mode'])
             ]
         self.style = {
-            channel: self._legacy_patched_encoding(channel, **changes)
+            channel: self._update_encoding_with_legacy_values(
+                channel, **changes
+            )
         }
         # the colormap to use depends on the (possibly guessed) encoding type
         encoding_type = getattr(self.style, channel).encoding_type
@@ -287,7 +291,7 @@ class StyledLayerMixin:
             changes['contrast_limits'] = colors.get('contrast_limits')
         changes = {k: v for k, v in changes.items() if v is not None}
         if changes:
-            self.style = {channel: self._patched_encoding(channel, **changes)}
+            self.style = {channel: self._update_encoding(channel, **changes)}
 
     def _set_colors_at(
         self, channel: str, indices: IndicesType, colors: Any
@@ -304,7 +308,7 @@ class StyledLayerMixin:
         if encoding.encoding_type == ColorEncodingType.CONSTANT:
             if np.all(colors == encoding.constant):
                 return
-            encoding = self._patched_encoding(
+            encoding = self._update_encoding(
                 channel, encoding_type=ColorEncodingType.MANUAL
             )
             setattr(self.style, channel, encoding)
@@ -346,7 +350,7 @@ class StyledLayerMixin:
         # a new encoding, so that changing it emits no events until it is set
         encoding = cast(
             'ManualColorEncoding',
-            self._patched_encoding(
+            self._update_encoding(
                 channel, encoding_type=ColorEncodingType.MANUAL
             ),
         )
@@ -496,7 +500,7 @@ def _color_channel_attributes(channel: str) -> dict[str, property]:
         value = ColorMode(value)
         if _COLOR_MODES[getattr(self.style, channel).encoding_type] != value:
             self.style = {
-                channel: self._legacy_patched_encoding(
+                channel: self._update_encoding_with_legacy_values(
                     channel, encoding_type=_COLOR_MODE_ENCODING_TYPES[value]
                 )
             }
@@ -522,7 +526,7 @@ def _color_channel_attributes(channel: str) -> dict[str, property]:
             ] = value
             if getattr(self.style, channel).encoding_type == encoding_type:
                 self.style = {
-                    channel: self._patched_encoding(channel, **{field: value})
+                    channel: self._update_encoding(channel, **{field: value})
                 }
 
         return property(fget, fset, doc=_deprecation_message(name, channel))
