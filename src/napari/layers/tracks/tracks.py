@@ -282,7 +282,7 @@ class Tracks(StyledLayerMixin, Layer):
                 'data': self.data,
                 'properties': self.properties,
                 'graph': self.graph,
-                'style': self._style_state(),
+                'style': self.style.model_dump(),
                 'tail_width': self.tail_width,
                 'tail_length': self.tail_length,
                 'head_length': self.head_length,
