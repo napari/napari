@@ -714,7 +714,7 @@ class Tracks(StyledLayerMixin, Layer):
                 UserWarning,
             )
             self.style = {
-                'color': self._patched_encoding('color', feature='track_id')
+                'color': self._update_encoding('color', feature='track_id')
             }
 
     def _get_layer_slicing_state(
