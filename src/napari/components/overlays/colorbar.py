@@ -42,6 +42,8 @@ class ColorBarOverlay(CanvasOverlay):
     tick_length: float = 5
     font_size: float | None = None
     position: CanvasPosition = CanvasPosition.TOP_RIGHT
+    # only used by layers that still use the ColorManager (Points),
+    # until they use style encodings
     colormanager_attribute: str | None = Field(
         default=None, frozen=True, repr=False
     )

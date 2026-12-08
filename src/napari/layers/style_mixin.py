@@ -66,6 +66,14 @@ class StyledLayerMixin:
     The ``face_color`` constructor argument is also supported, but hidden
     from the signature in favor of ``style``.
     Layers can override any of these by defining them in their class.
+
+    Notes
+    -----
+    Everything related to the deprecated ColorManager API is only kept until
+    those deprecations are done, and is marked as such: the deprecated
+    attributes, events and constructor arguments, ``_legacy_style_values``,
+    ``_update_encoding_with_legacy_values``, and setting colors from a
+    ColorManager dict.
     """
 
     Style: ClassVar[type[StyleCollection]]
@@ -108,7 +116,8 @@ class StyledLayerMixin:
         super().__init__(*args, **kwargs)
         self._style = self.Style()
         # values of deprecated attributes (e.g. face_colormap) by channel and
-        # encoding type, applied when switching to that type, like they used to
+        # encoding type, applied when switching to that type, like they used to.
+        # Only kept until the deprecations of the ColorManager API are done.
         self._legacy_style_values: dict[
             tuple[str, ColorEncodingType], dict[str, Any]
         ] = {}
@@ -169,8 +178,8 @@ class StyledLayerMixin:
     def _on_style_values_change(self, channel: str) -> None:
         """Called when the values of a channel change, before the layer events.
 
-        Layers that keep their own copy of the values (e.g. for rendering)
-        can override this to update it.
+        Layers that keep their own copy of the values (e.g. Shapes and Tracks,
+        for rendering) can override this to update it.
         """
 
     def refresh_colors(self, update_color_mapping: bool = False) -> None:
@@ -228,7 +237,10 @@ class StyledLayerMixin:
         self, channel: str, **changes: Any
     ) -> ColorEncoding:
         """Like ``_update_encoding``, but also applies the values of deprecated
-        attributes that were set for the resulting encoding type."""
+        attributes that were set for the resulting encoding type.
+
+        Only kept until the deprecations of the ColorManager API are done.
+        """
         encoding = self._update_encoding(channel, **changes)
         legacy_values = {
             field: value
@@ -258,6 +270,7 @@ class StyledLayerMixin:
 
     def _set_colors(self, channel: str, colors: Any) -> None:
         """Sets the encoding of a channel from colors, a feature name or an encoding."""
+        # only kept until the deprecations of the ColorManager API are done
         if isinstance(colors, dict) and 'colors' in colors:
             _warn_deprecated(
                 f'Setting {channel} with a ColorManager dict', channel
@@ -283,6 +296,10 @@ class StyledLayerMixin:
     def _set_colors_from_color_manager_dict(
         self, channel: str, colors: dict
     ) -> None:
+        """Sets the encoding of a channel from a dict of the ColorManager.
+
+        Only kept until the deprecations of the ColorManager API are done.
+        """
         if not (
             isinstance(colors['colors'], str)
             and colors['colors'] in self.features
@@ -415,7 +432,8 @@ def _refreshing_style(fset: Callable[[Any, Any], None]) -> Callable:
 
 # The following functions derive the attributes and events of each color
 # channel of a styled layer, including the ones of the ColorManager API,
-# which was used before style encodings and is now deprecated.
+# which was used before style encodings and is now deprecated: those (and the
+# color modes below) are only kept until the deprecations are done.
 
 _COLOR_MODES = {
     ColorEncodingType.CONSTANT: ColorMode.DIRECT,

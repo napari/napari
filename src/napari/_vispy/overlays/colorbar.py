@@ -49,6 +49,9 @@ class IntensityLayerWrapper:
 
 
 class ColorManagerWrapper:
+    """Colorbar source of layers that still use the ColorManager (Points),
+    only kept until they use style encodings."""
+
     def __init__(self, color_manager: ColorManager) -> None:
         self.color_manager = color_manager
 
