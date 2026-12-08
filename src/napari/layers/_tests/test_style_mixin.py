@@ -198,10 +198,14 @@ def test_deprecated_events_warn_when_connected():
         layer.events.face_colormap.connect(lambda event: None)
 
 
-def test_style_state_is_a_copy():
+def test_style_dump_makes_an_independent_layer():
     layer = StyledLayer(features=FEATURES)
+    layer.face_color = ['red', 'green', 'blue']
 
-    state = layer._style_state()
+    state = layer.style.model_dump()
+    new_layer = StyledLayer(features=FEATURES, style=state)
 
-    assert state['face_color'] == layer.style.face_color
-    assert state['face_color'] is not layer.style.face_color
+    assert new_layer.style.face_color == layer.style.face_color
+    assert new_layer.style.face_color is not layer.style.face_color
+    layer.style.face_color.array[0] = [0, 0, 0, 1]
+    assert_colors_equal(new_layer.face_color[0], 'red')

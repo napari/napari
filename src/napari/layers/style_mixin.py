@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import warnings
-from copy import deepcopy
 from functools import wraps
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -19,7 +18,6 @@ from napari.layers.utils.color_encoding import (
 )
 from napari.layers.utils.style_encoding import (
     StyleCollection,
-    StyleEncoding,
     _get_current_style_value,
     _ManualStyleEncoding,
 )
@@ -225,15 +223,6 @@ class StyledLayerMixin:
             self.feature_defaults,
             **changes,
         )
-
-    def _style_state(self) -> dict[str, StyleEncoding]:
-        """Copy of the style for the layer state, so it is not shared with new layers."""
-        return {
-            channel: deepcopy(encoding)
-            for channel, encoding in zip(
-                self.style._channels, self.style._encodings, strict=True
-            )
-        }
 
     def _update_encoding_with_legacy_values(
         self, channel: str, **changes: Any
