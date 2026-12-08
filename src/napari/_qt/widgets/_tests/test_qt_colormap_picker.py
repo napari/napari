@@ -57,5 +57,6 @@ def test_unregistered_colormap_can_be_picked_again(qtbot):
         picker.colormap_combobox.setCurrentIndex(
             _index_of(picker, 'not registered')
         )
-    assert blocker.args[0] is custom
-    np.testing.assert_allclose(blocker.args[0].colors[-1], [0, 0, 1, 1])
+    colormap = blocker.args[0]
+    assert colormap.name == 'not registered'
+    np.testing.assert_allclose(colormap.map([0, 1]), custom.map([0, 1]))

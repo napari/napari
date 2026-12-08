@@ -45,10 +45,6 @@ class QtColormapPicker(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        # the combobox holds cmap colormaps, made from napari colormaps or
-        # picked from the cmap catalog: these map one to the other by name
-        self._napari_colormaps: dict[str, Colormap] = {}
-        self._cmap_colormaps: dict[str, cmap.Colormap] = {}
         self._setting_colormap = False
 
         self.colormap_combobox = QColormapComboBox(
@@ -62,7 +58,10 @@ class QtColormapPicker(QWidget):
         ):
             popup.setParent(self, popup.windowFlags())
         self.colormap_combobox.addColormaps(
-            [self._add(cm) for cm in AVAILABLE_COLORMAPS.values()]
+            [
+                _napari_colormap_to_cmap(cm)
+                for cm in AVAILABLE_COLORMAPS.values()
+            ]
         )
         self.colormap_combobox.currentColormapChanged.connect(
             self._on_colormap_change
@@ -72,40 +71,25 @@ class QtColormapPicker(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.colormap_combobox)
 
-    def _add(
-        self, colormap: Colormap, cmap_colormap: cmap.Colormap | None = None
-    ) -> cmap.Colormap:
-        """Keep track of a napari colormap and its cmap equivalent."""
-        if cmap_colormap is None:
-            cmap_colormap = _napari_colormap_to_cmap(colormap)
-        self._napari_colormaps[cmap_colormap.name] = colormap
-        self._cmap_colormaps[colormap.name] = cmap_colormap
-        return cmap_colormap
-
     def setColormap(self, colormap: Colormap) -> None:
         """Show the given colormap, without emitting ``colormap_changed``.
 
         Colormaps that are not in the dropdown yet are added to it.
         """
-        cmap_colormap = self._cmap_colormaps.get(colormap.name)
-        if cmap_colormap is None:
-            cmap_colormap = self._add(colormap)
         # not blocking signals, so the combobox keeps its own state in sync
         self._setting_colormap = True
         try:
-            self.colormap_combobox.setCurrentColormap(cmap_colormap)
+            self.colormap_combobox.setCurrentColormap(
+                _napari_colormap_to_cmap(colormap)
+            )
         finally:
             self._setting_colormap = False
 
     def _on_colormap_change(self, cmap_colormap: cmap.Colormap) -> None:
         if self._setting_colormap:
             return
-        colormap = self._napari_colormaps.get(cmap_colormap.name)
-        if colormap is None:
-            # picked from the catalog of the cmap package
-            colormap = ensure_colormap(_cmap_to_napari_colormap(cmap_colormap))
-            self._add(colormap, cmap_colormap)
-        else:
-            # prefer the registered colormap, in case it was replaced
-            colormap = AVAILABLE_COLORMAPS.get(colormap.name, colormap)
-        self.colormap_changed.emit(colormap)
+        # napari colormaps get back to themselves, while new ones (e.g. from
+        # the cmap catalog) are registered
+        self.colormap_changed.emit(
+            ensure_colormap(_cmap_to_napari_colormap(cmap_colormap))
+        )

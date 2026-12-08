@@ -8,6 +8,7 @@ from napari.utils.colormaps.colormap_utils import (
     _cmap_to_napari_colormap,
     _coerce_contrast_limits,
     _napari_colormap_to_cmap,
+    ensure_colormap,
     label_colormap,
 )
 
@@ -156,3 +157,40 @@ def test_cmap_to_napari_colormap(name):
 
     assert converted.name == colormap.name
     npt.assert_allclose(converted.map(VALUES), colormap(VALUES), atol=0.01)
+
+
+@pytest.mark.parametrize('name', ['gray_r', 'viridis'])
+def test_cmap_to_napari_colormap_gets_known_colormaps(name):
+    colormap = AVAILABLE_COLORMAPS[name]
+
+    assert _cmap_to_napari_colormap(_napari_colormap_to_cmap(colormap)) is (
+        colormap
+    )
+
+
+def test_cmap_to_napari_colormap_gets_known_colormap_with_bins():
+    colormap = ensure_colormap(
+        Colormap(
+            colors=['red', 'green', 'blue'],
+            controls=[0, 0.2, 0.9, 1],
+            interpolation='zero',
+            name='uneven bins',
+        )
+    )
+
+    converted = _napari_colormap_to_cmap(colormap)
+
+    # cmap can only represent these bins as a linear colormap
+    assert converted.interpolation == 'linear'
+    assert _cmap_to_napari_colormap(converted) is colormap
+
+
+def test_cmap_to_napari_colormap_with_the_name_of_another():
+    import cmap
+
+    colormap = cmap.Colormap(['red', 'blue'], name='viridis')
+
+    converted = _cmap_to_napari_colormap(colormap)
+
+    assert converted is not AVAILABLE_COLORMAPS['viridis']
+    npt.assert_allclose(converted.map([0, 1])[:, :3], [[1, 0, 0], [0, 0, 1]])

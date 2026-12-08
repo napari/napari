@@ -1,12 +1,12 @@
+from __future__ import annotations
+
 import re
 import warnings
 from collections import UserDict, defaultdict
-from collections.abc import Mapping
 from functools import lru_cache
 from threading import Lock
 from typing import (
     TYPE_CHECKING,
-    Any,
     Literal,
     NamedTuple,
     Protocol,
@@ -36,7 +36,7 @@ from napari.utils.colormaps.standardize_color import transform_color
 from napari.utils.colormaps.vendored.cm import cmap_d
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     import cmap
 
@@ -289,32 +289,37 @@ def _napari_cmap_to_vispy(colormap: Colormap) -> VispyColormap:
     return VispyColormap(**cmap_args)
 
 
-def _napari_colormap_to_cmap(colormap: Colormap) -> 'cmap.Colormap':
-    """Convert a napari colormap to its equivalent cmap colormap.
-
-    The cmap colormap is named after the display name of the napari colormap.
-    """
+def _napari_colormap_to_cmap(colormap: Colormap) -> cmap.Colormap:
+    """Convert a napari colormap to its equivalent cmap colormap."""
     import cmap
 
     colors = np.asarray(colormap.colors)
     controls = np.asarray(colormap.controls)
-    interpolation = 'linear'
+    value: cmap.ColormapLike
+    interpolation: Literal['linear', 'nearest']
     if colormap.interpolation == ColormapInterpolationMode.LINEAR:
-        value: Any = list(zip(controls, colors, strict=True))
-    elif np.allclose(controls, np.linspace(0, 1, len(colors) + 1)):
-        # cmap splits the range in equal bins, one per color
-        value = colors
-        interpolation = 'nearest'
+        value = list(zip(controls, colors, strict=True))
+        interpolation = 'linear'
+    elif colormap.interpolation == ColormapInterpolationMode.ZERO:
+        if np.allclose(controls, np.linspace(0, 1, len(colors) + 1)):
+            value = colors
+            interpolation = 'nearest'
+        else:
+            # cmap cannot represent nearest interpolation cmaps with control
+            # points that are not equally spaced, so we construct a linear one with
+            # sharp edges.
+            interpolation = 'linear'
+            value = [
+                (edge, color)
+                for color, start, stop in zip(
+                    colors, controls[:-1], controls[1:], strict=True
+                )
+                for edge in (start, stop)
+            ]
     else:
-        # bins of any size are steps of a linear colormap, made of two stops
-        # with the same color at the edges of each bin
-        value = [
-            (edge, color)
-            for color, start, stop in zip(
-                colors, controls[:-1], controls[1:], strict=True
-            )
-            for edge in (start, stop)
-        ]
+        raise ValueError(
+            f'Unrecognized colormap interpolation: {colormap.interpolation}'
+        )
     return cmap.Colormap(
         value,
         name=colormap._display_name or colormap.name,
@@ -325,13 +330,36 @@ def _napari_colormap_to_cmap(colormap: Colormap) -> 'cmap.Colormap':
     )
 
 
-def _cmap_to_napari_colormap(colormap: 'cmap.Colormap') -> Colormap:
+def _known_napari_colormap(colormap: cmap.Colormap) -> Colormap | None:
+    """Return the registered napari colormap that a cmap colormap was made
+    from with ``_napari_colormap_to_cmap``, if any."""
+    for known in AVAILABLE_COLORMAPS.values():
+        if colormap.name not in (known.name, known._display_name):
+            continue
+        # the name may be reused by a different colormap
+        known_stops = _napari_colormap_to_cmap(known).color_stops
+        stops = colormap.color_stops
+        if (
+            len(known_stops) == len(stops)
+            and np.allclose(known_stops.stops, stops.stops)
+            and np.allclose(known_stops.color_array, stops.color_array)
+        ):
+            return known
+    return None
+
+
+def _cmap_to_napari_colormap(colormap: cmap.Colormap) -> Colormap:
     """Convert a cmap colormap to its equivalent napari colormap.
 
-    The napari colormap has the same name as the cmap colormap, which includes
+    If it was made from a registered napari colormap, that colormap is
+    returned, so it keeps its own name and interpolation. Otherwise, the
+    napari colormap has the same name as the cmap colormap, which includes
     its namespace (e.g. 'bids:viridis'), so it does not clash with napari's
     own colormaps.
     """
+    if (known := _known_napari_colormap(colormap)) is not None:
+        return known
+
     stops = colormap.color_stops
     colors = stops.color_array
     if colormap.interpolation == 'nearest':
@@ -341,7 +369,7 @@ def _cmap_to_napari_colormap(colormap: 'cmap.Colormap') -> Colormap:
         controls = np.asarray(stops.stops)
         interpolation = ColormapInterpolationMode.LINEAR
 
-    def _rgba(color: 'cmap.Color | None') -> np.ndarray | None:
+    def _rgba(color: cmap.Color | None) -> np.ndarray | None:
         return None if color is None else np.asarray(color)
 
     bad_color = _rgba(colormap.bad_color)
@@ -765,7 +793,7 @@ CYMRGB = ['cyan', 'yellow', 'magenta', 'red', 'green', 'blue']
 
 
 def _increment_unnamed_colormap(
-    existing: 'Iterable[str]', name: str = '[unnamed colormap]'
+    existing: Iterable[str], name: str = '[unnamed colormap]'
 ) -> tuple[str, str]:
     """Increment name for unnamed colormap.
 
