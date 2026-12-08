@@ -825,6 +825,11 @@ def test_docstring():
     validate_kwargs_sorted(Vectors)
 
 
+def test_colorbar_overlay():
+    layer = Vectors()
+    assert layer.colorbar is layer._overlays['colorbar']
+
+
 def test_edge_color_is_a_deprecated_alias_of_color():
     data = np.random.random((3, 2, 2))
     with pytest.warns(FutureWarning, match='edge_color'):

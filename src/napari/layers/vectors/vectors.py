@@ -521,6 +521,11 @@ class Vectors(StyledLayerMixin, Layer):
         self.refresh()
 
     @property
+    def colorbar(self):
+        """ColorBarOverlay: colorbar of the color encoding."""
+        return self._overlays['colorbar']
+
+    @property
     def _view_face_color(self) -> np.ndarray:
         """(Mx4) np.ndarray : colors for the M in view triangles"""
 
