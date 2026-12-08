@@ -27,6 +27,7 @@ from napari.layers.shapes.shape_types import (
     BoxArray,
     CoordinateArray,
     TriangleArray,
+    TriangleDtype,
 )
 from napari.utils.triangulation_backend import TriangulationBackend
 
@@ -144,8 +145,8 @@ class Shape(ABC):
             (0, self.ndisplay), dtype=np.float32
         )
         self._border_triangles: TriangleArray = np.empty(
-            (0, 3), dtype=np.uint32
-        )  # pyrefly: ignore [bad-assignment]
+            (0, 3), dtype=TriangleDtype
+        )
         self._box: BoxArray = np.empty((9, 2), dtype=np.float32)
 
         self._closed = False
