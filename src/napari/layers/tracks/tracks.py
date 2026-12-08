@@ -469,6 +469,11 @@ class Tracks(StyledLayerMixin, Layer):
         return list(self.properties.keys())
 
     @property
+    def colorbar(self):
+        """ColorBarOverlay: colorbar of the color encoding."""
+        return self._overlays['colorbar']
+
+    @property
     def graph(self) -> dict[int, list[int]] | None:
         """dict {int: list}: Graph representing associations between tracks."""
         return self._manager.graph

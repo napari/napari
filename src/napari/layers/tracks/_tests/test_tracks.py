@@ -421,6 +421,11 @@ def test_hide_completed_tracks() -> None:
     np.testing.assert_array_equal(unmasked_connex, original_connex)
 
 
+def test_colorbar_overlay():
+    layer = Tracks(np.zeros((2, 4)))
+    assert layer.colorbar is layer._overlays['colorbar']
+
+
 def test_docstring():
     validate_all_params_in_docstring(Tracks)
     validate_kwargs_sorted(Tracks)
