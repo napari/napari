@@ -1187,7 +1187,7 @@ class Points(StyledLayerMixin, Layer):
         """Get the sizes of the points in view, including their border
 
         The border is drawn centered on the edge of each point, so half of it
-        extends beyond ``size``. As in the vispy layer, absolute border widths
+        extends beyond size. As in the vispy layer, absolute border widths
         are capped to the point size.
 
         Returns
