@@ -44,7 +44,7 @@ from napari._qt.layer_controls.dynamic.widgets._points import (
     QtSymbolComboBoxControl,
 )
 from napari._qt.layer_controls.dynamic.widgets._shapes import (
-    QtEdgeWidthSliderControl,
+    QtBorderWidthSliderControl,
 )
 from napari._qt.layer_controls.dynamic.widgets._surface import (
     QtShadingComboBoxControl,
@@ -147,7 +147,7 @@ controls_dict = {
         QtInterpolationComboBoxControl,
         QtImageRenderControl,
     ),
-    Shapes: (QtEdgeWidthSliderControl,),
+    Shapes: (QtBorderWidthSliderControl,),
     Tracks: (
         QtColorPropertiesComboBoxControl,
         QtColormapComboBoxControl,

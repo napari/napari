@@ -475,7 +475,7 @@ def triangles_slice(simple_rectangle):
     triang = np.concatenate(
         [
             simple_rectangle._face_triangles,
-            simple_rectangle._edge_triangles
+            simple_rectangle._border_triangles
             + simple_rectangle.face_vertices_count,
         ]
     )

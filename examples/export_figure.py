@@ -70,7 +70,7 @@ polygons = [
 layer = viewer.add_shapes(
     polygons,
     shape_type='polygon',
-    edge_width=1,
+    border_width=1,
     border_color='coral',
     face_color='royalblue',
     name='shapes',
@@ -81,7 +81,7 @@ ellipse = np.array([[59, 222], [110, 289], [170, 243], [119, 176]])
 layer.add(
     ellipse,
     shape_type='ellipse',
-    edge_width=5,
+    border_width=5,
     border_color='coral',
     face_color='purple',
 )
@@ -99,11 +99,11 @@ viewer.canvas.overlays.scale_bar.length = 250
 
 # Export figure and change theme before and after exporting to show that the background canvas margins
 # are not in the exported figure.
-viewer.theme = "light"
+viewer.theme = 'light'
 # Optionally for saving the exported figure: viewer.export_figure(path="export_figure.png")
 export_figure = viewer.export_figure()
 scaled_export_figure = viewer.export_figure(scale_factor=5)
-viewer.theme = "dark"
+viewer.theme = 'dark'
 
 viewer.add_image(export_figure, rgb=True, name='exported_figure')
 viewer.add_image(scaled_export_figure, rgb=True, name='scaled_exported_figure')

@@ -64,6 +64,11 @@ from napari.settings import get_settings
 from napari.types import LayerDataType
 from napari.utils.events import Event
 from napari.utils.events.custom_types import Array
+from napari.utils.events.migrations import deprecation_warning_event
+from napari.utils.migrations import (
+    add_deprecated_property,
+    rename_argument,
+)
 from napari.utils.misc import ensure_iterable
 from napari.utils.notifications import show_warning
 
@@ -96,14 +101,14 @@ class Shapes(StyledLayerMixin, Layer):
         One of a list of preset blending modes that determines how RGB and
         alpha values of the layer visual get mixed. Allowed values are
         {'opaque', 'translucent', and 'additive'}.
-    cache : bool
-        Whether slices of out-of-core datasets should be cached upon retrieval.
-        Currently, this only applies to dask arrays.
-    edge_width : float or list
-        Thickness of lines and edges. If a list is supplied it must be the
+    border_width : float or list
+        Thickness of lines and borders. If a list is supplied it must be the
         same length as the length of `data` and each element will be
         applied to each shape otherwise the same value will be used for all
         shapes.
+    cache : bool
+        Whether slices of out-of-core datasets should be cached upon retrieval.
+        Currently, this only applies to dask arrays.
     experimental_clipping_planes : list of dicts, list of ClippingPlane, or ClippingPlaneList
         Each dict defines a clipping plane in 3D in data coordinates.
         Valid dictionary keys are {'position', 'normal', and 'enabled'}.
@@ -196,12 +201,12 @@ class Shapes(StyledLayerMixin, Layer):
         Border color of each shape.
     face_color : (N, 4) array
         Face color of each shape.
-    edge_width : (N, ) list of float
-        Edge width for each shape.
+    border_width : (N, ) list of float
+        Border width for each shape.
     z_index : (N, ) list of int
         z-index for each shape.
-    current_edge_width : float
-        Thickness of lines and edges of the next shape to be added or the
+    current_border_width : float
+        Thickness of lines and borders of the next shape to be added or the
         currently selected shape.
     current_border_color : str
         Border color of the next added shape and of the selected shapes.
@@ -394,6 +399,12 @@ class Shapes(StyledLayerMixin, Layer):
         Mode.PAN_ZOOM,
     }
 
+    @rename_argument(
+        from_name='edge_width',
+        to_name='border_width',
+        version='a future version',
+        since_version='0.11.0',
+    )
     def __init__(
         self,
         data=None,
@@ -402,8 +413,8 @@ class Shapes(StyledLayerMixin, Layer):
         affine=None,
         axis_labels=None,
         blending='translucent',
+        border_width=1,
         cache=True,
-        edge_width=1,
         experimental_clipping_planes=None,
         feature_defaults=None,
         features=None,
@@ -457,13 +468,24 @@ class Shapes(StyledLayerMixin, Layer):
         )
 
         self.events.add(
-            edge_width=Event,
+            border_width=Event,
             properties=Event,
             current_properties=Event,
             highlight=Event,
             features=Event,
             feature_defaults=Event,
         )
+        # only kept until the deprecation of edge_width is done
+        self.events.add(
+            edge_width=deprecation_warning_event(
+                'layer.events',
+                'edge_width',
+                'border_width',
+                since_version='0.11.0',
+                version='a future version',
+            )
+        )
+        self.events.border_width.connect(self.events.edge_width)
 
         # Flag set to false to block thumbnail refresh
         self._allow_thumbnail_update = True
@@ -482,10 +504,10 @@ class Shapes(StyledLayerMixin, Layer):
         # The following shape properties are for the new shapes that will
         # be drawn. Each shape has a corresponding property with the
         # value for itself
-        if np.isscalar(edge_width):
-            self._current_edge_width = edge_width
+        if np.isscalar(border_width):
+            self._current_border_width = border_width
         else:
-            self._current_edge_width = 1
+            self._current_border_width = 1
 
         self._data_view = ShapeList(ndisplay=self._slice_input.ndisplay)
         self._data_view.slice_key = np.array(self._data_slice.point)[
@@ -537,7 +559,7 @@ class Shapes(StyledLayerMixin, Layer):
         self._init_shapes(
             data,
             shape_type=shape_type,
-            edge_width=edge_width,
+            border_width=border_width,
             z_index=z_index,
         )
 
@@ -566,13 +588,13 @@ class Shapes(StyledLayerMixin, Layer):
         elif isinstance(shape_type, str):
             shape_type = [shape_type] * n_new_shapes
 
-        edge_widths = self._data_view.edge_widths
+        border_widths = self._data_view.border_widths
         z_indices = self._data_view.z_indices
 
         # fewer shapes, trim attributes
         if self.nshapes > n_new_shapes:
             shape_type = shape_type[:n_new_shapes]
-            edge_widths = edge_widths[:n_new_shapes]
+            border_widths = border_widths[:n_new_shapes]
             z_indices = z_indices[:n_new_shapes]
         # more shapes, add attributes
         elif self.nshapes < n_new_shapes:
@@ -581,7 +603,7 @@ class Shapes(StyledLayerMixin, Layer):
                 shape_type
                 + [get_default_shape_type(shape_type)] * n_shapes_difference
             )
-            edge_widths = edge_widths + [1] * n_shapes_difference
+            border_widths = border_widths + [1] * n_shapes_difference
             z_indices = z_indices + [0] * n_shapes_difference
         data_not_empty = (
             data is not None
@@ -609,7 +631,7 @@ class Shapes(StyledLayerMixin, Layer):
         self._add_shapes(
             data,
             shape_type=shape_type,
-            edge_width=edge_widths,
+            border_width=border_widths,
             z_index=z_indices,
             n_new_shapes=n_new_shapes,
         )
@@ -724,19 +746,19 @@ class Shapes(StyledLayerMixin, Layer):
         return len(self._data_view.shapes)
 
     @property
-    def current_edge_width(self):
+    def current_border_width(self):
         """float: Width of shape edges including lines and paths."""
-        return self._current_edge_width
+        return self._current_border_width
 
-    @current_edge_width.setter
-    def current_edge_width(self, edge_width):
-        self._current_edge_width = edge_width
+    @current_border_width.setter
+    def current_border_width(self, border_width):
+        self._current_border_width = border_width
         if self._update_properties:
             # To avoid performance cost of repeated update calls, we batch the updates
             with self._data_view.batched_updates():
                 for i in self.selected_data:
-                    self._data_view.update_edge_width(i, edge_width)
-        self.events.edge_width()
+                    self._data_view.update_border_width(i, border_width)
+        self.events.border_width()
 
     @property
     def current_properties(self) -> dict[str, np.ndarray]:
@@ -775,7 +797,7 @@ class Shapes(StyledLayerMixin, Layer):
         shape_inputs = zip(
             self._data_view.data,
             ensure_iterable(shape_type),
-            self._data_view.edge_widths,
+            self._data_view.border_widths,
             self._data_view.border_color,
             self._data_view.face_color,
             self._data_view.z_indices,
@@ -788,13 +810,13 @@ class Shapes(StyledLayerMixin, Layer):
         self._update_dims()
 
     @property
-    def edge_width(self):
-        """list of float: edge width for each shape."""
-        return self._data_view.edge_widths
+    def border_width(self):
+        """list of float: border width for each shape."""
+        return self._data_view.border_widths
 
-    @edge_width.setter
-    def edge_width(self, width):
-        """Set edge width of shapes using float or list of float.
+    @border_width.setter
+    def border_width(self, width):
+        """Set border width of shapes using float or list of float.
 
         If list of float, must be of equal length to n shapes
 
@@ -814,7 +836,7 @@ class Shapes(StyledLayerMixin, Layer):
             widths = [width for _ in range(self.nshapes)]
         with self._data_view.batched_updates():
             for i, width in enumerate(widths):
-                self._data_view.update_edge_width(i, width)
+                self._data_view.update_border_width(i, width)
 
     @property
     def z_index(self):
@@ -871,17 +893,17 @@ class Shapes(StyledLayerMixin, Layer):
         if len(self.selected_data) > 0:
             self._update_current_style(list(self.selected_data))
 
-            unique_edge_width = _unique_element(
+            unique_border_width = _unique_element(
                 np.array(
                     [
-                        self._data_view.shapes[i].edge_width
+                        self._data_view.shapes[i].border_width
                         for i in self.selected_data
                     ]
                 )
             )
-            if unique_edge_width is not None:
+            if unique_border_width is not None:
                 with self.block_update_properties():
-                    self.current_edge_width = unique_edge_width
+                    self.current_border_width = unique_border_width
 
         self._set_highlight()
 
@@ -924,7 +946,7 @@ class Shapes(StyledLayerMixin, Layer):
                 'shape_type': self.shape_type,
                 'opacity': self.opacity,
                 'z_index': self.z_index,
-                'edge_width': self.edge_width,
+                'border_width': self.border_width,
                 'style': self.style.model_dump(),
                 'data': self.data,
                 'features': self.features,
@@ -1070,7 +1092,7 @@ class Shapes(StyledLayerMixin, Layer):
         self,
         data,
         *,
-        edge_width=None,
+        border_width=None,
         border_color=None,
         face_color=None,
         z_index=None,
@@ -1085,8 +1107,8 @@ class Shapes(StyledLayerMixin, Layer):
             the top-left and bottom-right corners.
             Can be a 3-dimensional array for multiple shapes, or list of 2 or 4
             vertices for a single shape.
-        edge_width : float | list
-            thickness of lines and edges. If a list is supplied it must be the
+        border_width : float | list
+            thickness of lines and borders. If a list is supplied it must be the
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
@@ -1118,7 +1140,7 @@ class Shapes(StyledLayerMixin, Layer):
         self.add(
             data,
             shape_type='rectangle',
-            edge_width=edge_width,
+            border_width=border_width,
             border_color=border_color,
             face_color=face_color,
             z_index=z_index,
@@ -1128,7 +1150,7 @@ class Shapes(StyledLayerMixin, Layer):
         self,
         data,
         *,
-        edge_width=None,
+        border_width=None,
         border_color=None,
         face_color=None,
         z_index=None,
@@ -1143,8 +1165,8 @@ class Shapes(StyledLayerMixin, Layer):
             center position and radii magnitudes.
             Can be a 3-dimensional array for multiple shapes, or list of 2 or 4
             vertices for a single shape.
-        edge_width : float | list
-            thickness of lines and edges. If a list is supplied it must be the
+        border_width : float | list
+            thickness of lines and borders. If a list is supplied it must be the
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
@@ -1176,7 +1198,7 @@ class Shapes(StyledLayerMixin, Layer):
         self.add(
             data,
             shape_type='ellipse',
-            edge_width=edge_width,
+            border_width=border_width,
             border_color=border_color,
             face_color=face_color,
             z_index=z_index,
@@ -1186,7 +1208,7 @@ class Shapes(StyledLayerMixin, Layer):
         self,
         data,
         *,
-        edge_width=None,
+        border_width=None,
         border_color=None,
         face_color=None,
         z_index=None,
@@ -1200,8 +1222,8 @@ class Shapes(StyledLayerMixin, Layer):
             in D dimensions representing a polygon. Can be a 3-dimensional array if
             polygons have same number of vertices, or a list of V vertices for a
             single polygon.
-        edge_width : float | list
-            thickness of lines and edges. If a list is supplied it must be the
+        border_width : float | list
+            thickness of lines and borders. If a list is supplied it must be the
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
@@ -1231,7 +1253,7 @@ class Shapes(StyledLayerMixin, Layer):
         self.add(
             data,
             shape_type='polygon',
-            edge_width=edge_width,
+            border_width=border_width,
             border_color=border_color,
             face_color=face_color,
             z_index=z_index,
@@ -1241,7 +1263,7 @@ class Shapes(StyledLayerMixin, Layer):
         self,
         data,
         *,
-        edge_width=None,
+        border_width=None,
         border_color=None,
         face_color=None,
         z_index=None,
@@ -1254,8 +1276,8 @@ class Shapes(StyledLayerMixin, Layer):
             List of line data where each element is a (2, D) array of 2 vertices
             in D dimensions representing a line. Can be a 3-dimensional array for
             multiple shapes, or list of 2 vertices for a single shape.
-        edge_width : float | list
-            thickness of lines and edges. If a list is supplied it must be the
+        border_width : float | list
+            thickness of lines and borders. If a list is supplied it must be the
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
@@ -1287,7 +1309,7 @@ class Shapes(StyledLayerMixin, Layer):
         self.add(
             data,
             shape_type='line',
-            edge_width=edge_width,
+            border_width=border_width,
             border_color=border_color,
             face_color=face_color,
             z_index=z_index,
@@ -1297,7 +1319,7 @@ class Shapes(StyledLayerMixin, Layer):
         self,
         data,
         *,
-        edge_width=None,
+        border_width=None,
         border_color=None,
         face_color=None,
         z_index=None,
@@ -1311,8 +1333,8 @@ class Shapes(StyledLayerMixin, Layer):
             in D dimensions representing a path. Can be a 3-dimensional array
             if all paths have same number of vertices, or a list of V vertices
             for a single path.
-        edge_width : float | list
-            thickness of lines and edges. If a list is supplied it must be the
+        border_width : float | list
+            thickness of lines and borders. If a list is supplied it must be the
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
@@ -1342,7 +1364,7 @@ class Shapes(StyledLayerMixin, Layer):
         self.add(
             data,
             shape_type='path',
-            edge_width=edge_width,
+            border_width=border_width,
             border_color=border_color,
             face_color=face_color,
             z_index=z_index,
@@ -1353,7 +1375,7 @@ class Shapes(StyledLayerMixin, Layer):
         data,
         *,
         shape_type='rectangle',
-        edge_width=None,
+        border_width=None,
         border_color=None,
         face_color=None,
         z_index=None,
@@ -1375,8 +1397,8 @@ class Shapes(StyledLayerMixin, Layer):
             the same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes. Overridden by data shape_type, if present.
-        edge_width : float | list
-            thickness of lines and edges. If a list is supplied it must be the
+        border_width : float | list
+            thickness of lines and borders. If a list is supplied it must be the
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
@@ -1415,7 +1437,7 @@ class Shapes(StyledLayerMixin, Layer):
             self._add_shapes(
                 data,
                 shape_type=shape_type,
-                edge_width=edge_width,
+                border_width=border_width,
                 border_color=border_color,
                 face_color=face_color,
                 z_index=z_index,
@@ -1436,7 +1458,7 @@ class Shapes(StyledLayerMixin, Layer):
         data,
         *,
         shape_type='rectangle',
-        edge_width=None,
+        border_width=None,
         z_index=None,
     ):
         """Add shapes to the data view.
@@ -1455,8 +1477,8 @@ class Shapes(StyledLayerMixin, Layer):
             the same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes. Overriden by data shape_type, if present.
-        edge_width : float | list
-            thickness of lines and edges. If a list is supplied it must be the
+        border_width : float | list
+            thickness of lines and borders. If a list is supplied it must be the
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
@@ -1471,7 +1493,7 @@ class Shapes(StyledLayerMixin, Layer):
             self._add_shapes(
                 data,
                 shape_type=shape_type,
-                edge_width=edge_width,
+                border_width=border_width,
                 z_index=z_index,
                 n_new_shapes=number_of_shapes(data),
             )
@@ -1482,7 +1504,7 @@ class Shapes(StyledLayerMixin, Layer):
         data,
         *,
         shape_type='rectangle',
-        edge_width=None,
+        border_width=None,
         border_color=None,
         face_color=None,
         z_index=None,
@@ -1504,8 +1526,8 @@ class Shapes(StyledLayerMixin, Layer):
             the same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes. Overridden by data shape_type, if present.
-        edge_width : float | list
-            thickness of lines and edges. If a list is supplied it must be the
+        border_width : float | list
+            thickness of lines and borders. If a list is supplied it must be the
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
@@ -1538,8 +1560,8 @@ class Shapes(StyledLayerMixin, Layer):
             if hasattr(self, 'text'):
                 self.text.apply(self.features)
 
-        if edge_width is None:
-            edge_width = self.current_edge_width
+        if border_width is None:
+            border_width = self.current_border_width
         if self._data_view is not None:
             z_index = z_index or max(self._data_view._z_index, default=-1) + 1
         else:
@@ -1566,7 +1588,7 @@ class Shapes(StyledLayerMixin, Layer):
             shape_inputs = zip(
                 data,
                 ensure_iterable(shape_type),
-                ensure_iterable(edge_width),
+                ensure_iterable(border_width),
                 transformed_border_color,
                 transformed_face_color,
                 ensure_iterable(z_index),
@@ -1589,7 +1611,7 @@ class Shapes(StyledLayerMixin, Layer):
             (
                 shape_classes[st](
                     d,
-                    edge_width=ew,
+                    border_width=ew,
                     z_index=z,
                     dims_order=self._slice_input.order,
                     ndisplay=self._slice_input.ndisplay,
@@ -2157,7 +2179,7 @@ class Shapes(StyledLayerMixin, Layer):
             return {
                 'data': None,
                 'shape_type': None,
-                'edge_width': None,
+                'border_width': None,
                 'border_color': None,
                 'face_color': None,
                 'z_index': None,
@@ -2167,7 +2189,7 @@ class Shapes(StyledLayerMixin, Layer):
         info = {
             'data': self._data_view.shapes[index].data,
             'shape_type': self.shape_type[index],
-            'edge_width': self.edge_width[index],
+            'border_width': self.border_width[index],
             'border_color': self.border_color[index],
             'face_color': self.face_color[index],
             'z_index': self.z_index[index],
@@ -2605,3 +2627,16 @@ class _ShapesSlicingState(_LayerSlicingState):
 
     def _set_view_slice(self):
         self.layer._set_view_slice()
+
+
+# only kept until the deprecation of edge_width is done
+add_deprecated_property(
+    previous_name='edge_width',
+    new_name='border_width',
+    since_version='0.11.0',
+)(Shapes)
+add_deprecated_property(
+    previous_name='current_edge_width',
+    new_name='current_border_width',
+    since_version='0.11.0',
+)(Shapes)

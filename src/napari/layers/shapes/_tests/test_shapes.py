@@ -1299,7 +1299,7 @@ def test_changing_shapes(ten_four_corner, twenty_four_corner):
     # setting data with fewer shapes
     smaller_data = ten_four_corner[:5]
     current_border_color = layer._data_view.border_color
-    current_edge_width = layer._data_view.edge_widths
+    current_border_width = layer._data_view.border_widths
     current_face_color = layer._data_view.face_color
     current_z = layer._data_view.z_indices
 
@@ -1307,12 +1307,14 @@ def test_changing_shapes(ten_four_corner, twenty_four_corner):
     assert layer.nshapes == len(smaller_data)
     assert np.allclose(layer._data_view.border_color, current_border_color[:5])
     assert np.allclose(layer._data_view.face_color, current_face_color[:5])
-    assert np.allclose(layer._data_view.edge_widths, current_edge_width[:5])
+    assert np.allclose(
+        layer._data_view.border_widths, current_border_width[:5]
+    )
     assert np.allclose(layer._data_view.z_indices, current_z[:5])
 
     # setting data with added shapes
     current_border_color = layer._data_view.border_color
-    current_edge_width = layer._data_view.edge_widths
+    current_border_width = layer._data_view.border_widths
     current_face_color = layer._data_view.face_color
     current_z = layer._data_view.z_indices
 
@@ -1321,7 +1323,9 @@ def test_changing_shapes(ten_four_corner, twenty_four_corner):
     assert layer.nshapes == len(bigger_data)
     assert np.allclose(layer._data_view.border_color[:5], current_border_color)
     assert np.allclose(layer._data_view.face_color[:5], current_face_color)
-    assert np.allclose(layer._data_view.edge_widths[:5], current_edge_width)
+    assert np.allclose(
+        layer._data_view.border_widths[:5], current_border_width
+    )
     assert np.allclose(layer._data_view.z_indices[:5], current_z)
 
 
@@ -2194,69 +2198,69 @@ def test_add_colormap(attribute):
     assert layer_colormap.name == 'gray'
 
 
-def test_edge_width():
-    """Test setting edge width."""
+def test_border_width():
+    """Test setting border width."""
     np.random.seed(0)
     data = 20 * np.random.random(SHAPE_DIMS)
     layer = Shapes(data)
-    assert layer.current_edge_width == 1
-    assert len(layer.edge_width) == SHAPE_DIM_0
-    assert layer.edge_width == [1] * SHAPE_DIM_0
+    assert layer.current_border_width == 1
+    assert len(layer.border_width) == SHAPE_DIM_0
+    assert layer.border_width == [1] * SHAPE_DIM_0
 
-    # With no data selected changing edge width has no effect
-    layer.current_edge_width = 2
-    assert layer.current_edge_width == 2
-    assert layer.edge_width == [1] * SHAPE_DIM_0
+    # With no data selected changing border width has no effect
+    layer.current_border_width = 2
+    assert layer.current_border_width == 2
+    assert layer.border_width == [1] * SHAPE_DIM_0
 
     # Select data and change border color of selection
     layer.selected_data = {0, 1}
-    assert layer.current_edge_width == 1
-    layer.current_edge_width = 3
-    assert layer.edge_width == [3] * 2 + [1] * (SHAPE_DIM_0 - 2)
+    assert layer.current_border_width == 1
+    layer.current_border_width = 3
+    assert layer.border_width == [3] * 2 + [1] * (SHAPE_DIM_0 - 2)
 
     # Add new shape and test its width
     new_shape = np.random.random((1, 4, 2))
     layer.selected_data = set()
-    layer.current_edge_width = 4
+    layer.current_border_width = 4
     layer.add(new_shape)
-    assert layer.edge_width == [3] * 2 + [1] * (SHAPE_DIM_0 - 2) + [4]
+    assert layer.border_width == [3] * 2 + [1] * (SHAPE_DIM_0 - 2) + [4]
 
-    # Instantiate with custom edge width
-    layer = Shapes(data, edge_width=5)
-    assert layer.current_edge_width == 5
+    # Instantiate with custom border width
+    layer = Shapes(data, border_width=5)
+    assert layer.current_border_width == 5
 
-    # Instantiate with custom edge width list
+    # Instantiate with custom border width list
     width_list = [2, 3] * 5
-    layer = Shapes(data, edge_width=width_list)
-    assert layer.current_edge_width == 1
-    assert layer.edge_width == width_list
+    layer = Shapes(data, border_width=width_list)
+    assert layer.current_border_width == 1
+    assert layer.border_width == width_list
 
     # Add new shape and test its color
-    layer.current_edge_width = 4
+    layer.current_border_width = 4
     layer.add(new_shape)
-    assert len(layer.edge_width) == SHAPE_DIM_0 + 1
-    assert layer.edge_width == [*width_list, 4]
+    assert len(layer.border_width) == SHAPE_DIM_0 + 1
+    assert layer.border_width == [*width_list, 4]
 
     # Check removing data adjusts colors correctly
     layer.selected_data = {0, 2}
     layer.remove_selected()
     assert len(layer.data) == SHAPE_DIM_0 - 1
-    assert len(layer.edge_width) == SHAPE_DIM_0 - 1
-    assert layer.edge_width == [width_list[1]] + width_list[3:] + [4]
+    assert len(layer.border_width) == SHAPE_DIM_0 - 1
+    assert layer.border_width == [width_list[1]] + width_list[3:] + [4]
 
-    # Test setting edge width with number
-    layer.edge_width = 4
-    assert all(width == 4 for width in layer.edge_width)
+    # Test setting border width with number
+    layer.border_width = 4
+    assert all(width == 4 for width in layer.border_width)
 
-    # Test setting edge width with list
+    # Test setting border width with list
     new_widths = [2] * 5 + [3] * 4
-    layer.edge_width = new_widths
-    assert layer.edge_width == new_widths
+    layer.border_width = new_widths
+    assert layer.border_width == new_widths
 
     # Test setting with incorrect size list throws error
     new_widths = [2, 3]
     with pytest.raises(ValueError, match='does not match number of shapes'):
-        layer.edge_width = new_widths
+        layer.border_width = new_widths
 
 
 def test_z_index():
@@ -2732,7 +2736,7 @@ def test_editing_4d():
         name='rois',
         border_color='red',
         face_color=np.array([0, 0, 0, 0]),
-        edge_width=1,
+        border_width=1,
     )
 
     viewer.layers['rois'].add(
@@ -2798,6 +2802,26 @@ def test_edge_color_is_a_deprecated_alias_of_border_color():
         layer.events.edge_color.connect(heard.append)
     layer.border_color = 'red'
     assert heard
+
+
+def test_edge_width_is_a_deprecated_alias_of_border_width():
+    data = [np.random.random((4, 2)) for _ in range(SHAPE_DIM_0)]
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer = Shapes(data, edge_width=3)
+    assert layer.border_width == [3] * SHAPE_DIM_0
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer.edge_width = 2
+    assert layer.border_width == [2] * SHAPE_DIM_0
+    with pytest.warns(FutureWarning, match='edge_width'):
+        assert layer.edge_width == [2] * SHAPE_DIM_0
+    heard = []
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer.events.edge_width.connect(heard.append)
+    layer.current_border_width = 4
+    assert heard
+    with pytest.warns(FutureWarning, match='current_edge_width'):
+        layer.current_edge_width = 5
+    assert layer.current_border_width == 5
 
 
 def test_docstring():

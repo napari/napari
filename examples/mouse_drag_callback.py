@@ -22,7 +22,7 @@ def profile_lines(image, shape_layer):
         measure.profile_line(image, line[0], line[1], mode='reflect').mean()
         for line in shape_layer.data
     ]
-    print(f"profile means: [{', '.join(f'{d:.2f}' for d in profile_data)}]")
+    print(f'profile means: [{", ".join(f"{d:.2f}" for d in profile_data)}]')
 
 
 np.random.seed(1)
@@ -35,7 +35,7 @@ lines = [line1, line2]
 shapes_layer = viewer.add_shapes(
     lines,
     shape_type='line',
-    edge_width=5,
+    border_width=5,
     border_color='coral',
     face_color='royalblue',
 )

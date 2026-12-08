@@ -145,25 +145,25 @@ def _calculate_array_sizes(shapes: Iterable[Shape]) -> _SizeInformation:
         Total number of mesh vertices
     n_face_tri : int
         Total number of face triangles
-    n_edge_tri : int
+    n_border_tri : int
         Total number of edge triangles
     """
     n_vertices = 0
     n_indices = 0
     n_mesh_vertices = 0
     n_face_tri = 0
-    n_edge_tri = 0
+    n_border_tri = 0
 
     for shape in shapes:
         n_vertices += len(shape.data_displayed)
         n_indices += len(shape.data)
         n_mesh_vertices += len(shape._face_vertices) + len(
-            shape._edge_vertices
+            shape._border_vertices
         )
         n_face_tri += len(shape._face_triangles)
-        n_edge_tri += len(shape._edge_triangles)
+        n_border_tri += len(shape._border_triangles)
 
-    return n_vertices, n_indices, n_mesh_vertices, n_face_tri, n_edge_tri
+    return n_vertices, n_indices, n_mesh_vertices, n_face_tri, n_border_tri
 
 
 def _preallocate_arrays(
@@ -178,7 +178,7 @@ def _preallocate_arrays(
     sizes : tuple
         Tuple containing sizes for preallocation:
         (n_vertices, n_indices, n_mesh_vertices,
-        n_face_tri, n_edge_tri)
+        n_face_tri, n_border_tri)
 
     Returns
     -------
@@ -186,7 +186,7 @@ def _preallocate_arrays(
         Dictionary containing preallocated arrays
     """
     n_shapes = len(shapes)
-    n_vertices, _n_indices, n_mesh_vertices, n_face_tri, n_edge_tri = sizes
+    n_vertices, _n_indices, n_mesh_vertices, n_face_tri, n_border_tri = sizes
 
     # Determine the displayed dimensionality from the first shape
     # All shapes in a batch will have the same dimensionality
@@ -208,7 +208,7 @@ def _preallocate_arrays(
         (n_mesh_vertices, dim), dtype=CoordinateDtype
     )
 
-    total_triangles = n_face_tri + n_edge_tri
+    total_triangles = n_face_tri + n_border_tri
     mesh_triangles = np.empty((total_triangles, 3), dtype=TriangleDtype)
     mesh_triangles_colors = np.empty(
         (total_triangles, 4), dtype=ShapeColorDtype
@@ -327,35 +327,35 @@ def _fill_arrays(
         # Add edges to mesh
 
         # Calculate edge vertices
-        edge_vertices = shape._edge_vertices
-        edge_offsets = shape._edge_offsets
-        n_edge_vertices = len(edge_vertices)
+        border_vertices = shape._border_vertices
+        border_offsets = shape._border_offsets
+        n_border_vertices = len(border_vertices)
 
         # Store edge vertices
-        curr_vertices = edge_vertices + shape.edge_width * edge_offsets
-        edge_vertices_slice = slice(
-            mesh_vertices_offset, mesh_vertices_offset + n_edge_vertices
+        curr_vertices = border_vertices + shape.border_width * border_offsets
+        border_vertices_slice = slice(
+            mesh_vertices_offset, mesh_vertices_offset + n_border_vertices
         )
-        mesh_vertices[edge_vertices_slice] = curr_vertices
-        mesh_vertices_centers[edge_vertices_slice] = edge_vertices
-        mesh_vertices_offsets[edge_vertices_slice] = edge_offsets
+        mesh_vertices[border_vertices_slice] = curr_vertices
+        mesh_vertices_centers[border_vertices_slice] = border_vertices
+        mesh_vertices_offsets[border_vertices_slice] = border_offsets
 
         # Store edge triangles
-        edge_triangles = (
-            shape._edge_triangles + start_mesh_index + mesh_vertices_offset
+        border_triangles = (
+            shape._border_triangles + start_mesh_index + mesh_vertices_offset
         )
-        n_edge_triangles = len(edge_triangles)
-        edge_triangles_slice = slice(
-            triangles_offset, triangles_offset + n_edge_triangles
+        n_border_triangles = len(border_triangles)
+        border_triangles_slice = slice(
+            triangles_offset, triangles_offset + n_border_triangles
         )
-        mesh_triangles[edge_triangles_slice] = edge_triangles
+        mesh_triangles[border_triangles_slice] = border_triangles
 
         # Create and store edge triangles colors
-        mesh_triangles_colors[edge_triangles_slice] = border_color
+        mesh_triangles_colors[border_triangles_slice] = border_color
 
         # Update offsets
-        mesh_vertices_offset += n_edge_vertices
-        triangles_offset += n_edge_triangles
+        mesh_vertices_offset += n_border_vertices
+        triangles_offset += n_border_triangles
 
 
 def _batch_dec(meth):
@@ -401,8 +401,8 @@ class ShapeList:
         Array of RGBA border colors for each shape.
     face_color : (N x 4) np.ndarray
         Array of RGBA face colors for each shape.
-    edge_widths : (N, ) list of float
-        Edge width for each shape.
+    border_widths : (N, ) list of float
+        Border width for each shape.
     z_indices : (N, ) list of int
         z-index for each shape.
 
@@ -542,22 +542,22 @@ class ShapeList:
         start = self._mesh.triangles_index[shape_index]
         return slice(start, start + shape.face_triangles_count)
 
-    def _mesh_vertices_edge_slice(self, shape_index: int) -> slice:
+    def _mesh_vertices_border_slice(self, shape_index: int) -> slice:
         """Return the slice of mesh vertices of edge triangles for a given shape index."""
         shape = self.shapes[shape_index]
         start = (
             self._mesh.vertices_index[shape_index] + shape.face_vertices_count
         )
-        return slice(start, start + shape.edge_vertices_count)
+        return slice(start, start + shape.border_vertices_count)
 
-    def _mesh_triangles_edge_slice(self, shape_index: int) -> slice:
+    def _mesh_triangles_border_slice(self, shape_index: int) -> slice:
         """Return the slice of mesh triangles of edge triangles for a given shape index."""
         shape = self.shapes[shape_index]
         start = (
             self._mesh.triangles_index[shape_index]
             + shape.face_triangles_count
         )
-        return slice(start, start + shape.edge_triangles_count)
+        return slice(start, start + shape.border_triangles_count)
 
     @contextmanager
     def batched_updates(self) -> Generator[None, None, None]:
@@ -681,9 +681,9 @@ class ShapeList:
         self._update_displayed()
 
     @property
-    def edge_widths(self) -> list[float]:
-        """list of float: edge width for each shape."""
-        return [s.edge_width for s in self.shapes]
+    def border_widths(self) -> list[float]:
+        """list of float: border width for each shape."""
+        return [s.border_width for s in self.shapes]
 
     @property
     def z_indices(self) -> list[int]:
@@ -951,19 +951,19 @@ class ShapeList:
         # Add edges to mesh
         m = len(self._mesh.vertices)
         vertices = (
-            shape._edge_vertices + shape.edge_width * shape._edge_offsets
+            shape._border_vertices + shape.border_width * shape._border_offsets
         )
         self._mesh.vertices = np.append(self._mesh.vertices, vertices, axis=0)
-        vertices = shape._edge_vertices
+        vertices = shape._border_vertices
         self._mesh.vertices_centers = np.append(
             self._mesh.vertices_centers, vertices, axis=0
         )
-        vertices = shape._edge_offsets
+        vertices = shape._border_offsets
         self._mesh.vertices_offsets = np.append(
             self._mesh.vertices_offsets, vertices, axis=0
         )
 
-        triangles = shape._edge_triangles + m
+        triangles = shape._border_triangles + m
         self._mesh.triangles = np.append(
             self._mesh.triangles, triangles, axis=0
         )
@@ -1118,7 +1118,7 @@ class ShapeList:
         """update shape at index `index`"""
         self._update_vertices(index)
         self._update_mesh_triangles(index)
-        self._update_mesh_vertices(index, edge=True, face=True)
+        self._update_mesh_vertices(index, border=True, face=True)
         self._update_displayed()
 
     def _update_vertices(self, index: int) -> None:
@@ -1176,7 +1176,7 @@ class ShapeList:
                 triangles_slice.start,
                 triangles_slice.start + shape.face_triangles_count,
             )
-            edge_slice = slice(
+            border_slice = slice(
                 triangles_slice.start + shape.face_triangles_count,
                 triangles_slice.start + shape.triangles_count,
             )
@@ -1184,10 +1184,12 @@ class ShapeList:
                 shape._face_triangles + triangle_shift
             )
             self._mesh.triangles_colors[face_slice] = self._face_color[index]
-            self._mesh.triangles[edge_slice] = shape._edge_triangles + (
+            self._mesh.triangles[border_slice] = shape._border_triangles + (
                 triangle_shift + shape.face_vertices_count
             )
-            self._mesh.triangles_colors[edge_slice] = self._border_color[index]
+            self._mesh.triangles_colors[border_slice] = self._border_color[
+                index
+            ]
             if new_triangle_count < current_triangles_count:
                 padding_slice = slice(
                     triangles_slice.start + shape.triangles_count,
@@ -1208,7 +1210,7 @@ class ShapeList:
                 [
                     before_array,
                     shape._face_triangles + triangle_shift,
-                    shape._edge_triangles
+                    shape._border_triangles
                     + (triangle_shift + shape.face_vertices_count),
                     after_array,
                 ]
@@ -1227,7 +1229,7 @@ class ShapeList:
                     ),
                     np.repeat(
                         [self._border_color[index]],
-                        shape.edge_triangles_count,
+                        shape.border_triangles_count,
                         axis=0,
                     ),
                     self._mesh.triangles_colors[triangles_slice.stop :],
@@ -1336,7 +1338,7 @@ class ShapeList:
         self._clear_cache()
 
     @_batch_dec
-    def _update_mesh_vertices(self, index, edge=False, face=False) -> None:
+    def _update_mesh_vertices(self, index, border=False, face=False) -> None:
         """Updates the mesh vertex data and vertex data for a single shape
         located at index.
 
@@ -1344,7 +1346,7 @@ class ShapeList:
         ----------
         index : int
             Location in list of the shape to be changed.
-        edge : bool
+        border : bool
             Bool to indicate whether to update mesh vertices corresponding to
             edges
         face : bool
@@ -1352,21 +1354,21 @@ class ShapeList:
             faces and to update the underlying shape vertices
         """
         shape = self.shapes[index]
-        if edge and face:
+        if border and face:
             shape_slice = self._mesh_vertices_slice_available(index)
             current_range = shape_slice.stop - shape_slice.start
             if current_range < shape.vertices_count:
-                # account for edge width
-                edge_vertices_with_width = (
-                    shape._edge_vertices
-                    + shape.edge_width * shape._edge_offsets
+                # account for border width
+                border_vertices_with_width = (
+                    shape._border_vertices
+                    + shape.border_width * shape._border_offsets
                 )
                 # need to allocate_more space
                 self._mesh.vertices = np.concatenate(
                     [
                         self._mesh.vertices[: shape_slice.start],
                         shape._face_vertices,
-                        edge_vertices_with_width,
+                        border_vertices_with_width,
                         self._mesh.vertices[shape_slice.stop :],
                     ]
                 )
@@ -1374,7 +1376,7 @@ class ShapeList:
                     [
                         self._mesh.vertices_centers[: shape_slice.start],
                         shape._face_vertices,
-                        shape._edge_vertices,
+                        shape._border_vertices,
                         self._mesh.vertices_centers[shape_slice.stop :],
                     ]
                 )
@@ -1385,7 +1387,7 @@ class ShapeList:
                             shape._face_vertices.shape,
                             dtype=shape._face_vertices.dtype,
                         ),
-                        shape._edge_offsets,
+                        shape._border_offsets,
                         self._mesh.vertices_offsets[shape_slice.stop :],
                     ]
                 )
@@ -1400,13 +1402,14 @@ class ShapeList:
                 self._mesh.vertices_centers[zeros_slice] = 0
                 self._mesh.vertices_offsets[zeros_slice] = 0
 
-        if edge:
-            indices = self._mesh_vertices_edge_slice(index)
+        if border:
+            indices = self._mesh_vertices_border_slice(index)
             self._mesh.vertices[indices] = (
-                shape._edge_vertices + shape.edge_width * shape._edge_offsets
+                shape._border_vertices
+                + shape.border_width * shape._border_offsets
             )
-            self._mesh.vertices_centers[indices] = shape._edge_vertices
-            self._mesh.vertices_offsets[indices] = shape._edge_offsets
+            self._mesh.vertices_centers[indices] = shape._border_vertices
+            self._mesh.vertices_offsets[indices] = shape._border_offsets
             self._update_displayed()
 
         if face:
@@ -1466,7 +1469,7 @@ class ShapeList:
                 shape_cls = new_type
             shape = shape_cls(
                 data,
-                edge_width=cur_shape.edge_width,
+                border_width=cur_shape.border_width,
                 z_index=cur_shape.z_index,
                 dims_order=cur_shape.dims_order,
                 ndisplay=cur_shape.ndisplay,
@@ -1484,18 +1487,18 @@ class ShapeList:
         self.update(index)
         self._update_z_order()
 
-    def update_edge_width(self, index, edge_width) -> None:
-        """Updates the edge width of a single shape located at index.
+    def update_border_width(self, index, border_width) -> None:
+        """Updates the border width of a single shape located at index.
 
         Parameters
         ----------
         index : int
             Location in list of the shape to be changed.
-        edge_width : float
-            thickness of lines and edges.
+        border_width : float
+            thickness of lines and borders.
         """
-        self.shapes[index].edge_width = edge_width
-        self._update_mesh_vertices(index, edge=True)
+        self.shapes[index].border_width = border_width
+        self._update_mesh_vertices(index, border=True)
 
     @_batch_dec
     def update_border_color(
@@ -1514,7 +1517,7 @@ class ShapeList:
             repeated updates when modifying multiple shapes. Default is True.
         """
         self._border_color[index] = border_color
-        indices = self._mesh_triangles_edge_slice(index)
+        indices = self._mesh_triangles_border_slice(index)
         self._mesh.triangles_colors[indices] = self._border_color[index]
         if update:
             self._update_displayed()
@@ -1643,7 +1646,7 @@ class ShapeList:
             length 2 array specifying shift of shapes.
         """
         self.shapes[index].shift(shift)
-        self._update_mesh_vertices(index, edge=True, face=True)
+        self._update_mesh_vertices(index, border=True, face=True)
 
     def scale(self, index, scale, center=None) -> None:
         """Performs a scaling on a single shape located at index
@@ -1673,7 +1676,7 @@ class ShapeList:
             length 2 list specifying coordinate of center of rotation.
         """
         self.shapes[index].rotate(angle, center=center)
-        self._update_mesh_vertices(index, edge=True, face=True)
+        self._update_mesh_vertices(index, border=True, face=True)
 
     def flip(self, index, axis, center=None) -> None:
         """Performs an vertical flip on a single shape located at index
@@ -1689,7 +1692,7 @@ class ShapeList:
             length 2 list specifying coordinate of center of flip axes.
         """
         self.shapes[index].flip(axis, center=center)
-        self._update_mesh_vertices(index, edge=True, face=True)
+        self._update_mesh_vertices(index, border=True, face=True)
 
     def transform(self, index, transform) -> None:
         """Performs a linear transform on a single shape located at index
@@ -1730,9 +1733,9 @@ class ShapeList:
         if not isinstance(indices, Sequence):
             shape = self.shapes[indices]
             return (
-                shape._edge_vertices,
-                shape._edge_offsets,
-                shape._edge_triangles,
+                shape._border_vertices,
+                shape._border_offsets,
+                shape._border_triangles,
             )
         return self.outlines(indices)
 
@@ -1782,10 +1785,10 @@ class ShapeList:
             n_tris_per_shape = []
 
             for s in chunk_shapes:
-                verts = s._edge_vertices
+                verts = s._border_vertices
                 chunk_centers.append(verts)
-                chunk_offsets.append(s._edge_offsets)
-                tris = s._edge_triangles
+                chunk_offsets.append(s._border_offsets)
+                tris = s._border_triangles
                 chunk_tris.append(tris)
                 n_verts_per_shape.append(verts.shape[0])
                 n_tris_per_shape.append(tris.shape[0])

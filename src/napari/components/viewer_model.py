@@ -2125,4 +2125,10 @@ def valid_add_kwargs() -> dict[str, set[str]]:
         valid[meth[4:]] |= set(
             getattr(layer_class.__init__, '_deprecated_constructor_args', ())
         )
+        valid[meth[4:]] |= {
+            renamed.from_name
+            for renamed in getattr(
+                layer_class.__init__, '_rename_argument', ()
+            )
+        }
     return valid

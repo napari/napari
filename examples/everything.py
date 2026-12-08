@@ -68,9 +68,9 @@ def _downsample_spatial(arr: np.ndarray, factor: int) -> np.ndarray:
     """Downsample the last 3 spatial dims (z, y, x) by *factor* using local mean."""
     *leading, nz, ny, nx = arr.shape
     nz_out, ny_out, nx_out = nz // factor, ny // factor, nx // factor
-    return arr.reshape(*leading, nz_out, factor, ny_out, factor, nx_out, factor).mean(
-        axis=(-5, -3, -1)
-    )
+    return arr.reshape(
+        *leading, nz_out, factor, ny_out, factor, nx_out, factor
+    ).mean(axis=(-5, -3, -1))
 
 
 def _spot_center(
@@ -101,7 +101,9 @@ def _spot_positions(time_idx: int, spot_id: int) -> tuple[int, int, int]:
 
     z_idx = int(np.clip(np.round((z_pos + 1) * 0.5 * (n_z - 1)), 0, n_z - 1))
     y_idx = int(np.clip(np.round((y_pos + 1) * 0.5 * (n_y - 1)), 0, n_y - 1))
-    x_idx = int(np.clip(np.round((x_pos + 1.15) / 2.3 * (n_x - 1)), 0, n_x - 1))
+    x_idx = int(
+        np.clip(np.round((x_pos + 1.15) / 2.3 * (n_x - 1)), 0, n_x - 1)
+    )
     return z_idx, y_idx, x_idx
 
 
@@ -117,12 +119,20 @@ def make_image_layers() -> tuple[dict[str, list[np.ndarray]], np.ndarray]:
     spots = np.zeros(IMAGE_SHAPE, dtype=np.float32)
     for sid in range(N_FIELD_SPOTS):
         sz, sy, sx = _spot_center(time_fraction, sid)
-        blob = np.exp(-(((z - sz) / 0.12) ** 2 + ((y - sy) / 0.055) ** 2 + ((x - sx) / 0.055) ** 2))
+        blob = np.exp(
+            -(
+                ((z - sz) / 0.12) ** 2
+                + ((y - sy) / 0.055) ** 2
+                + ((x - sx) / 0.055) ** 2
+            )
+        )
         spots = np.maximum(spots, blob)
 
     # ---- Core (central sphere that pulses) -----------------------------
     core_radius = np.sqrt((0.85 * z) ** 2 + y**2 + x**2)
-    core = np.exp(-(core_radius**2) / 0.18) * (0.85 + 0.15 * np.cos(time_phase))
+    core = np.exp(-(core_radius**2) / 0.18) * (
+        0.85 + 0.15 * np.cos(time_phase)
+    )
 
     # ---- Shell (concentric shell around core) --------------------------
     shell = np.exp(-((core_radius - 0.48) ** 2) / 0.02)
@@ -130,7 +140,9 @@ def make_image_layers() -> tuple[dict[str, list[np.ndarray]], np.ndarray]:
 
     # ---- Fibers (stripe pattern rotating with time) --------------------
     theta = time_phase / 3
-    fibers = 0.5 + 0.5 * np.cos(10 * np.pi * (np.cos(theta) * x + np.sin(theta) * y) + time_phase)
+    fibers = 0.5 + 0.5 * np.cos(
+        10 * np.pi * (np.cos(theta) * x + np.sin(theta) * y) + time_phase
+    )
     fibers = fibers * np.exp(-(z**2) / 0.42)
 
     # ---- Rings (concentric ring pattern with radial fade) --------------
@@ -140,7 +152,9 @@ def make_image_layers() -> tuple[dict[str, list[np.ndarray]], np.ndarray]:
     rings = rings * np.exp(-(z**2) / 0.65)
 
     # ---- Fiducial (static marker) --------------------------------------
-    fiducial = ((np.abs(y + 0.75) < 0.05) & (np.abs(x + 0.82) < 0.05)).astype(np.float32)
+    fiducial = ((np.abs(y + 0.75) < 0.05) & (np.abs(x + 0.82) < 0.05)).astype(
+        np.float32
+    )
     fiducial = fiducial * np.exp(-((z - 0.6 * np.sin(time_phase)) ** 2) / 0.03)
 
     # ---- Blend channels ------------------------------------------------
@@ -148,7 +162,9 @@ def make_image_layers() -> tuple[dict[str, list[np.ndarray]], np.ndarray]:
     channel_1 = 0.08 + 0.55 * fibers * (0.3 + 0.7 * core) + 0.2 * spots
     channel_2 = 0.05 + 0.45 * shell + 0.35 * rings + 0.4 * fiducial
 
-    spots_ch, fibers_ch, rings_ch = normalize_layers(channel_0, channel_1, channel_2)
+    spots_ch, fibers_ch, rings_ch = normalize_layers(
+        channel_0, channel_1, channel_2
+    )
 
     def _pyramid(arr: np.ndarray) -> list[np.ndarray]:
         return [arr, _downsample_spatial(arr, 2), _downsample_spatial(arr, 4)]
@@ -245,7 +261,9 @@ def make_surface(
     # get surface vertices and faces
     n_time, _n_z, _n_y, _n_x = IMAGE_SHAPE
     mask_3d = (labels[0] == 2).astype(np.float32)
-    vertices, faces, _normals, _values = marching_cubes(mask_3d, level=0.5, step_size=2)
+    vertices, faces, _normals, _values = marching_cubes(
+        mask_3d, level=0.5, step_size=2
+    )
 
     # Get vertex values
     np.random.seed(0)
@@ -253,7 +271,9 @@ def make_surface(
 
     # High-contrast checkerboard texture.
     tex_size = 64
-    checker = ((np.indices((tex_size, tex_size)) // 10).sum(axis=0) % 2).astype(np.uint8)
+    checker = (
+        (np.indices((tex_size, tex_size)) // 10).sum(axis=0) % 2
+    ).astype(np.uint8)
     texture = np.dstack([checker * 255, (1 - checker) * 200, checker * 255])
 
     # 2D (u, v) texcoords from the (y, x) plane of the vertices.
@@ -267,9 +287,13 @@ def make_surface(
 image_layers, labels = make_image_layers()
 tracks, track_features, track_graph = make_tracks_data()
 shapes, shape_types, shape_colors = make_shapes()
-surface_vertices, surface_faces, surface_values, surface_texture, surface_texcoords = make_surface(
-    labels
-)
+(
+    surface_vertices,
+    surface_faces,
+    surface_values,
+    surface_texture,
+    surface_texcoords,
+) = make_surface(labels)
 
 viewer = napari.Viewer(ndisplay=3)
 
@@ -289,7 +313,7 @@ for ch_name, ch_data, cmap, blend in (
         scale=LAYER_SCALE,
         units=LAYER_UNITS,
         multiscale=True,
-        locked_data_level = 0,
+        locked_data_level=0,
     )
 
 # set contrast limits, doesn't work with async on
@@ -356,10 +380,10 @@ viewer.add_shapes(
     border_color=shape_colors,
     face_color=shape_colors,
     opacity=0.6,
-    edge_width=4,
+    border_width=4,
     scale=LAYER_SCALE,
     units=LAYER_UNITS,
-    axis_labels=AXIS_LABELS
+    axis_labels=AXIS_LABELS,
 )
 
 # -- Surface: label-2 (orange shell) mesh with random plasma ----------
@@ -370,10 +394,10 @@ viewer.add_surface(
     shading='smooth',
     opacity=0.8,
     translate=(0, 30, 80),
-    scale=tuple(s/2 for s in LAYER_SCALE[1:]),
+    scale=tuple(s / 2 for s in LAYER_SCALE[1:]),
     units=LAYER_UNITS[1:],
     axis_labels=AXIS_LABELS[1:],
-    contrast_limits=(0,1),
+    contrast_limits=(0, 1),
 )
 
 # -- Surface: label-2 (orange shell) mesh with texture ----------
@@ -385,7 +409,7 @@ viewer.add_surface(
     shading='flat',
     opacity=0.8,
     rotate=20,
-    scale=tuple(s/1.5 for s in LAYER_SCALE[1:]),
+    scale=tuple(s / 1.5 for s in LAYER_SCALE[1:]),
     units=LAYER_UNITS[1:],
     axis_labels=AXIS_LABELS[1:],
 )

@@ -1,5 +1,5 @@
-from napari._qt.layer_controls.widgets._shapes.qt_edge_width_slider import (
-    QtEdgeWidthSliderControl,
+from napari._qt.layer_controls.widgets._shapes.qt_border_width_slider import (
+    QtBorderWidthSliderControl,
 )
 
-__all__ = ['QtEdgeWidthSliderControl']
+__all__ = ['QtBorderWidthSliderControl']

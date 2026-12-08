@@ -79,14 +79,14 @@ layer = viewer.add_shapes(
     polygons,
     features=features,
     shape_type='polygon',
-    edge_width=1,
+    border_width=1,
     style=style,
     name='shapes',
 )
 
 # change some attributes of the layer
 layer.selected_data = set(range(layer.nshapes))
-layer.current_edge_width = 5
+layer.current_border_width = 5
 layer.selected_data = set()
 
 # To save layers to svg:

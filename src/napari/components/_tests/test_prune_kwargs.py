@@ -53,6 +53,7 @@ EXPECTATIONS = [
             'border_color': 'blue',
             'edge_color': 'red',
             'z_index': 20,
+            'border_width': 1,
             'edge_width': 2,
             'face_color': 'white',
             'name': 'name',

@@ -51,7 +51,7 @@ shapes_layer = viewer.add_shapes(
     polygons,
     features=features,
     shape_type='polygon',
-    edge_width=3,
+    border_width=3,
     style=style,
     text=text,
     name='shapes',
