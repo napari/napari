@@ -17,7 +17,7 @@ class VispyVectorsLayer(VispyBaseLayer):
         node = VectorsVisual(font_info=font_info)
         super().__init__(layer, node, font_info=font_info)
 
-        self.layer.events.edge_color.connect(self._on_data_change)
+        self.layer.events.color.connect(self._on_data_change)
 
         self.reset()
         self._on_data_change()

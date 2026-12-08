@@ -1,6 +1,6 @@
 import warnings
 from copy import copy
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 
@@ -181,7 +181,10 @@ class Vectors(StyledLayerMixin, Layer):
     _projectionclass = VectorsProjectionMode
 
     class Style(StyleCollection):
-        edge_color: ColorEncoding = ConstantColorEncoding(constant='red')
+        color: ColorEncoding = ConstantColorEncoding(constant='red')
+
+    # only kept until the deprecation of edge_color is done
+    _legacy_channel_names: ClassVar[dict[str, str]] = {'color': 'edge_color'}
 
     _slicing_state: '_VectorsSlicingState'
 
@@ -501,7 +504,7 @@ class Vectors(StyledLayerMixin, Layer):
         """(Mx4) np.ndarray : colors for the M in view triangles"""
 
         # Create as many colors as there are visible vectors.
-        face_color = self._get_colors('edge_color', self._view_indices)
+        face_color = self._get_colors('color', self._view_indices)
         face_color[:, -1] *= self._view_alphas
 
         # Generally, several triangles are drawn for each vector,
@@ -565,9 +568,7 @@ class Vectors(StyledLayerMixin, Layer):
             downsampled = np.clip(
                 downsampled, 0, np.subtract(self._thumbnail_shape[:2], 1)
             )
-            edge_colors = self._get_colors(
-                'edge_color', thumbnail_color_indices
-            )
+            edge_colors = self._get_colors('color', thumbnail_color_indices)
             for v, ec in zip(downsampled, edge_colors, strict=False):
                 start = v[0]
                 stop = v[1]

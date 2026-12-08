@@ -99,7 +99,7 @@ viewer.add_vectors(
   vector_style='arrow',
   length=1,
   features={'disp_norm': lengths_all},
-  style={'edge_color': {'feature': 'disp_norm', 'colormap': 'plasma'}},
+  style={'color': {'feature': 'disp_norm', 'colormap': 'plasma'}},
   edge_width=3,
 )
 
