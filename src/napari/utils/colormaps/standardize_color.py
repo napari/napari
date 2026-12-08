@@ -30,7 +30,7 @@ from vispy.color import ColorArray, get_color_dict, get_color_names
 from vispy.color.color_array import _string_to_rgb
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Generator, Sequence
 
 
 def transform_color(colors: Any) -> np.ndarray:
@@ -146,7 +146,7 @@ def _handle_list_like(colors: Sequence) -> np.ndarray:
     return _handle_array(color_array)
 
 
-def _handle_generator(colors) -> np.ndarray:
+def _handle_generator(colors: Generator[Any, None, None]) -> np.ndarray:
     """Generators are converted to lists since we need to know their
     length to instantiate a proper array.
     """
