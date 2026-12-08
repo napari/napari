@@ -61,7 +61,7 @@ if TYPE_CHECKING:
         @style.setter
         def style(self, style: dict | StyleCollection) -> None: ...
 
-        def _patched_encoding(
+        def _update_encoding(
             self, channel: str, **changes: Any
         ) -> ColorEncoding: ...
         def _get_current_color(self, channel: str) -> str: ...
@@ -258,7 +258,7 @@ class QtColorEncodingWidget(QWidget):
 
     def change_colormap(self, colormap: Colormap) -> None:
         """Change the colormap of the channel in all layers."""
-        if not _patch_layers(self._layers, self._channel, colormap=colormap):
+        if not _update_layers(self._layers, self._channel, colormap=colormap):
             self.sync()
 
     def change_feature(self, feature: str) -> None:
@@ -284,7 +284,7 @@ class QtColorEncodingWidget(QWidget):
                     self._layers[0].features, feature, warn=False
                 ),
             }
-        if not _patch_layers(self._layers, self._channel, **changes):
+        if not _update_layers(self._layers, self._channel, **changes):
             self.sync()
 
     def open_editor(self) -> None:
@@ -384,13 +384,13 @@ class QtColorEncodingEditor(QtPopup):
         """The encoding of the first layer, which is shown in the editor."""
         return getattr(self._layers[0].style, self._channel)
 
-    def patch(self, **changes: Any) -> bool:
+    def update_encoding(self, **changes: Any) -> bool:
         """Apply the given field changes to the encoding of all layers."""
-        return _patch_layers(self._layers, self._channel, **changes)
+        return _update_layers(self._layers, self._channel, **changes)
 
     def change_type(self, encoding_type: ColorEncodingType) -> None:
-        self.patch(encoding_type=encoding_type)
-        # also reverts the type if patching failed
+        self.update_encoding(encoding_type=encoding_type)
+        # also reverts the type if updating failed
         self._build_fields()
 
     def _build_fields(self) -> None:
@@ -417,7 +417,7 @@ class QtColorEncodingEditor(QtPopup):
 
 
 # The following functions make the editor widget of an encoding field,
-# given the editor, the field name and its current value. They patch
+# given the editor, the field name and its current value. They update
 # the encoding of all layers when the widget changes.
 
 
@@ -425,7 +425,9 @@ def _color_editor(
     editor: QtColorEncodingEditor, name: str, value: ColorValue
 ) -> QWidget:
     widget = QColorSwatchEdit(initial_color=value)
-    widget.color_changed.connect(lambda color: editor.patch(**{name: color}))
+    widget.color_changed.connect(
+        lambda color: editor.update_encoding(**{name: color})
+    )
     return widget
 
 
@@ -436,7 +438,7 @@ def _feature_editor(
     widget.addItems(_common_features(editor._layers))
     widget.setCurrentText(value)
     widget.textActivated.connect(
-        lambda feature: editor.patch(**{name: feature})
+        lambda feature: editor.update_encoding(**{name: feature})
     )
     return widget
 
@@ -447,7 +449,7 @@ def _colormap_editor(
     widget = QtColormapPicker()
     widget.setColormap(value)
     widget.colormap_changed.connect(
-        lambda colormap: editor.patch(**{name: colormap})
+        lambda colormap: editor.update_encoding(**{name: colormap})
     )
     return widget
 
@@ -470,7 +472,7 @@ def _contrast_limits_editor(
     def _on_value_change(value: tuple[float, float]) -> None:
         # equal limits are invalid, which can happen while dragging
         if value[0] < value[1]:
-            editor.patch(**{name: tuple(value)})
+            editor.update_encoding(**{name: tuple(value)})
 
     widget.valueChanged.connect(_on_value_change)
     return widget
@@ -490,7 +492,7 @@ def _categorical_colormap_editor(
     def _on_color_change(category: Any, color: ColorValue) -> None:
         # the colormap may have changed since the editor was made
         colormap = getattr(editor.encoding(), name)
-        editor.patch(
+        editor.update_encoding(
             **{
                 name: CategoricalColormap(
                     colormap={**colormap.colormap, category: color},
@@ -532,13 +534,13 @@ def _fit_to_contents(widget: QWidget) -> None:
         widget.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
 
 
-def _patch_layers(
+def _update_layers(
     layers: list[StyledLayer], channel: str, **changes: Any
 ) -> bool:
-    """Patches the encoding of a channel in all layers, or in none if it fails."""
+    """Updates the encoding of a channel in all layers, or in none if it fails."""
     try:
         encodings = [
-            layer._patched_encoding(channel, **changes) for layer in layers
+            layer._update_encoding(channel, **changes) for layer in layers
         ]
     except (ValueError, TypeError) as e:
         # e.g. a feature mapped encoding without features
