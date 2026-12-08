@@ -12,8 +12,8 @@ from napari.layers.utils.color_encoding import (
     ManualColorEncoding,
     NominalColorEncoding,
     QuantitativeColorEncoding,
-    _convert_color_encoding,
     _default_color_cycle,
+    _update_color_encoding,
 )
 from napari.layers.utils.style_encoding import _get_current_style_value
 
@@ -312,47 +312,47 @@ def test_encoding_types():
     }
 
 
-def test_patch_keeps_fields_of_the_same_type(features):
+def test_update_keeps_fields_of_the_same_type(features):
     encoding = QuantitativeColorEncoding(
         feature='confidence', colormap='gray', contrast_limits=(0, 2)
     )
 
-    patched = _convert_color_encoding(
+    updated = _update_color_encoding(
         encoding, features, features.iloc[:1], colormap='magma'
     )
 
-    assert patched is not encoding
-    assert patched.colormap.name == 'magma'
-    assert patched.contrast_limits == (0, 2)
+    assert updated is not encoding
+    assert updated.colormap.name == 'magma'
+    assert updated.contrast_limits == (0, 2)
 
 
-def test_patch_resets_mappings_of_a_different_feature(features):
+def test_update_resets_mappings_of_a_different_feature(features):
     encoding = NominalColorEncoding(
         feature='class',
         colormap={'colormap': {'a': 'red'}, 'fallback_color': ['blue']},
     )
 
-    patched = _convert_color_encoding(
+    updated = _update_color_encoding(
         encoding, features, features.iloc[:1], feature='custom_colors'
     )
 
-    assert patched.colormap.colormap == {}
+    assert updated.colormap.colormap == {}
     assert_colors_equal(
-        patched.colormap.fallback_color.values, _default_color_cycle()
+        updated.colormap.fallback_color.values, _default_color_cycle()
     )
 
 
-def test_patch_to_nominal_uses_a_categorical_feature(features):
+def test_update_to_nominal_uses_a_categorical_feature(features):
     encoding = ConstantColorEncoding(constant='red')
     features = features[['confidence', 'class']]
     features.loc[3] = [np.nan, 'a']
 
-    patched = _convert_color_encoding(
+    updated = _update_color_encoding(
         encoding, features, features.iloc[:1], encoding_type='nominal'
     )
 
-    assert patched.feature == 'class'
-    colors = patched(features)
+    assert updated.feature == 'class'
+    colors = updated(features)
     assert len(np.unique(colors[:3], axis=0)) == 3
     assert_colors_equal(colors[3], colors[0])
 
@@ -365,25 +365,25 @@ def test_default_color_cycle_matches_labels():
     )
 
 
-def test_patch_to_manual_keeps_the_colors(features):
+def test_update_to_manual_keeps_the_colors(features):
     encoding = NominalColorEncoding(
         feature='class', colormap=['red', 'green', 'blue']
     )
     encoding._apply(features)
 
-    patched = _convert_color_encoding(
+    updated = _update_color_encoding(
         encoding, features, features.iloc[:1], encoding_type='manual'
     )
 
-    assert isinstance(patched, ManualColorEncoding)
-    assert_colors_equal(patched.array, ['red', 'green', 'blue'])
-    assert_colors_equal(patched.default, 'red')
+    assert isinstance(updated, ManualColorEncoding)
+    assert_colors_equal(updated.array, ['red', 'green', 'blue'])
+    assert_colors_equal(updated.default, 'red')
 
 
-def test_patch_to_feature_mapped_uses_the_current_color_as_fallback(features):
+def test_update_to_feature_mapped_uses_the_current_color_as_fallback(features):
     encoding = ConstantColorEncoding(constant='red')
 
-    patched = _convert_color_encoding(
+    updated = _update_color_encoding(
         encoding,
         features,
         features.iloc[:1],
@@ -391,19 +391,19 @@ def test_patch_to_feature_mapped_uses_the_current_color_as_fallback(features):
         feature='confidence',
     )
 
-    assert isinstance(patched, QuantitativeColorEncoding)
-    assert patched.colormap.name == 'viridis'
-    assert_colors_equal(patched.fallback, 'red')
+    assert isinstance(updated, QuantitativeColorEncoding)
+    assert updated.colormap.name == 'viridis'
+    assert_colors_equal(updated.fallback, 'red')
 
 
-def test_patch_guesses_the_type_from_the_feature(features):
+def test_update_guesses_the_type_from_the_feature(features):
     encoding = ConstantColorEncoding(constant='red')
     defaults = features.iloc[:1]
 
-    by_class = _convert_color_encoding(
+    by_class = _update_color_encoding(
         encoding, features, defaults, feature='class'
     )
-    by_confidence = _convert_color_encoding(
+    by_confidence = _update_color_encoding(
         encoding, features, defaults, feature='confidence'
     )
 
@@ -411,16 +411,16 @@ def test_patch_guesses_the_type_from_the_feature(features):
     assert by_confidence.encoding_type == 'quantitative'
 
 
-def test_patch_errors(features):
+def test_update_errors(features):
     encoding = ConstantColorEncoding(constant='red')
     no_features = make_features_with_no_columns(num_rows=3)
 
     with pytest.raises(ValueError, match='requires at least one feature'):
-        _convert_color_encoding(
+        _update_color_encoding(
             encoding, no_features, no_features, encoding_type='nominal'
         )
     with pytest.raises(TypeError, match='requires a numeric feature'):
-        _convert_color_encoding(
+        _update_color_encoding(
             encoding,
             features,
             features.iloc[:1],
@@ -428,7 +428,7 @@ def test_patch_errors(features):
             feature='class',
         )
     with pytest.raises(TypeError, match='requires a feature with color'):
-        _convert_color_encoding(
+        _update_color_encoding(
             encoding,
             features,
             features.iloc[:1],

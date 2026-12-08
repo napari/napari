@@ -318,7 +318,7 @@ def _guess_color_encoding_type(
     return ColorEncodingType.NOMINAL
 
 
-def _convert_color_encoding(
+def _update_color_encoding(
     encoding: ColorEncoding,
     features: Any,
     feature_defaults: Any,
