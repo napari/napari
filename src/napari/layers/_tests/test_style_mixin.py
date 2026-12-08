@@ -96,6 +96,59 @@ def test_setting_features_refreshes_the_colors():
     np.testing.assert_allclose(layer.face_color[:, 0], [1, 0.5, 0])
 
 
+def test_refresh_colors_after_in_place_feature_changes():
+    layer = StyledLayer(
+        features=FEATURES,
+        style={'face_color': {'feature': 'value', 'colormap': 'gray'}},
+    )
+
+    layer.features.loc[0, 'value'] = 2.0
+    layer.refresh_colors()
+
+    # the values are now 2, 1, 2, so the contrast limits are (1, 2)
+    np.testing.assert_allclose(layer.face_color[:, 0], [1, 0, 1])
+
+
+def test_refresh_colors_keeps_the_color_mapping():
+    layer = StyledLayer(features=FEATURES)
+    layer.style.face_color = {
+        'feature': 'kind',
+        'colormap': ['red', 'blue', 'green'],
+    }
+    colors = layer.face_color.copy()
+
+    layer.features.loc[:, 'kind'] = ['c', 'b', 'a']
+    layer.refresh_colors()
+
+    # a and b keep their colors, and the new category c gets the next one
+    assert_colors_equal(layer.face_color, ['green', 'blue', 'red'])
+    assert_colors_equal(colors, ['red', 'blue', 'red'])
+
+
+def test_refresh_colors_updates_the_color_mapping():
+    layer = StyledLayer(features=FEATURES)
+    layer.style.face_color = {
+        'feature': 'kind',
+        'colormap': ['red', 'blue', 'green'],
+    }
+
+    layer.features.loc[:, 'kind'] = ['c', 'b', 'a']
+    layer.refresh_colors(update_color_mapping=True)
+
+    # categories get colors again from the start of the cycle
+    assert_colors_equal(layer.face_color, ['red', 'blue', 'green'])
+
+    layer.style.face_color = {
+        'feature': 'value',
+        'colormap': 'gray',
+        'contrast_limits': (0, 4),
+    }
+    layer.refresh_colors(update_color_mapping=True)
+
+    assert layer.style.face_color.contrast_limits is None
+    np.testing.assert_allclose(layer.face_color[:, 0], [0, 0.5, 1])
+
+
 def test_current_color_of_constant_encodings():
     empty = StyledLayer()
     empty.current_face_color = 'red'

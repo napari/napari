@@ -23,6 +23,7 @@ from napari.layers.utils.style_encoding import (
 )
 from napari.utils.color import ColorArray, ColorValue
 from napari.utils.colormaps import ensure_colormap
+from napari.utils.colormaps.categorical_colormap import CategoricalColormap
 from napari.utils.colormaps.standardize_color import hex_to_name, rgb_to_hex
 from napari.utils.events import Event
 from napari.utils.events.event import WarningEmitter
@@ -175,14 +176,31 @@ class StyledLayerMixin:
     def refresh_colors(self, update_color_mapping: bool = False) -> None:
         """Recalculate all style values from the current features.
 
+        This is only needed after changing feature values in place (e.g.
+        ``layer.features.loc[0, 'class'] = 'b'``), since setting ``features``
+        already refreshes the style.
+
         Parameters
         ----------
         update_color_mapping : bool
-            Currently ignored. If set to True, the function will recalculate
-            the color cycle map or colormap (whichever is being used).
+            If True, also recalculate how feature values map to colors: the
+            contrast limits of quantitative encodings are reset, so they are
+            calculated from the feature values, and the categories of nominal
+            encodings get new colors from the start of their color cycle, in
+            the order they are first used. If False (default), the existing
+            categories keep their colors and set contrast limits are kept.
+            Note that unset contrast limits are always calculated from the
+            current feature values.
         """
-        # TODO: need to support update_color_mapping. If it's true, then maybe
-        # we should just create a new instance of the encoding?
+        if update_color_mapping:
+            for encoding in self.style._encodings:
+                # changing an encoding in place also refreshes it
+                if encoding.encoding_type == ColorEncodingType.QUANTITATIVE:
+                    encoding.contrast_limits = None
+                elif encoding.encoding_type == ColorEncodingType.NOMINAL:
+                    encoding.colormap = CategoricalColormap(
+                        fallback_color=encoding.colormap.fallback_color.values
+                    )
         self._refresh_style()
 
     def _update_encoding(self, channel: str, **changes: Any) -> ColorEncoding:
