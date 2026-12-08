@@ -920,7 +920,7 @@ class Shapes(StyledLayerMixin, Layer):
                 'opacity': self.opacity,
                 'z_index': self.z_index,
                 'edge_width': self.edge_width,
-                'style': self._style_state(),
+                'style': self.style.model_dump(),
                 'data': self.data,
                 'features': self.features,
                 'feature_defaults': self.feature_defaults,
