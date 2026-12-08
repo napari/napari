@@ -55,3 +55,17 @@ class StyledLayer(StyledLayerMixin, _LayerBase):
     @property
     def feature_defaults(self) -> pd.DataFrame:
         return self._feature_table.defaults
+
+
+class RenamedStyledLayer(StyledLayer):
+    """A styled layer whose channel was renamed, like in Shapes and Vectors."""
+
+    _legacy_channel_names = {'border_color': 'edge_color'}
+
+    class Style(StyleCollection):
+        border_color: ColorEncoding = ConstantColorEncoding(constant='white')
+
+    def __init__(
+        self, features: Any = None, style: dict | None = None
+    ) -> None:
+        super().__init__(features=features, style=style)

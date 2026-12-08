@@ -27,7 +27,11 @@ from napari.utils.colormaps.categorical_colormap import CategoricalColormap
 from napari.utils.colormaps.standardize_color import hex_to_name, rgb_to_hex
 from napari.utils.events import Event
 from napari.utils.events.event import WarningEmitter
-from napari.utils.migrations import deprecated_constructor_arg_by_attr
+from napari.utils.events.migrations import deprecation_warning_event
+from napari.utils.migrations import (
+    RenamedProperty,
+    deprecated_constructor_arg_by_attr,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -67,16 +71,25 @@ class StyledLayerMixin:
     from the signature in favor of ``style``.
     Layers can override any of these by defining them in their class.
 
+    Channels that were renamed (e.g. ``edge_color`` to ``border_color``)
+    are listed in ``_legacy_channel_names``: the old names become deprecated
+    aliases of the attributes, events and constructor arguments, and the
+    deprecated ColorManager attributes keep their old names too
+    (e.g. ``edge_colormap``).
+
     Notes
     -----
     Everything related to the deprecated ColorManager API is only kept until
     those deprecations are done, and is marked as such: the deprecated
     attributes, events and constructor arguments, ``_legacy_style_values``,
-    ``_update_encoding_with_legacy_values``, and setting colors from a
-    ColorManager dict.
+    ``_update_encoding_with_legacy_values``, setting colors from a
+    ColorManager dict, and ``_legacy_channel_names``.
     """
 
     Style: ClassVar[type[StyleCollection]]
+    # old names of renamed channels, e.g. {'border_color': 'edge_color'}.
+    # Only kept until the deprecations of the old names are done.
+    _legacy_channel_names: ClassVar[dict[str, str]] = {}
 
     if TYPE_CHECKING:
         # provided by the layer
@@ -95,12 +108,15 @@ class StyledLayerMixin:
             return
         constructor_args = []
         for channel in _color_channels(cls.Style):
-            attributes = _color_channel_attributes(channel)
+            old_channel = cls._legacy_channel_names.get(channel)
+            attributes = _color_channel_attributes(channel, old_channel)
             for name, attribute in attributes.items():
                 if name not in cls.__dict__:
                     setattr(cls, name, attribute)
+                    if isinstance(attribute, RenamedProperty):
+                        attribute.__set_name__(cls, name)
             constructor_args += [
-                name for name in attributes if name != f'current_{channel}'
+                name for name in attributes if not name.startswith('current_')
             ]
         features = cls.__dict__.get('features')
         if isinstance(features, property) and features.fset is not None:
@@ -129,6 +145,7 @@ class StyledLayerMixin:
         from napari.components.overlays import ColorBarOverlay
 
         for channel in _color_channels(self.Style):
+            old_channel = self._legacy_channel_names.get(channel)
             self._overlays.update(
                 {
                     '_'.join(
@@ -139,10 +156,21 @@ class StyledLayerMixin:
             self.events.add(
                 **{
                     name: emitter
-                    for name, emitter in _color_channel_events(channel).items()
+                    for name, emitter in _color_channel_events(
+                        channel, old_channel
+                    ).items()
                     if name not in self.events
                 }
             )
+            if old_channel is not None:
+                # only kept until the deprecations of the old names are done
+                for old, new in (
+                    (old_channel, channel),
+                    (f'current_{old_channel}', f'current_{channel}'),
+                ):
+                    getattr(self.events, new).connect(
+                        getattr(self.events, old)
+                    )
 
     @property
     def style(self) -> StyleCollection:
@@ -170,7 +198,13 @@ class StyledLayerMixin:
         event.value._apply(self.features)
         self._on_style_values_change(channel)
         # the current value may also change (e.g. with a new constant)
-        names = (channel, f'current_{channel}', *_deprecated_names(channel))
+        names = (
+            channel,
+            f'current_{channel}',
+            *_deprecated_names(
+                channel, self._legacy_channel_names.get(channel)
+            ),
+        )
         for name in names:
             if name in self.events:
                 getattr(self.events, name)()
@@ -454,11 +488,15 @@ def _prefix(channel: str) -> str:
     return channel.removesuffix('color').removesuffix('_')
 
 
-def _deprecated_names(channel: str) -> list[str]:
-    """Names of the deprecated attributes and events of a color channel.
+def _deprecated_names(
+    channel: str, old_channel: str | None = None
+) -> list[str]:
+    """Names of the deprecated ColorManager attributes and events of a channel.
 
     Only channels named like ``face_color`` had them, in the ColorManager API.
+    Renamed channels keep their old names (e.g. ``edge_colormap``).
     """
+    channel = old_channel or channel
     prefix = _prefix(channel)
     if not prefix:
         return []
@@ -485,8 +523,10 @@ def _warn_deprecated(name: str, channel: str, extra: str = '') -> None:
     )
 
 
-def _color_channel_events(channel: str) -> dict[str, Any]:
-    return {
+def _color_channel_events(
+    channel: str, old_channel: str | None = None
+) -> dict[str, Any]:
+    events: dict[str, Any] = {
         channel: Event,
         f'current_{channel}': Event,
         **{
@@ -495,12 +535,27 @@ def _color_channel_events(channel: str) -> dict[str, Any]:
                 FutureWarning,
                 type_name=name,
             )
-            for name in _deprecated_names(channel)
+            for name in _deprecated_names(channel, old_channel)
         },
     }
+    if old_channel is not None:
+        for old, new in (
+            (old_channel, channel),
+            (f'current_{old_channel}', f'current_{channel}'),
+        ):
+            events[old] = deprecation_warning_event(
+                'layer.events',
+                old,
+                new,
+                since_version='0.11.0',
+                version='a future version',
+            )
+    return events
 
 
-def _color_channel_attributes(channel: str) -> dict[str, property]:
+def _color_channel_attributes(
+    channel: str, old_channel: str | None = None
+) -> dict[str, property]:
     attributes = {
         channel: property(
             lambda self: self._get_colors(channel),
@@ -514,9 +569,19 @@ def _color_channel_attributes(channel: str) -> dict[str, property]:
             doc=f'str: {channel} of the next added element or the selected element(s).',
         ),
     }
-    if not _deprecated_names(channel):
+    if old_channel is not None:
+        for old, new in (
+            (old_channel, channel),
+            (f'current_{old_channel}', f'current_{channel}'),
+        ):
+            attributes[old] = RenamedProperty(
+                new_name=new, since_version='0.11.0'
+            )
+    if not _deprecated_names(channel, old_channel):
         return attributes
-    mode, cycle, colormap, contrast_limits = _deprecated_names(channel)
+    mode, cycle, colormap, contrast_limits = _deprecated_names(
+        channel, old_channel
+    )
 
     def get_mode(self: StyledLayerMixin) -> str:
         _warn_deprecated(mode, channel)

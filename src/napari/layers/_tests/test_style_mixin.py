@@ -2,7 +2,10 @@ import numpy as np
 import pytest
 
 from napari._tests.utils import assert_colors_equal
-from napari.layers._tests._styled_layer import StyledLayer
+from napari.layers._tests._styled_layer import (
+    RenamedStyledLayer,
+    StyledLayer,
+)
 from napari.layers.utils.color_encoding import (
     ConstantColorEncoding,
     ManualColorEncoding,
@@ -209,3 +212,32 @@ def test_style_dump_makes_an_independent_layer():
     assert new_layer.style.face_color is not layer.style.face_color
     layer.style.face_color.array[0] = [0, 0, 0, 1]
     assert_colors_equal(new_layer.face_color[0], 'red')
+
+
+def test_renamed_channels_have_deprecated_aliases():
+    with pytest.warns(FutureWarning, match='edge_color'):
+        layer = RenamedStyledLayer(features=FEATURES, edge_color='blue')
+    assert_colors_equal(layer.border_color, ['blue'] * 3)
+
+    with pytest.warns(FutureWarning, match='edge_color'):
+        assert_colors_equal(layer.edge_color, ['blue'] * 3)
+    with pytest.warns(FutureWarning, match='current_edge_color'):
+        layer.current_edge_color = 'red'
+    assert layer.current_border_color == 'red'
+
+    emitted = []
+    with pytest.warns(FutureWarning, match='edge_color'):
+        layer.events.edge_color.connect(emitted.append)
+    layer.border_color = 'green'
+    assert emitted
+
+
+def test_renamed_channels_keep_the_old_deprecated_colormanager_names():
+    layer = RenamedStyledLayer(features=FEATURES)
+
+    assert not hasattr(RenamedStyledLayer, 'border_colormap')
+    with pytest.warns(FutureWarning, match='edge_colormap is deprecated'):
+        layer.edge_colormap = 'gray'
+    assert 'edge_colormap' in layer.events
+    layer.border_color = 'value'
+    assert layer.style.border_color.colormap.name == 'gray'
