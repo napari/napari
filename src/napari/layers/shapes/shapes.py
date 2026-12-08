@@ -145,7 +145,7 @@ class Shapes(StyledLayerMixin, Layer):
         Either a vector of upper triangular values, or an nD shear matrix with
         ones along the main diagonal.
     style : dict, Shapes.Style
-        Encodings of the face and edge colors of the shapes, either constant,
+        Encodings of the face and border colors of the shapes, either constant,
         manual (one value per shape), or derived from features.
     text : str, dict
         Text to be displayed with the shapes. If text is set to a key in properties,
@@ -191,9 +191,9 @@ class Shapes(StyledLayerMixin, Layer):
     shape_type : (N, ) list of str
         Name of shape type for each shape.
     style : Shapes.Style
-        Encodings of the face and edge colors of the shapes.
-    edge_color : (N, 4) array
-        Edge color of each shape.
+        Encodings of the face and border colors of the shapes.
+    border_color : (N, 4) array
+        Border color of each shape.
     face_color : (N, 4) array
         Face color of each shape.
     edge_width : (N, ) list of float
@@ -203,8 +203,8 @@ class Shapes(StyledLayerMixin, Layer):
     current_edge_width : float
         Thickness of lines and edges of the next shape to be added or the
         currently selected shape.
-    current_edge_color : str
-        Edge color of the next added shape and of the selected shapes.
+    current_border_color : str
+        Border color of the next added shape and of the selected shapes.
     current_face_color : str
         Face color of the next added shape and of the selected shapes.
     selected_data : set
@@ -312,8 +312,13 @@ class Shapes(StyledLayerMixin, Layer):
     _highlight_width = 1.5
 
     class Style(StyleCollection):
-        edge_color: ColorEncoding = ConstantColorEncoding(constant='#777777')
+        border_color: ColorEncoding = ConstantColorEncoding(constant='#777777')
         face_color: ColorEncoding = ConstantColorEncoding(constant='white')
+
+    # only kept until the deprecation of edge_color is done
+    _legacy_channel_names: ClassVar[dict[str, str]] = {
+        'border_color': 'edge_color'
+    }
 
     # If more shapes are present then they are randomly subsampled
     # in the thumbnail
@@ -771,7 +776,7 @@ class Shapes(StyledLayerMixin, Layer):
             self._data_view.data,
             ensure_iterable(shape_type),
             self._data_view.edge_widths,
-            self._data_view.edge_color,
+            self._data_view.border_color,
             self._data_view.face_color,
             self._data_view.z_indices,
             strict=False,
@@ -1066,7 +1071,7 @@ class Shapes(StyledLayerMixin, Layer):
         data,
         *,
         edge_width=None,
-        edge_color=None,
+        border_color=None,
         face_color=None,
         z_index=None,
     ):
@@ -1085,7 +1090,7 @@ class Shapes(StyledLayerMixin, Layer):
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
-        edge_color : str | tuple | list
+        border_color : str | tuple | list
             If string can be any color name recognized by vispy or hex value if
             starting with `#`. If array-like must be 1-dimensional array with 3
             or 4 elements. If a list is supplied it must be the same length as
@@ -1114,7 +1119,7 @@ class Shapes(StyledLayerMixin, Layer):
             data,
             shape_type='rectangle',
             edge_width=edge_width,
-            edge_color=edge_color,
+            border_color=border_color,
             face_color=face_color,
             z_index=z_index,
         )
@@ -1124,7 +1129,7 @@ class Shapes(StyledLayerMixin, Layer):
         data,
         *,
         edge_width=None,
-        edge_color=None,
+        border_color=None,
         face_color=None,
         z_index=None,
     ):
@@ -1143,7 +1148,7 @@ class Shapes(StyledLayerMixin, Layer):
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
-        edge_color : str | tuple | list
+        border_color : str | tuple | list
             If string can be any color name recognized by vispy or hex value if
             starting with `#`. If array-like must be 1-dimensional array with 3
             or 4 elements. If a list is supplied it must be the same length as
@@ -1172,7 +1177,7 @@ class Shapes(StyledLayerMixin, Layer):
             data,
             shape_type='ellipse',
             edge_width=edge_width,
-            edge_color=edge_color,
+            border_color=border_color,
             face_color=face_color,
             z_index=z_index,
         )
@@ -1182,7 +1187,7 @@ class Shapes(StyledLayerMixin, Layer):
         data,
         *,
         edge_width=None,
-        edge_color=None,
+        border_color=None,
         face_color=None,
         z_index=None,
     ):
@@ -1200,7 +1205,7 @@ class Shapes(StyledLayerMixin, Layer):
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
-        edge_color : str | tuple | list
+        border_color : str | tuple | list
             If string can be any color name recognized by vispy or hex value if
             starting with `#`. If array-like must be 1-dimensional array with 3
             or 4 elements. If a list is supplied it must be the same length as
@@ -1227,7 +1232,7 @@ class Shapes(StyledLayerMixin, Layer):
             data,
             shape_type='polygon',
             edge_width=edge_width,
-            edge_color=edge_color,
+            border_color=border_color,
             face_color=face_color,
             z_index=z_index,
         )
@@ -1237,7 +1242,7 @@ class Shapes(StyledLayerMixin, Layer):
         data,
         *,
         edge_width=None,
-        edge_color=None,
+        border_color=None,
         face_color=None,
         z_index=None,
     ):
@@ -1254,7 +1259,7 @@ class Shapes(StyledLayerMixin, Layer):
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
-        edge_color : str | tuple | list
+        border_color : str | tuple | list
             If string can be any color name recognized by vispy or hex value if
             starting with `#`. If array-like must be 1-dimensional array with 3
             or 4 elements. If a list is supplied it must be the same length as
@@ -1283,7 +1288,7 @@ class Shapes(StyledLayerMixin, Layer):
             data,
             shape_type='line',
             edge_width=edge_width,
-            edge_color=edge_color,
+            border_color=border_color,
             face_color=face_color,
             z_index=z_index,
         )
@@ -1293,7 +1298,7 @@ class Shapes(StyledLayerMixin, Layer):
         data,
         *,
         edge_width=None,
-        edge_color=None,
+        border_color=None,
         face_color=None,
         z_index=None,
     ):
@@ -1311,7 +1316,7 @@ class Shapes(StyledLayerMixin, Layer):
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
-        edge_color : str | tuple | list
+        border_color : str | tuple | list
             If string can be any color name recognized by vispy or hex value if
             starting with `#`. If array-like must be 1-dimensional array with 3
             or 4 elements. If a list is supplied it must be the same length as
@@ -1338,7 +1343,7 @@ class Shapes(StyledLayerMixin, Layer):
             data,
             shape_type='path',
             edge_width=edge_width,
-            edge_color=edge_color,
+            border_color=border_color,
             face_color=face_color,
             z_index=z_index,
         )
@@ -1349,7 +1354,7 @@ class Shapes(StyledLayerMixin, Layer):
         *,
         shape_type='rectangle',
         edge_width=None,
-        edge_color=None,
+        border_color=None,
         face_color=None,
         z_index=None,
         gui=False,
@@ -1375,7 +1380,7 @@ class Shapes(StyledLayerMixin, Layer):
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
-        edge_color : str | tuple | list
+        border_color : str | tuple | list
             If string can be any color name recognized by vispy or hex value if
             starting with `#`. If array-like must be 1-dimensional array with 3
             or 4 elements. If a list is supplied it must be the same length as
@@ -1411,7 +1416,7 @@ class Shapes(StyledLayerMixin, Layer):
                 data,
                 shape_type=shape_type,
                 edge_width=edge_width,
-                edge_color=edge_color,
+                border_color=border_color,
                 face_color=face_color,
                 z_index=z_index,
                 n_new_shapes=n_new_shapes,
@@ -1478,7 +1483,7 @@ class Shapes(StyledLayerMixin, Layer):
         *,
         shape_type='rectangle',
         edge_width=None,
-        edge_color=None,
+        border_color=None,
         face_color=None,
         z_index=None,
         n_new_shapes=0,
@@ -1504,7 +1509,7 @@ class Shapes(StyledLayerMixin, Layer):
             same length as the length of `data` and each element will be
             applied to each shape otherwise the same value will be used for all
             shapes.
-        edge_color : str | tuple | list
+        border_color : str | tuple | list
             If string can be any color name recognized by vispy or hex value if
             starting with `#`. If array-like must be 1-dimensional array with 3
             or 4 elements. If a list is supplied it must be the same length as
@@ -1548,11 +1553,13 @@ class Shapes(StyledLayerMixin, Layer):
             # the style is the source of the colors, so given ones are stored there
             indices = np.arange(self.nshapes, self.nshapes + len(data))
             with self.style.events.blocker_all():
-                if edge_color is not None:
-                    self._set_colors_at('edge_color', indices, edge_color)
+                if border_color is not None:
+                    self._set_colors_at('border_color', indices, border_color)
                 if face_color is not None:
                     self._set_colors_at('face_color', indices, face_color)
-            transformed_edge_color = self._get_colors('edge_color', indices)
+            transformed_border_color = self._get_colors(
+                'border_color', indices
+            )
             transformed_face_color = self._get_colors('face_color', indices)
 
             # Turn input arguments into iterables
@@ -1560,7 +1567,7 @@ class Shapes(StyledLayerMixin, Layer):
                 data,
                 ensure_iterable(shape_type),
                 ensure_iterable(edge_width),
-                transformed_edge_color,
+                transformed_border_color,
                 transformed_face_color,
                 ensure_iterable(z_index),
                 strict=False,
@@ -1593,12 +1600,12 @@ class Shapes(StyledLayerMixin, Layer):
             for d, st, ew, ec, fc, z in shape_inputs
         )
 
-        shapes, edge_colors, face_colors = tuple(zip(*sh_inp, strict=False))
+        shapes, border_colors, face_colors = tuple(zip(*sh_inp, strict=False))
 
         # Add all shapes at once (faster than adding them one by one)
         data_view.add(
             shape=shapes,
-            edge_color=edge_colors,
+            border_color=border_colors,
             face_color=face_colors,
             z_refresh=False,
         )
@@ -1836,8 +1843,8 @@ class Shapes(StyledLayerMixin, Layer):
             Nx2 array of any vertices to be rendered as Markers
         face_color : str
             String of the face color of the Markers
-        edge_color : str
-            String of the edge color of the Markers and Line for the box
+        border_color : str
+            String of the border color of the Markers and Line for the box
         pos : np.ndarray
             Nx2 array of vertices of the box that will be rendered using a
             Vispy Line
@@ -1860,7 +1867,7 @@ class Shapes(StyledLayerMixin, Layer):
                     face_color = 'white'
                 else:
                     face_color = self._highlight_color
-                edge_color = self._highlight_color
+                border_color = self._highlight_color
                 vertices = box[:, ::-1]
                 # Use a subset of the vertices of the interaction_box to plot
                 # the line around the edge
@@ -1894,21 +1901,21 @@ class Shapes(StyledLayerMixin, Layer):
                     face_color = 'white'
                 else:
                     face_color = self._highlight_color
-                edge_color = self._highlight_color
+                border_color = self._highlight_color
                 pos = None
                 width = 0
             else:
                 # Otherwise show nothing
                 vertices = np.empty((0, 2))
                 face_color = 'white'
-                edge_color = 'white'
+                border_color = 'white'
                 pos = None
                 width = 0
         elif self._highlight_visible and self._is_selecting:
             # If currently dragging a selection box just show an outline of
             # that box
             vertices = np.empty((0, 2))
-            edge_color = self._highlight_color
+            border_color = self._highlight_color
             face_color = 'white'
             box = create_box(self._drag_box)
             width = 1.5
@@ -1919,11 +1926,11 @@ class Shapes(StyledLayerMixin, Layer):
             # Otherwise show nothing
             vertices = np.empty((0, 2))
             face_color = 'white'
-            edge_color = 'white'
+            border_color = 'white'
             pos = None
             width = 0
 
-        return vertices, face_color, edge_color, pos, width
+        return vertices, face_color, border_color, pos, width
 
     def _set_highlight(self, force=False) -> None:
         """Render highlights of shapes.
@@ -2111,8 +2118,8 @@ class Shapes(StyledLayerMixin, Layer):
             with self.style.events.blocker_all():
                 self.style._delete(indices)
             self.text.remove(indices)
-            self._data_view._edge_color = np.delete(
-                self._data_view._edge_color, indices, axis=0
+            self._data_view._border_color = np.delete(
+                self._data_view._border_color, indices, axis=0
             )
             self._data_view._face_color = np.delete(
                 self._data_view._face_color, indices, axis=0
@@ -2151,7 +2158,7 @@ class Shapes(StyledLayerMixin, Layer):
                 'data': None,
                 'shape_type': None,
                 'edge_width': None,
-                'edge_color': None,
+                'border_color': None,
                 'face_color': None,
                 'z_index': None,
                 'features': {},
@@ -2161,7 +2168,7 @@ class Shapes(StyledLayerMixin, Layer):
             'data': self._data_view.shapes[index].data,
             'shape_type': self.shape_type[index],
             'edge_width': self.edge_width[index],
-            'edge_color': self.edge_color[index],
+            'border_color': self.border_color[index],
             'face_color': self.face_color[index],
             'z_index': self.z_index[index],
             'features': self.features.iloc[index].to_dict(),
@@ -2519,11 +2526,11 @@ class Shapes(StyledLayerMixin, Layer):
                 face_color = self._get_colors('face_color', [cur_shapes + i])[
                     0
                 ]
-                edge_color = self._get_colors('edge_color', [cur_shapes + i])[
-                    0
-                ]
+                border_color = self._get_colors(
+                    'border_color', [cur_shapes + i]
+                )[0]
                 self._data_view.add(
-                    shape, face_color=face_color, edge_color=edge_color
+                    shape, face_color=face_color, border_color=border_color
                 )
 
             self.selected_data = set(

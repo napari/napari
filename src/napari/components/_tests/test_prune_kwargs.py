@@ -50,6 +50,7 @@ EXPECTATIONS = [
         'shapes',
         {
             'scale': (0.75, 1),
+            'border_color': 'blue',
             'edge_color': 'red',
             'z_index': 20,
             'edge_width': 2,

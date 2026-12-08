@@ -31,7 +31,7 @@ class VispyShapesLayer(VispyBaseLayer):
         )
 
         self.layer.events.edge_width.connect(self._on_data_change)
-        self.layer.events.edge_color.connect(self._on_data_change)
+        self.layer.events.border_color.connect(self._on_data_change)
         self.layer.events.face_color.connect(self._on_data_change)
         self.layer.events.highlight.connect(self._on_highlight_change)
         self.layer.text.events.connect(self._on_text_change)

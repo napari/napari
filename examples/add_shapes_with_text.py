@@ -31,7 +31,7 @@ features = {
     'class': ['hand', 'face', 'camera'],
 }
 style = {
-    'edge_color': {
+    'border_color': {
         'feature': 'class',
         'colormap': ['blue', 'magenta', 'green'],
     },

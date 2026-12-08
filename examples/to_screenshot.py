@@ -75,7 +75,7 @@ layer = viewer.add_shapes(
     polygons,
     shape_type='polygon',
     edge_width=1,
-    edge_color='coral',
+    border_color='coral',
     face_color='royalblue',
     name='shapes',
 )
@@ -92,7 +92,7 @@ layer.add(
     ellipse,
     shape_type='ellipse',
     edge_width=5,
-    edge_color='coral',
+    border_color='coral',
     face_color='purple',
 )
 

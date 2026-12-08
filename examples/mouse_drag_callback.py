@@ -36,7 +36,7 @@ shapes_layer = viewer.add_shapes(
     lines,
     shape_type='line',
     edge_width=5,
-    edge_color='coral',
+    border_color='coral',
     face_color='royalblue',
 )
 shapes_layer.mode = 'select'

@@ -95,7 +95,7 @@ layer = viewer.add_shapes(
         shape_type=['polygon'],
         features=features,
         face_color='#0e6639',
-        edge_color='#fdab19',
+        border_color='#fdab19',
         text=text,
         )
 

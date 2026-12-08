@@ -67,7 +67,7 @@ features = {
     'class': ['sky', 'person', 'building'],
 }
 style = {
-    'edge_color': {'feature': 'likelihood', 'colormap': 'gray'},
+    'border_color': {'feature': 'likelihood', 'colormap': 'gray'},
     'face_color': {
         'feature': 'class',
         'colormap': ['blue', 'magenta', 'green'],
