@@ -389,7 +389,7 @@ class Vectors(StyledLayerMixin, Layer):
                 'length': self.length,
                 'edge_width': self.edge_width,
                 'vector_style': self.vector_style,
-                'style': self._style_state(),
+                'style': self.style.model_dump(),
                 'data': self.data,
                 'properties': self.properties,
                 'property_choices': self.property_choices,
