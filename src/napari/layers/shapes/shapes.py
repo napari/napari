@@ -839,6 +839,16 @@ class Shapes(StyledLayerMixin, Layer):
                 self._data_view.update_border_width(i, width)
 
     @property
+    def border_colorbar(self):
+        """ColorBarOverlay: colorbar of the border color encoding."""
+        return self._overlays['border_colorbar']
+
+    @property
+    def face_colorbar(self):
+        """ColorBarOverlay: colorbar of the face color encoding."""
+        return self._overlays['face_colorbar']
+
+    @property
     def z_index(self):
         """list of int: z_index for each shape."""
         return self._data_view.z_indices

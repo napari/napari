@@ -2824,6 +2824,12 @@ def test_edge_width_is_a_deprecated_alias_of_border_width():
     assert layer.current_border_width == 5
 
 
+def test_colorbar_overlays():
+    layer = Shapes()
+    assert layer.border_colorbar is layer._overlays['border_colorbar']
+    assert layer.face_colorbar is layer._overlays['face_colorbar']
+
+
 def test_add_kwargs_accept_the_deprecated_names():
     data = [np.random.random((4, 2)) for _ in range(2)]
     layer = Shapes()
