@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
     from napari._vispy.utils.qt_font import FontInfo
     from napari.components.overlays import ColorBarOverlay
-    from napari.layers import Image, Points, Surface
+    from napari.layers import Image, Points, Surface, Vectors
     from napari.layers.style_mixin import StyledLayerMixin
     from napari.layers.utils.color_manager import ColorManager
     from napari.utils.colormaps import Colormap
@@ -113,7 +113,7 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
     overlay: ColorBarOverlay
     # these have to be listed directly cause python doesn't have type intersections
     # (something like Layer & StyledLayerMixin)
-    layer: Image | Surface | Points
+    layer: Image | Surface | Points | Vectors
 
     def __init__(
         self,
