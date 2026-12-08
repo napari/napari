@@ -57,33 +57,33 @@ class StyledLayerMixin:
     responsible for keeping the style in sync with the number of elements
     (see _apply, _delete and _paste).
 
-    Everything else is derived from the ``Style`` of the layer. For each
-    color channel (e.g. ``face_color``), this adds:
+    Everything else is derived from the Style of the layer. For each
+    color channel (e.g. face_color), this adds:
 
-    - ``face_color`` and ``current_face_color`` attributes and events;
-    - a ``face_colorbar`` overlay, shown for quantitative encodings;
-    - a refresh of the encoded values when ``features`` is set;
+    - face_color and current_face_color attributes and events;
+    - a face_colorbar overlay, shown for quantitative encodings;
+    - a refresh of the encoded values when features is set;
     - the deprecated attributes, events and constructor arguments that
-      predate style encodings: ``face_color_mode``, ``face_color_cycle``,
-      ``face_colormap`` and ``face_contrast_limits``.
+      predate style encodings: face_color_mode, face_color_cycle,
+      face_colormap and face_contrast_limits.
 
-    The ``face_color`` constructor argument is also supported, but hidden
-    from the signature in favor of ``style``.
+    The face_color constructor argument is also supported, but hidden
+    from the signature in favor of style.
     Layers can override any of these by defining them in their class.
 
-    Channels that were renamed (e.g. ``edge_color`` to ``border_color``)
-    are listed in ``_legacy_channel_names``: the old names become deprecated
+    Channels that were renamed (e.g. edge_color to border_color)
+    are listed in _legacy_channel_names: the old names become deprecated
     aliases of the attributes, events and constructor arguments, and the
     deprecated ColorManager attributes keep their old names too
-    (e.g. ``edge_colormap``).
+    (e.g. edge_colormap).
 
     Notes
     -----
     Everything related to the deprecated ColorManager API is only kept until
     those deprecations are done, and is marked as such: the deprecated
-    attributes, events and constructor arguments, ``_legacy_style_values``,
-    ``_update_encoding_with_legacy_values``, setting colors from a
-    ColorManager dict, and ``_legacy_channel_names``.
+    attributes, events and constructor arguments, _legacy_style_values,
+    _update_encoding_with_legacy_values, setting colors from a
+    ColorManager dict, and _legacy_channel_names.
     """
 
     Style: ClassVar[type[StyleCollection]]
@@ -220,7 +220,7 @@ class StyledLayerMixin:
         """Recalculate all style values from the current features.
 
         This is only needed after changing feature values in place (e.g.
-        ``layer.features.loc[0, 'class'] = 'b'``), since setting ``features``
+        layer.features.loc[0, 'class'] = 'b'), since setting features
         already refreshes the style.
 
         Parameters
@@ -249,7 +249,7 @@ class StyledLayerMixin:
     def _update_encoding(self, channel: str, **changes: Any) -> ColorEncoding:
         """Returns a new encoding of a channel with the given changes.
 
-        See ``_update_color_encoding`` for how changes are applied.
+        See _update_color_encoding for how changes are applied.
         """
         return _update_color_encoding(
             getattr(self.style, channel),
@@ -261,7 +261,7 @@ class StyledLayerMixin:
     def _update_encoding_with_legacy_values(
         self, channel: str, **changes: Any
     ) -> ColorEncoding:
-        """Like ``_update_encoding``, but also applies the values of deprecated
+        """Like _update_encoding, but also applies the values of deprecated
         attributes that were set for the resulting encoding type.
 
         Only kept until the deprecations of the ColorManager API are done.
@@ -358,7 +358,7 @@ class StyledLayerMixin:
     ) -> None:
         """Sets the colors of a channel for the given elements.
 
-        Like ``_set_current_color``, a constant color becomes manual if needed.
+        Like _set_current_color, a constant color becomes manual if needed.
         Colors derived from features are not changed.
         """
         encoding = getattr(self.style, channel)
@@ -493,8 +493,8 @@ def _deprecated_names(
 ) -> list[str]:
     """Names of the deprecated ColorManager attributes and events of a channel.
 
-    Only channels named like ``face_color`` had them, in the ColorManager API.
-    Renamed channels keep their old names (e.g. ``edge_colormap``).
+    Only channels named like face_color had them, in the ColorManager API.
+    Renamed channels keep their old names (e.g. edge_colormap).
     """
     channel = old_channel or channel
     prefix = _prefix(channel)
@@ -556,6 +556,12 @@ def _color_channel_events(
 def _color_channel_attributes(
     channel: str, old_channel: str | None = None
 ) -> dict[str, property]:
+    """Collect the attributes that the mixin adds for one color channel.
+
+    The channel gets its own color property and colorbar overlay, plus a
+    'current_' alias, and, if the channel was renamed (old_channel), the
+    old names as deprecated aliases.
+    """
     attributes = {
         channel: property(
             lambda self: self._get_colors(channel),
