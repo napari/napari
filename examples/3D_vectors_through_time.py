@@ -100,7 +100,7 @@ viewer.add_vectors(
   length=1,
   features={'disp_norm': lengths_all},
   style={'color': {'feature': 'disp_norm', 'colormap': 'plasma'}},
-  edge_width=3,
+  width=3,
 )
 
 viewer.scene.camera.angles = (0,0,-97)

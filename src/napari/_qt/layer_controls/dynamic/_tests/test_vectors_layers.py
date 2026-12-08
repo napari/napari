@@ -24,11 +24,11 @@ class TestQtWidthSpinBoxControl:
         control = QtWidthSpinBoxControl([vectors])
         qt_wrap.add_control(control)
 
-        assert vectors.edge_width == 1.0
+        assert vectors.width == 1.0
         control.width_spinbox.setValue(2.5)
-        assert vectors.edge_width == 2.5
+        assert vectors.width == 2.5
 
-        vectors.edge_width = 3.0
+        vectors.width = 3.0
         assert control.width_spinbox.value() == 3.0
 
 

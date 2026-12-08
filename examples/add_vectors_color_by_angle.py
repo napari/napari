@@ -47,7 +47,7 @@ features = {
 # add the vectors
 layer = viewer.add_vectors(
     pos,
-    edge_width=3,
+    width=3,
     features=features,
     style={'color': {'feature': 'angle', 'colormap': 'husl'}},
     name='vectors'

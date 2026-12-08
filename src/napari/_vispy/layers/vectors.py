@@ -26,7 +26,7 @@ class VispyVectorsLayer(VispyBaseLayer):
         # Make meshes
         vertices, faces = generate_vector_meshes(
             self.layer._view_data,
-            self.layer.edge_width,
+            self.layer.width,
             self.layer.length,
             self.layer.vector_style,
         )

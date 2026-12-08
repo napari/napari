@@ -402,19 +402,19 @@ def test_blending():
     assert layer.blending == 'opaque'
 
 
-def test_edge_width():
+def test_width():
     """Test setting edge width."""
     np.random.seed(0)
     data = np.random.random((10, 2, 2))
     data[:, 0, :] = 20 * data[:, 0, :]
     layer = Vectors(data)
-    assert layer.edge_width == 1
+    assert layer.width == 1
 
-    layer.edge_width = 2
-    assert layer.edge_width == 2
+    layer.width = 2
+    assert layer.width == 2
 
-    layer = Vectors(data, edge_width=3)
-    assert layer.edge_width == 3
+    layer = Vectors(data, width=3)
+    assert layer.width == 3
 
 
 def test_invalid_color():
@@ -833,3 +833,20 @@ def test_edge_color_is_a_deprecated_alias_of_color():
     with pytest.warns(FutureWarning, match='edge_color'):
         layer.edge_color = 'green'
     assert_colors_equal(layer.color, ['green'] * 3)
+
+
+def test_edge_width_is_a_deprecated_alias_of_width():
+    data = np.random.random((3, 2, 2))
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer = Vectors(data, edge_width=3)
+    assert layer.width == 3
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer.edge_width = 2
+    assert layer.width == 2
+    with pytest.warns(FutureWarning, match='edge_width'):
+        assert layer.edge_width == 2
+    heard = []
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer.events.edge_width.connect(heard.append)
+    layer.width = 4
+    assert heard

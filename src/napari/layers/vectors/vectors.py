@@ -29,7 +29,12 @@ from napari.types import LayerDataType
 from napari.utils.events import Event
 from napari.utils.events.custom_types import Array
 from napari.utils.events.event import WarningEmitter
-from napari.utils.migrations import deprecated_constructor_arg_by_attr
+from napari.utils.events.migrations import deprecation_warning_event
+from napari.utils.migrations import (
+    add_deprecated_property,
+    deprecated_constructor_arg_by_attr,
+    rename_argument,
+)
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -71,8 +76,6 @@ class Vectors(StyledLayerMixin, Layer):
     cache : bool
         Whether slices of out-of-core datasets should be cached upon retrieval.
         Currently, this only applies to dask arrays.
-    edge_width : float
-        Width for all vectors in pixels.
     experimental_clipping_planes : list of dicts, list of ClippingPlane, or ClippingPlaneList
         Each dict defines a clipping plane in 3D in data coordinates.
         Valid dictionary keys are {'position', 'normal', and 'enabled'}.
@@ -126,6 +129,8 @@ class Vectors(StyledLayerMixin, Layer):
         Allowed values are {'line', 'triangle', and 'arrow'}.
     visible : bool
         Whether the layer visual is currently being displayed.
+    width : float
+        Width for all vectors in pixels.
 
     Attributes
     ----------
@@ -141,7 +146,7 @@ class Vectors(StyledLayerMixin, Layer):
     properties : dict {str: array (N,)}, DataFrame
         Properties for each vector. Each property should be an array of length N,
         where N is the number of vectors.
-    edge_width : float
+    width : float
         Width for all vectors in pixels.
     vector_style : VectorStyle
         Determines how vectors are displayed.
@@ -192,6 +197,12 @@ class Vectors(StyledLayerMixin, Layer):
     # If more vectors are present then they are randomly subsampled
     _max_vectors_thumbnail = 1024
 
+    @rename_argument(
+        from_name='edge_width',
+        to_name='width',
+        version='a future version',
+        since_version='0.11.0',
+    )
     @deprecated_constructor_arg_by_attr('out_of_slice_display')
     def __init__(
         self,
@@ -201,7 +212,6 @@ class Vectors(StyledLayerMixin, Layer):
         axis_labels=None,
         blending='translucent',
         cache=True,
-        edge_width=1,
         experimental_clipping_planes=None,
         feature_defaults=None,
         features=None,
@@ -221,6 +231,7 @@ class Vectors(StyledLayerMixin, Layer):
         units=None,
         vector_style='triangle',
         visible=True,
+        width=1,
     ) -> None:
         if ndim is None and scale is not None:
             ndim = len(scale)
@@ -250,7 +261,7 @@ class Vectors(StyledLayerMixin, Layer):
         # events for non-napari calculations
         self.events.add(
             length=Event,
-            edge_width=Event,
+            width=Event,
             vector_style=Event,
             properties=Event,
             out_of_slice_display=WarningEmitter(
@@ -261,10 +272,20 @@ class Vectors(StyledLayerMixin, Layer):
             features=Event,
             feature_defaults=Event,
         )
+        # only kept until the deprecation of edge_width is done
+        edge_width_event = deprecation_warning_event(
+            'layer.events',
+            'edge_width',
+            'width',
+            since_version='0.11.0',
+            version='a future version',
+        )
+        self.events.width.connect(edge_width_event)
+        self.events.add(edge_width=edge_width_event)
 
         # Save the vector style params
         self._vector_style = VectorStyle(vector_style)
-        self._edge_width = edge_width
+        self._width = width
 
         self._length = float(length)
 
@@ -390,7 +411,7 @@ class Vectors(StyledLayerMixin, Layer):
         state.update(
             {
                 'length': self.length,
-                'edge_width': self.edge_width,
+                'width': self.width,
                 'vector_style': self.vector_style,
                 'style': self.style.model_dump(),
                 'data': self.data,
@@ -455,15 +476,15 @@ class Vectors(StyledLayerMixin, Layer):
             self.events.out_of_slice_display()
 
     @property
-    def edge_width(self) -> float:
+    def width(self) -> float:
         """float: Width for all vectors in pixels."""
-        return self._edge_width
+        return self._width
 
-    @edge_width.setter
-    def edge_width(self, edge_width: float) -> None:
-        self._edge_width = edge_width
+    @width.setter
+    def width(self, width: float) -> None:
+        self._width = width
 
-        self.events.edge_width()
+        self.events.width()
         self.refresh(extent=False)
 
     @property
@@ -658,3 +679,9 @@ class _VectorsSlicingState(_LayerSlicingState):
         self._view_indices = indices
         self._view_alphas = alphas
         self._view_data = self.layer.data[np.ix_(list(indices), [0, 1], disp)]
+
+
+# only kept until the deprecation of edge_width is done
+add_deprecated_property(
+    previous_name='edge_width', new_name='width', since_version='0.11.0'
+)(Vectors)
