@@ -6,6 +6,7 @@ from functools import lru_cache
 from threading import Lock
 from typing import (
     TYPE_CHECKING,
+    Any,
     Literal,
     NamedTuple,
     Protocol,
@@ -26,6 +27,7 @@ from napari.utils.colormaps import _accelerated_cmap
 from napari.utils.colormaps.bop_colors import bopd
 from napari.utils.colormaps.colormap import (
     Colormap,
+    ColormapInterpolationMode,
     CyclicLabelColormap,
     DirectLabelColormap,
 )
@@ -35,6 +37,8 @@ from napari.utils.colormaps.vendored.cm import cmap_d
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+    import cmap
 
 # All parsable input color types that a user can provide
 ColorType = Union[list, tuple, np.ndarray, str, Color, ColorArray]
@@ -283,6 +287,73 @@ def _napari_cmap_to_vispy(colormap: Colormap) -> VispyColormap:
     cmap_args.pop('name')
     cmap_args['bad_color'] = cmap_args.pop('nan_color')
     return VispyColormap(**cmap_args)
+
+
+def _napari_colormap_to_cmap(colormap: Colormap) -> 'cmap.Colormap':
+    """Convert a napari colormap to its equivalent cmap colormap.
+
+    The cmap colormap is named after the display name of the napari colormap.
+    """
+    import cmap
+
+    colors = np.asarray(colormap.colors)
+    controls = np.asarray(colormap.controls)
+    interpolation = 'linear'
+    if colormap.interpolation == ColormapInterpolationMode.LINEAR:
+        value: Any = list(zip(controls, colors, strict=True))
+    elif np.allclose(controls, np.linspace(0, 1, len(colors) + 1)):
+        # cmap splits the range in equal bins, one per color
+        value = colors
+        interpolation = 'nearest'
+    else:
+        # bins of any size are steps of a linear colormap, made of two stops
+        # with the same color at the edges of each bin
+        value = [
+            (edge, color)
+            for color, start, stop in zip(
+                colors, controls[:-1], controls[1:], strict=True
+            )
+            for edge in (start, stop)
+        ]
+    return cmap.Colormap(
+        value,
+        name=colormap._display_name or colormap.name,
+        interpolation=interpolation,
+        under=colormap.low_color,
+        over=colormap.high_color,
+        bad=colormap.nan_color,
+    )
+
+
+def _cmap_to_napari_colormap(colormap: 'cmap.Colormap') -> Colormap:
+    """Convert a cmap colormap to its equivalent napari colormap.
+
+    The napari colormap has the same name as the cmap colormap, which includes
+    its namespace (e.g. 'bids:viridis'), so it does not clash with napari's
+    own colormaps.
+    """
+    stops = colormap.color_stops
+    colors = stops.color_array
+    if colormap.interpolation == 'nearest':
+        controls = np.linspace(0, 1, len(colors) + 1)
+        interpolation = ColormapInterpolationMode.ZERO
+    else:
+        controls = np.asarray(stops.stops)
+        interpolation = ColormapInterpolationMode.LINEAR
+
+    def _rgba(color: 'cmap.Color | None') -> np.ndarray | None:
+        return None if color is None else np.asarray(color)
+
+    bad_color = _rgba(colormap.bad_color)
+    return Colormap(
+        colors=colors,
+        controls=controls,
+        interpolation=interpolation,
+        name=colormap.name,
+        low_color=_rgba(colormap.under_color),
+        high_color=_rgba(colormap.over_color),
+        nan_color='transparent' if bad_color is None else bad_color,
+    )
 
 
 def _validate_rgb(colors, *, tolerance=0.0):

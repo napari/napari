@@ -2,9 +2,12 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
+from napari.utils.colormaps import AVAILABLE_COLORMAPS, Colormap
 from napari.utils.colormaps.colormap_utils import (
     CoercedContrastLimits,
+    _cmap_to_napari_colormap,
     _coerce_contrast_limits,
+    _napari_colormap_to_cmap,
     label_colormap,
 )
 
@@ -111,3 +114,45 @@ def test_coerce_contrast_limits_small_values():
     npt.assert_allclose(
         result.contrast_limits, result.coerce_data(np.array(contrast_limits))
     )
+
+
+# values between the edges of the bins of the colormaps below,
+# where both libraries could pick either side
+VALUES = np.linspace(0.01, 0.99, 50)
+
+
+@pytest.mark.parametrize('name', ['gray', 'magma', 'HiLo', 'I Blue'])
+def test_napari_colormap_to_cmap(name):
+    colormap = AVAILABLE_COLORMAPS[name]
+
+    converted = _napari_colormap_to_cmap(colormap)
+
+    assert converted.name == colormap._display_name
+    # cmap evaluates colormaps through a lookup table of 256 colors
+    npt.assert_allclose(converted(VALUES), colormap.map(VALUES), atol=0.01)
+    back = _cmap_to_napari_colormap(converted)
+    npt.assert_allclose(back.map(VALUES), colormap.map(VALUES))
+
+
+def test_napari_colormap_with_bins_to_cmap():
+    colormap = Colormap(
+        colors=['red', 'green', 'blue'],
+        controls=[0, 0.2, 0.9, 1],
+        interpolation='zero',
+    )
+
+    converted = _napari_colormap_to_cmap(colormap)
+
+    npt.assert_allclose(converted(VALUES), colormap.map(VALUES))
+
+
+@pytest.mark.parametrize('name', ['viridis', 'tab10'])
+def test_cmap_to_napari_colormap(name):
+    import cmap
+
+    colormap = cmap.Colormap(name)
+
+    converted = _cmap_to_napari_colormap(colormap)
+
+    assert converted.name == colormap.name
+    npt.assert_allclose(converted.map(VALUES), colormap(VALUES), atol=0.01)

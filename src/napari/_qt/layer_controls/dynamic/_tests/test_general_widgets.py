@@ -22,7 +22,6 @@ from napari._qt.layer_controls.dynamic.widgets.qt_contrast_limits import (
 from napari.layers import Image, Points, Surface
 
 if TYPE_CHECKING:
-    import pytest
     from pytestqt.qtbot import QtBot
 
     from napari._qt.layer_controls.dynamic._tests.conftest import QtWrap
@@ -40,9 +39,10 @@ class TestColormapControl:
         qt_wrap.add_control(control)
 
         assert image.colormap.name == 'gray'
-        assert control.colormap_combobox.currentText() == 'gray'
+        assert control.colormap_combobox.currentColormap().name == 'gray'
 
-        control.colormap_combobox.setCurrentText('magma')
+        combobox = control.colormap_combobox
+        combobox.setCurrentIndex(combobox.findText('magma'))
         assert image.colormap.name == 'magma'
 
     def test_custom_colormap(self, qt_wrap: QtWrap) -> None:
@@ -52,9 +52,10 @@ class TestColormapControl:
 
         # Set a custom colormap
         custom_colormap = '#aa00ff'  # Example custom colormap
-        assert custom_colormap not in control.colormap_combobox._allitems
+        combobox = control.colormap_combobox
+        assert combobox.findText(custom_colormap) == -1
         image.colormap = custom_colormap
-        assert control.colormap_combobox.currentText() == custom_colormap
+        assert combobox.currentColormap().name == custom_colormap
 
     def test_init_with_rgb_image(self, qt_wrap: QtWrap) -> None:
         image = Image(np.zeros((10, 10, 3), dtype=np.uint8), rgb=True)
@@ -68,19 +69,6 @@ class TestColormapControl:
         assert (
             control.colormapWidget.layout().itemAt(0).widget().text() == 'RGB'
         )
-
-    def test_make_colormap_button(
-        self, qt_wrap: QtWrap, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(
-            'napari._qt.utils.get_color', lambda **kwargs: '#005500'
-        )
-        image = Image(np.zeros((10, 10), dtype=np.uint8))
-        control = QtColormapControl([image])
-        qt_wrap.add_control(control)
-
-        control.colorbar_label.click()
-        assert image.colormap.name == '#005500'
 
 
 class TestQtContrastLimitsControl:
