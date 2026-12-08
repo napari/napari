@@ -29,10 +29,12 @@ class QtColormapControl(QtWidgetControlsBase):
 
     Attributes
     ----------
+    colorbar_label : qtpy.QtWidgets.QPushButton
+        Button showing colorbar widget. Also enables selection of custom colormap.
     colormap_combobox : superqt.cmap.QColormapComboBox
         ComboBox controlling current colormap of the layer.
     colormap_picker : napari._qt.widgets.qt_colormap_picker.QtColormapPicker
-        Widget wrapping colormap_combobox.
+        Widget wrapping colorbar_label and colormap_combobox.
     colormapWidget : qtpy.QtWidgets.QWidget
         Widget to wrap combobox and label widgets related with the layer colormap attribute.
     colormap_widget_label : napari._qt.layer_controls.widgets.qt_widget_controls_base.QtWrappedLabel
@@ -53,6 +55,7 @@ class QtColormapControl(QtWidgetControlsBase):
         self.colormap_picker = QtColormapPicker(parent)
         self.colormap_picker.colormap_changed.connect(self.change_color)
         self.colormap_combobox = self.colormap_picker.colormap_combobox
+        self.colorbar_label = self.colormap_picker.colorbar_label
 
         colormap_layout = QHBoxLayout()
         colormap_layout.setContentsMargins(0, 0, 0, 2)

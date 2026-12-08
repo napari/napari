@@ -1,5 +1,6 @@
 import cmap
 import numpy as np
+import pytest
 
 from napari._qt.widgets.qt_colormap_picker import QtColormapPicker
 from napari.utils.colormaps import (
@@ -60,3 +61,16 @@ def test_unregistered_colormap_can_be_picked_again(qtbot):
     colormap = blocker.args[0]
     assert colormap.name == 'not registered'
     np.testing.assert_allclose(colormap.map([0, 1]), custom.map([0, 1]))
+
+
+def test_make_colormap(qtbot, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        'napari._qt.utils.get_color', lambda **kwargs: '#005500'
+    )
+    picker = QtColormapPicker()
+    qtbot.add_widget(picker)
+
+    with qtbot.waitSignal(picker.colormap_changed) as blocker:
+        picker.colorbar_label.click()
+    assert blocker.args[0].name == '#005500'
+    assert picker.colormap_combobox.currentColormap().name == '#005500'

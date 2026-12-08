@@ -22,6 +22,7 @@ from napari._qt.layer_controls.dynamic.widgets.qt_contrast_limits import (
 from napari.layers import Image, Points, Surface
 
 if TYPE_CHECKING:
+    import pytest
     from pytestqt.qtbot import QtBot
 
     from napari._qt.layer_controls.dynamic._tests.conftest import QtWrap
@@ -69,6 +70,19 @@ class TestColormapControl:
         assert (
             control.colormapWidget.layout().itemAt(0).widget().text() == 'RGB'
         )
+
+    def test_make_colormap_button(
+        self, qt_wrap: QtWrap, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            'napari._qt.utils.get_color', lambda **kwargs: '#005500'
+        )
+        image = Image(np.zeros((10, 10), dtype=np.uint8))
+        control = QtColormapControl([image])
+        qt_wrap.add_control(control)
+
+        control.colorbar_label.click()
+        assert image.colormap.name == '#005500'
 
 
 class TestQtContrastLimitsControl:

@@ -3,7 +3,7 @@ import os
 import numpy as np
 import pytest
 from qtpy.QtCore import Qt
-from qtpy.QtWidgets import QPushButton
+from qtpy.QtWidgets import QApplication, QColorDialog, QPushButton
 
 from napari._qt.layer_controls.qt_image_controls_base import (
     QtBaseImageControls,
@@ -223,3 +223,21 @@ def test_blending_opacity_slider(qtbot):
     layer.blending = 'additive'
     assert layer.blending == 'additive'
     assert qtctrl._opacity_blending_controls.opacity_slider.isEnabled()
+
+
+@pytest.mark.parametrize('layer', [Image(_IMAGE), Surface(_SURF)])
+def test_custom_colormap(qtbot, layer):
+    """Test whether colormap button does anything."""
+    qtctrl = QtBaseImageControls(layer)
+
+    # check widget popup
+    assert isinstance(qtctrl._colormap_control.colorbar_label, QPushButton), (
+        'Colorbar button not found'
+    )
+    qtbot.mouseRelease(
+        qtctrl._colormap_control.colorbar_label, Qt.MouseButton.LeftButton
+    )
+    # close still open popup widgets
+    for widget in QApplication.topLevelWidgets():
+        if isinstance(widget, QColorDialog):
+            widget.close()
