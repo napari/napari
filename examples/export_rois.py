@@ -29,48 +29,29 @@ viewer = napari.Viewer()
 img_layer = viewer.add_image(data.lily(), name='lily', channel_axis=2)
 
 # Rectangular shapes encapsulating rois for the lily data
-rois = [
-    np.array(
-        [
-            [149.38401138, 61.80004348],
-            [149.38401138, 281.95358131],
-            [364.2538643, 281.95358131],
-            [364.2538643, 61.80004348],
-        ]
-    ),
-    np.array(
-        [
-            [316.70070013, 346.23841435],
-            [316.70070013, 660.61766637],
-            [673.34943141, 660.61766637],
-            [673.34943141, 346.23841435],
-        ]
-    ),
-    np.array(
-        [
-            [579.12371722, 16.88872176],
-            [579.12371722, 176.27988315],
-            [768.45575975, 176.27988315],
-            [768.45575975, 16.88872176],
-        ]
-    ),
-    np.array(
-        [
-            [43.42954911, 445.29831816],
-            [43.42954911, 871.04161258],
-            [285.58890617, 871.04161258],
-            [285.58890617, 445.29831816],
-        ]
-    ),
-]
+rois = [np.array([[149.38401138,  61.80004348],
+        [149.38401138, 281.95358131],
+        [364.2538643 , 281.95358131],
+        [364.2538643 ,  61.80004348]]),
+ np.array([[316.70070013, 346.23841435],
+        [316.70070013, 660.61766637],
+        [673.34943141, 660.61766637],
+        [673.34943141, 346.23841435]]),
+ np.array([[579.12371722,  16.88872176],
+        [579.12371722, 176.27988315],
+        [768.45575975, 176.27988315],
+        [768.45575975,  16.88872176]]),
+ np.array([[ 43.42954911, 445.29831816],
+        [ 43.42954911, 871.04161258],
+        [285.58890617, 871.04161258],
+        [285.58890617, 445.29831816]])]
 
 # Add lily rois to the viewer for visualization purposes, not required for exporting roi screenshots.
 roi_layer = viewer.add_shapes(
-    rois,  # in case of a shapes layer containing rectangular rois, pass on layer.data directly.
+    rois, # in case of a shapes layer containing rectangular rois, pass on layer.data directly.
     border_width=10,
-    border_color='green',  # Optionally, set to [(0, 0, 0, 0)] * 4 to prevent border color from showing in screenshots.
-    face_color=[(0, 0, 0, 0)]
-    * 4,  # We do not want the face color to show up in the screenshots
+    border_color='green', # Optionally, set to [(0, 0, 0, 0)] * 4 to prevent edge color from showing in screenshots.
+    face_color=[(0, 0, 0, 0)] * 4, # We do not want the face color to show up in the screenshots
     shape_type='rectangle',
     name='rois',
 )
@@ -88,7 +69,8 @@ screenshot_rois = viewer.export_rois(rois)
 # viewer.export_rois(rois, paths=['first_roi.png', 'second_roi.png', 'third_roi.png', 'fourth_roi.png'])
 
 # Also take scaled roi screenshots.
-screenshot_rois_scaled = viewer.export_rois(rois, scale=2)
+screenshot_rois_scaled = viewer.export_rois(rois, scale=2
+                                     )
 viewer.layers.select_all()
 viewer.layers.toggle_selected_visibility()
 for index, roi in enumerate(screenshot_rois):

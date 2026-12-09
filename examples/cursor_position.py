@@ -12,9 +12,10 @@ import numpy as np
 import napari
 
 viewer = napari.Viewer()
-image = np.array(
-    [[1, 0, 0, 1], [0, 0, 1, 1], [1, 0, 3, 0], [0, 2, 0, 0]], dtype=int
-)
+image = np.array([[1, 0, 0, 1],
+                  [0, 0, 1, 1],
+                  [1, 0, 3, 0],
+                  [0, 2, 0, 0]], dtype=int)
 
 viewer.add_labels(image)
 
