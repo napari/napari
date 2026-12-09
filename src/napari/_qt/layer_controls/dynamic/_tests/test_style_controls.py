@@ -96,6 +96,30 @@ def test_mismatched_layers(qt_wrap: QtWrap, layer: StyledLayer):
     assert not widget.edit_button.isEnabled()
 
 
+def test_identical_layers_are_not_mixed(qt_wrap: QtWrap, layer: StyledLayer):
+    control = qt_wrap.add_control(
+        QtStyleControl([layer, StyledLayer(features=FEATURES)])
+    )
+    widget = control.channel_widgets['face_color']
+
+    assert widget._stack.currentWidget() is widget.color_edit
+    assert widget.preview.text() != 'mixed'
+
+
+def test_feature_pick_clears_mixed(qt_wrap: QtWrap, layer: StyledLayer):
+    other = StyledLayer(features=FEATURES, face_color='value')
+    control = qt_wrap.add_control(QtStyleControl([layer, other]))
+    widget = control.channel_widgets['face_color']
+
+    assert widget.preview.text() == 'mixed'
+
+    widget.feature_combobox.textActivated.emit('kind')
+    assert layer.style.face_color.encoding_type == 'nominal'
+    assert other.style.face_color.encoding_type == 'nominal'
+    assert widget.feature_combobox.currentText() == 'kind'
+    assert widget.preview.text() != 'mixed'
+
+
 def test_editor_fields_follow_the_encoding_type(qtbot, layer: StyledLayer):
     layer.face_color = 'value'
     editor = QtColorEncodingEditor([layer], 'face_color', None)
