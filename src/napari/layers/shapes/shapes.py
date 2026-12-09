@@ -212,6 +212,10 @@ class Shapes(StyledLayerMixin, Layer):
         Border color of the next added shape and of the selected shapes.
     current_face_color : str
         Face color of the next added shape and of the selected shapes.
+    border_colorbar : ColorBarOverlay
+        Colorbar of the border color encoding.
+    face_colorbar : ColorBarOverlay
+        Colorbar of the face color encoding.
     selected_data : set
         List of currently selected shapes.
     nshapes : int
@@ -840,12 +844,12 @@ class Shapes(StyledLayerMixin, Layer):
 
     @property
     def border_colorbar(self):
-        """ColorBarOverlay: colorbar of the border color encoding."""
+        """The colorbar associated with this layer's border color encoding."""
         return self._overlays['border_colorbar']
 
     @property
     def face_colorbar(self):
-        """ColorBarOverlay: colorbar of the face color encoding."""
+        """The colorbar associated with this layer's face color encoding."""
         return self._overlays['face_colorbar']
 
     @property
