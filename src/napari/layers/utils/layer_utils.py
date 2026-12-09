@@ -1344,7 +1344,7 @@ def _unique_element(array: Array) -> Any | None:
             return el
         return None
     # coerce to array to ensure elementwise comparison
-    values = np.asarray(array, copy=False)
+    values = np.asarray(array)
     if np.any(values[1:] != el):
         return None
     return el
