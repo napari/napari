@@ -8,6 +8,9 @@ from napari.utils.color import ColorValue
 class ColorBarOverlay(CanvasOverlay):
     """ColorBar legend overlay.
 
+    Displays a gradient for contintuous colormaps, or a legend
+    of color swatches for categorical colormaps.
+
     Attributes
     ----------
     color : ColorValue | None

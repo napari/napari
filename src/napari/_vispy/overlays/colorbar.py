@@ -27,7 +27,6 @@ if TYPE_CHECKING:
     from napari.layers.utils.color_manager import ColorManager
     from napari.utils.colormaps import Colormap
 
-"""The most rows of a legend of categories, so it does not fill the canvas."""
 MAX_LEGEND_ROWS = 20
 
 
@@ -102,10 +101,6 @@ class StyleChannelWrapper:
         return getattr(self.layer.style, self.channel).encoding_type
 
     @property
-    def _quantitative(self) -> bool:
-        return self._encoding_type == ColorEncodingType.QUANTITATIVE
-
-    @property
     def has_legend(self) -> bool:
         # other encodings do not map features to colors through a colormap
         return self._encoding_type in (
@@ -135,7 +130,7 @@ class StyleChannelWrapper:
     @property
     def contrast_limits(self) -> tuple[float, float] | None:
         # only quantitative encodings have a colorbar
-        if not self._quantitative:
+        if self._encoding_type != ColorEncodingType.QUANTITATIVE:
             return None
         encoding = getattr(self.layer.style, self.channel)
         if encoding.contrast_limits is not None:
@@ -155,7 +150,7 @@ class StyleChannelWrapper:
     @property
     def colormap(self) -> Colormap:
         # categorical colormap not yet supported
-        if not self._quantitative:
+        if self._encoding_type != ColorEncodingType.QUANTITATIVE:
             return ensure_colormap('gray')
         return getattr(self.layer.style, self.channel).colormap
 
@@ -180,8 +175,7 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
         )
         self.x_size = 50
         self.y_size = 250
-        # labels and colors of the categories, when shown instead of the
-        # gradient colorbar; decides which visual path the events update
+        # labels and colors of the categorical colormap
         self._categories: tuple[list[str], npt.NDArray] | None = None
 
         self.source_wrapper: (
@@ -220,10 +214,10 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
 
         self.overlay.events.size.connect(self._on_size_change)
         self.overlay.events.tick_length.connect(self._on_colorbar_style)
-        self.overlay.events.box.connect(self._on_colorbar_style)
-        self.overlay.events.box_color.connect(self._on_colorbar_style)
         self.overlay.events.color.connect(self._on_style_change)
         self.overlay.events.font_size.connect(self._on_font_size_change)
+        self.overlay.events.box.connect(self._on_colorbar_style)
+        self.overlay.events.box_color.connect(self._on_colorbar_style)
 
         self.viewer.canvas.events.background_color.connect(
             self._on_data_change
@@ -249,6 +243,10 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
             else self._default_font_size
         )
 
+    def _should_be_visible(self) -> bool:
+        # e.g. a constant color encoding has nothing to show
+        return super()._should_be_visible() and self.source_wrapper.has_legend
+
     def _on_visible_change(self) -> None:
         super()._on_visible_change()
         if self.node.visible:
@@ -256,23 +254,18 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
             # invisible
             self._refresh_active()
 
-    def _should_be_visible(self) -> bool:
-        # e.g. a constant color encoding has nothing to show
-        return super()._should_be_visible() and self.source_wrapper.has_legend
-
-    def _on_data_change(self) -> None:
-        """Switch between the gradient colorbar and the legend of categories,
-        and update the one that is shown."""
-        self._categories = self.source_wrapper.categories
-        self.node.show_categories(self._categories is not None)
-        self._on_visible_change()
-
     def _refresh_active(self) -> None:
         """Update the visuals of the gradient or of the legend of categories."""
         if self._categories is not None:
             self._update_categories()
         else:
             self._update_colorbar()
+
+    def _on_data_change(self) -> None:
+        """Switch between colorbar and categories if needed and update."""
+        self._categories = self.source_wrapper.categories
+        self.node.show_categories(self._categories is not None)
+        self._on_visible_change()
 
     def _update_colorbar(self) -> None:
         """Update the gradient colorbar and its ticks."""
@@ -286,8 +279,7 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
         self._on_colorbar_style()
 
     def _update_colorbar_style(self) -> None:
-        """Update the colors and font of the gradient colorbar, and lay it
-        out with the tick text."""
+        """Update the colors and font of the colorbar."""
         clim = self.source_wrapper.contrast_limits
         if clim is None:
             return
@@ -309,7 +301,7 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
         self._on_position_change()
 
     def _update_categories(self) -> None:
-        """Update the legend of categories, which spans the overlay size."""
+        """Update the legend of categories."""
         categories = self._categories
         assert categories is not None
         labels, colors = categories
@@ -318,7 +310,7 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
             colors=colors,
             size=self.overlay.size,
             font_size=self._font_size,
-            color=self._color,
+            foreground_color=self._color,
         )
         # the labels are not part of the size, only the swatches are
         if labels:

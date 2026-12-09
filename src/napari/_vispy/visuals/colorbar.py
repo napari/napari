@@ -19,13 +19,10 @@ if TYPE_CHECKING:
 
 
 class ColorBar(Node):
-    """A colorbar, which shows either a gradient with ticks, for continuous
-    colormaps, or a legend of colored swatches with labels, for categories.
+    """A colorbar/color legend visual.
 
-    The two visuals are entirely separate paths: which one is shown is
-    switched by show_categories, and the data of one is set by the
-    corresponding set_* method.
-    """
+    Shows either a gradient with ticks for continuous colormaps or a legend
+    of colored swatches with labels for categorical colormaps."""
 
     _box_data = np.array(
         [
@@ -69,7 +66,7 @@ class ColorBar(Node):
         )
         self.box.transform = STTransform()
 
-        # visuals of the legend of categories
+        # swatches and labels for the categorical data
         self.swatches = Mesh(parent=self)
         self.swatch_borders = Line(
             connect='segments',
@@ -122,14 +119,14 @@ class ColorBar(Node):
         colors: npt.NDArray,
         size: tuple[float, float],
         font_size: float,
-        color: ColorValue,
+        foreground_color: ColorValue,
     ) -> None:
-        """Show a legend of categories instead of the gradient.
+        """Show a legend of categories.
 
-        The rows of the legend, and the swatches in them, span `size` in
-        pixels (width, height). The labels are drawn to the right of the
-        swatches and are not part of the size. Labels in excess of the
-        colors get no swatch (e.g. to say that some are not shown).
+        To use up similar space as the gradient, the swatches span the
+        given size. Labels are written on the side.
+        Swatches go only up to a max (determined by the MAX_LEGEND_ROWS),
+        after which they are elided.
         """
         if not labels:
             # show nothing, rather than visuals without data
@@ -167,9 +164,12 @@ class ColorBar(Node):
             faces=faces,
             face_colors=np.concatenate([colors, colors]),
         )
-        # each swatch is outlined with its 4 sides, so dark ones are visible
+
+        # borders to make sure the swatches are visible
         sides = corners[:, [0, 1, 1, 2, 2, 3, 3, 0]]
-        self.swatch_borders.set_data(pos=sides.reshape(-1, 2), color=color)
+        self.swatch_borders.set_data(
+            pos=sides.reshape(-1, 2), color=foreground_color
+        )
 
         margin = x_size * 0.2
         self.labels.font_size = font_size
@@ -177,7 +177,7 @@ class ColorBar(Node):
         self.labels.pos = np.stack(
             [np.full(n_rows, x_size + margin), centers], axis=1
         )
-        self.labels.color = color
+        self.labels.color = foreground_color
 
     def set_cmap(self, cmap: VispyColormap) -> None:
         self.img.cmap = cmap
