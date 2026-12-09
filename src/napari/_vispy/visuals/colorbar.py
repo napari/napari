@@ -21,6 +21,10 @@ if TYPE_CHECKING:
 class ColorBar(Node):
     """A colorbar, which shows either a gradient with ticks, for continuous
     colormaps, or a legend of colored swatches with labels, for categories.
+
+    The two visuals are entirely separate paths: which one is shown is
+    switched by show_categories, and the data of one is set by the
+    corresponding set_* method.
     """
 
     _box_data = np.array(
@@ -84,6 +88,7 @@ class ColorBar(Node):
         self._texture_size = 250
         self._text_vertices_size = (0, 0)
         self.set_data_and_clim()
+        self.show_categories(False)
 
     def set_data_and_clim(
         self,
@@ -103,49 +108,49 @@ class ColorBar(Node):
 
         self.img.set_data(gradient.astype(dtype))
         self.img.clim = clim
-        self._show_categories(False)
 
-    def _show_categories(self, show: bool) -> None:
+    def show_categories(self, show: bool) -> None:
+        """Switch between the gradient colorbar and the legend of categories."""
         for visual in (self.img, self.box, self.ticks):
             visual.visible = not show
         for visual in (self.swatches, self.swatch_borders, self.labels):
             visual.visible = show
 
-    def set_categories_and_get_size(
+    def set_categories(
         self,
         labels: list[str],
         colors: npt.NDArray,
+        size: tuple[float, float],
         font_size: float,
         color: ColorValue,
-    ) -> tuple[float, float]:
+    ) -> None:
         """Show a legend of categories instead of the gradient.
 
-        Each row has a swatch of the given color and a label. Labels in excess
-        of the colors get no swatch (e.g. to say that some are not shown).
-
-        Returns the size of the legend in pixels (width, height).
+        The rows of the legend, and the swatches in them, span `size` in
+        pixels (width, height). The labels are drawn to the right of the
+        swatches and are not part of the size. Labels in excess of the
+        colors get no swatch (e.g. to say that some are not shown).
         """
-        self._show_categories(True)
         if not labels:
             # show nothing, rather than visuals without data
             for visual in (self.swatches, self.swatch_borders, self.labels):
                 visual.visible = False
-            return 0, 0
+            return
 
-        self.labels.font_size = font_size
-        row_height = self.labels.get_line_height()
-        swatch_size = row_height * 0.8
-        centers = (np.arange(len(labels)) + 0.5) * row_height
+        x_size, y_size = size
+        n_rows = len(labels)
+        row_height = y_size / n_rows
+        centers = (np.arange(n_rows) + 0.5) * row_height
 
-        # a square swatch per color, centered on its row
+        # a swatch spanning the row width and height, per color
         n_colors = len(colors)
-        top = centers[:n_colors] - swatch_size / 2
-        bottom = top + swatch_size
+        top = centers[:n_colors] - row_height / 2
+        bottom = top + row_height
         corners = np.stack(
             [
                 np.stack([np.zeros(n_colors), top], axis=1),
-                np.stack([np.full(n_colors, swatch_size), top], axis=1),
-                np.stack([np.full(n_colors, swatch_size), bottom], axis=1),
+                np.stack([np.full(n_colors, x_size), top], axis=1),
+                np.stack([np.full(n_colors, x_size), bottom], axis=1),
                 np.stack([np.zeros(n_colors), bottom], axis=1),
             ],
             axis=1,
@@ -166,15 +171,13 @@ class ColorBar(Node):
         sides = corners[:, [0, 1, 1, 2, 2, 3, 3, 0]]
         self.swatch_borders.set_data(pos=sides.reshape(-1, 2), color=color)
 
-        margin = row_height * 0.4
+        margin = x_size * 0.2
+        self.labels.font_size = font_size
         self.labels.text = labels
         self.labels.pos = np.stack(
-            [np.full(len(labels), swatch_size + margin), centers], axis=1
+            [np.full(n_rows, x_size + margin), centers], axis=1
         )
         self.labels.color = color
-
-        text_width, _ = self.labels.get_width_height()
-        return swatch_size + margin + text_width, row_height * len(labels)
 
     def set_cmap(self, cmap: VispyColormap) -> None:
         self.img.cmap = cmap

@@ -92,9 +92,14 @@ def test_colorbar_overlay_shows_the_encoding():
 
     assert node.visible
     assert not node.img.visible
+    assert not node.box.visible
+    assert not node.ticks.visible
     assert node.labels.visible
     assert node.labels.text == ['b', 'a', 'nan']
-    assert vispy_overlay.y_size > 0
+    # the legend spans the overlay size, without counting the labels
+    size = layer._overlays['face_colorbar'].size
+    assert (vispy_overlay.x_size, vispy_overlay.y_size) == size
+    assert node.labels.pos[0, 0] > size[0]
 
     # new features update the legend
     layer.features = {'kind': ['c', 'c', 'c', 'c']}

@@ -162,6 +162,7 @@ class StyleChannelWrapper:
 
 class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
     overlay: ColorBarOverlay
+    node: ColorBar
     # these have to be listed directly cause python doesn't have type intersections
     # (something like Layer & StyledLayerMixin)
     layer: Image | Surface | Points
@@ -179,6 +180,9 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
         )
         self.x_size = 50
         self.y_size = 250
+        # labels and colors of the categories, when shown instead of the
+        # gradient colorbar; decides which visual path the events update
+        self._categories: tuple[list[str], npt.NDArray] | None = None
 
         self.source_wrapper: (
             IntensityLayerWrapper | ColorManagerWrapper | StyleChannelWrapper
@@ -215,11 +219,11 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
             self.layer.events.gamma.connect(self._on_gamma_change)
 
         self.overlay.events.size.connect(self._on_size_change)
-        self.overlay.events.tick_length.connect(self._on_ticks_change)
-        self.overlay.events.font_size.connect(self._on_ticks_change)
-        self.overlay.events.box.connect(self._on_ticks_change)
-        self.overlay.events.box_color.connect(self._on_ticks_change)
-        self.overlay.events.color.connect(self._on_ticks_change)
+        self.overlay.events.tick_length.connect(self._on_colorbar_style)
+        self.overlay.events.box.connect(self._on_colorbar_style)
+        self.overlay.events.box_color.connect(self._on_colorbar_style)
+        self.overlay.events.color.connect(self._on_style_change)
+        self.overlay.events.font_size.connect(self._on_font_size_change)
 
         self.viewer.canvas.events.background_color.connect(
             self._on_data_change
@@ -229,94 +233,127 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
 
         self._on_data_change()
 
+    @property
+    def _color(self) -> Any:
+        return (
+            self.overlay.color
+            if self.overlay.color is not None
+            else self._get_fgcolor()
+        )
+
+    @property
+    def _font_size(self) -> Any:
+        return (
+            self.overlay.font_size
+            if self.overlay.font_size is not None
+            else self._default_font_size
+        )
+
     def _on_visible_change(self) -> None:
         super()._on_visible_change()
-        # necessary to update outdated values since we skip updating when
-        # invisible
-        self._on_gamma_change()
-        self._on_ticks_change()
+        if self.node.visible:
+            # necessary to update outdated values since we skip updating when
+            # invisible
+            self._refresh_active()
 
     def _should_be_visible(self) -> bool:
         # e.g. a constant color encoding has nothing to show
         return super()._should_be_visible() and self.source_wrapper.has_legend
 
     def _on_data_change(self) -> None:
-        # this also lays out the legend of categories, if any
+        """Switch between the gradient colorbar and the legend of categories,
+        and update the one that is shown."""
+        self._categories = self.source_wrapper.categories
+        self.node.show_categories(self._categories is not None)
         self._on_visible_change()
+
+    def _refresh_active(self) -> None:
+        """Update the visuals of the gradient or of the legend of categories."""
+        if self._categories is not None:
+            self._update_categories()
+        else:
+            self._update_colorbar()
+
+    def _update_colorbar(self) -> None:
+        """Update the gradient colorbar and its ticks."""
+        self._on_gamma_change()
         clim = self.source_wrapper.contrast_limits
-        # everywhere else we make sure to not update things when invisible
-        if self.node.visible and clim is not None:
+        if clim is not None:
             self.node.set_data_and_clim(
                 clim=_coerce_contrast_limits(clim).contrast_limits,
                 dtype=self.source_wrapper.dtype,
             )
+        self._on_colorbar_style()
+
+    def _update_colorbar_style(self) -> None:
+        """Update the colors and font of the gradient colorbar, and lay it
+        out with the tick text."""
+        clim = self.source_wrapper.contrast_limits
+        if clim is None:
+            return
+
+        text_width, line_height = self.node.set_ticks_and_get_text_size(
+            tick_length=self.overlay.tick_length,
+            font_size=self._font_size,
+            clim=_coerce_contrast_limits(clim).contrast_limits,
+            color=self._color,
+        )
+
+        # Calculate proper layout with explicit spacing constants
+        self.x_size = (
+            self.overlay.size[0]  # Colorbar width
+            + self.overlay.tick_length  # Tick marks length
+            + text_width  # Text width with margins
+        )
+        self.y_size = self.overlay.size[1] + line_height / 2
+        self._on_position_change()
+
+    def _update_categories(self) -> None:
+        """Update the legend of categories, which spans the overlay size."""
+        categories = self._categories
+        assert categories is not None
+        labels, colors = categories
+        self.node.set_categories(
+            labels=labels,
+            colors=colors,
+            size=self.overlay.size,
+            font_size=self._font_size,
+            color=self._color,
+        )
+        # the labels are not part of the size, only the swatches are
+        if labels:
+            self.x_size, self.y_size = self.overlay.size
+        else:
+            self.x_size = self.y_size = 0
+        self._on_position_change()
 
     def _on_gamma_change(self) -> None:
         if self.node.visible:
             self.node.set_gamma(self.source_wrapper.gamma)
 
     def _on_colormap_change(self) -> None:
+        if self._categories is not None:
+            return
         colormap = self.source_wrapper.colormap
         self.node.set_cmap(_napari_cmap_to_vispy(colormap))
 
     def _on_size_change(self) -> None:
         self.node.set_size(self.overlay.size)
-        self._on_ticks_change()
+        self._on_style_change()
 
     def _on_font_size_change(self) -> None:
         # this reroute needs to exist cause the base class uses
         # _on_font_size_change as well to connect to the settings
-        self._on_ticks_change()
+        self._on_style_change()
 
-    def _on_ticks_change(self) -> None:
-        # set color to the negative of theme background.
-        # the reason for using the `as_hex` here is to avoid
-        # `UserWarning` which is emitted when RGB values are above 1
-        if not self.node.visible:
-            return
+    def _on_colorbar_style(self) -> None:
+        if self.node.visible and self._categories is None:
+            self._update_colorbar_style()
 
-        color = self.overlay.color
-
-        if self.overlay.color is not None:
-            color = self.overlay.color
-        else:
-            color = self._get_fgcolor()
-
-        font_size = (
-            self.overlay.font_size
-            if self.overlay.font_size is not None
-            else self._default_font_size
-        )
-
-        categories = self.source_wrapper.categories
-        clim = self.source_wrapper.contrast_limits
-        if categories is not None:
-            labels, colors = categories
-            self.x_size, self.y_size = self.node.set_categories_and_get_size(
-                labels=labels,
-                colors=colors,
-                font_size=font_size,
-                color=color,
-            )
-        elif clim is not None:
-            text_width, line_height = self.node.set_ticks_and_get_text_size(
-                tick_length=self.overlay.tick_length,
-                font_size=font_size,
-                clim=_coerce_contrast_limits(clim).contrast_limits,
-                color=color,
-            )
-
-            # Calculate proper layout with explicit spacing constants
-            self.x_size = (
-                self.overlay.size[0]  # Colorbar width
-                + self.overlay.tick_length  # Tick marks length
-                + text_width  # Text width with margins
-            )
-            self.y_size = self.overlay.size[1] + line_height / 2
-        else:
-            return
-
-        self._on_position_change()
+    def _on_style_change(self) -> None:
+        # update the visual style of whichever of the two is currently shown
+        if self.node.visible:
+            self._refresh_active()
 
     def reset(self) -> None:
         super().reset()
