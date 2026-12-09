@@ -113,31 +113,38 @@ class ColorBar(Node):
         for visual in (self.swatches, self.swatch_borders, self.labels):
             visual.visible = show
 
-    def set_categories(
+    def set_categories_and_get_text_size(
         self,
         labels: list[str],
         colors: npt.NDArray,
         size: tuple[float, float],
         font_size: float,
         foreground_color: ColorValue,
-    ) -> None:
+    ) -> tuple[float, float]:
         """Show a legend of categories.
 
         To use up similar space as the gradient, the swatches span the
         given size. Labels are written on the side.
         Swatches go only up to a max (determined by the MAX_LEGEND_ROWS),
         after which they are elided.
+
+        Returns the width of the labels, and their line height, so the
+        overlay extents can include them.
         """
         if not labels:
             # show nothing, rather than visuals without data
             for visual in (self.swatches, self.swatch_borders, self.labels):
                 visual.visible = False
-            return
+            return 0.0, 0.0
 
         x_size, y_size = size
         n_rows = len(labels)
         row_height = y_size / n_rows
-        centers = (np.arange(n_rows) + 0.5) * row_height
+        self.labels.font_size = font_size
+        text_height = self.labels.get_line_height()
+        # shift everything down by half the text height, so labels taller
+        # than the rows do not spill off the top
+        centers = (np.arange(n_rows) + 0.5) * row_height + text_height / 2
 
         # a swatch spanning the row width and height, per color
         n_colors = len(colors)
@@ -172,12 +179,14 @@ class ColorBar(Node):
         )
 
         margin = x_size * 0.2
-        self.labels.font_size = font_size
         self.labels.text = labels
         self.labels.pos = np.stack(
             [np.full(n_rows, x_size + margin), centers], axis=1
         )
         self.labels.color = foreground_color
+
+        width, _ = self.labels.get_width_height()
+        return width + margin, text_height
 
     def set_cmap(self, cmap: VispyColormap) -> None:
         self.img.cmap = cmap

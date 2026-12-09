@@ -6,11 +6,13 @@ import numpy as np
 
 from napari._vispy.overlays.base import LayerOverlayMixin, VispyCanvasOverlay
 from napari._vispy.visuals.colorbar import ColorBar
+from napari.layers import Labels
 from napari.layers.utils.color_encoding import (
     ColorEncodingType,
     _calculate_contrast_limits,
 )
 from napari.utils.colormaps import ensure_colormap
+from napari.utils.colormaps.colormap import DirectLabelColormap
 from napari.utils.colormaps.colormap_utils import (
     _coerce_contrast_limits,
     _napari_cmap_to_vispy,
@@ -155,12 +157,69 @@ class StyleChannelWrapper:
         return getattr(self.layer.style, self.channel).colormap
 
 
+class LabelsColormapWrapper:
+    def __init__(self, layer: Labels) -> None:
+        self.layer = layer
+
+    @property
+    def _label_values(self) -> list[int]:
+        colormap = self.layer.colormap
+        if not isinstance(colormap, DirectLabelColormap):
+            return []
+        return [
+            label
+            for label in colormap.color_dict
+            if label is not None and label != colormap.background_value
+        ]
+
+    @property
+    def has_legend(self) -> bool:
+        return isinstance(self.layer.colormap, DirectLabelColormap)
+
+    @property
+    def categories(self) -> tuple[list[str], npt.NDArray] | None:
+        if not self.has_legend:
+            return None
+        values = self._label_values
+        colormap = self.layer.colormap
+        if len(values) > MAX_LEGEND_ROWS:
+            shown = values[: MAX_LEGEND_ROWS - 1]
+            more = f'… and {len(values) - len(shown)} more'
+        else:
+            shown = values
+            more = None
+
+        # ignore the selection so the colors are as set
+        palette = colormap._cmap_without_selection()
+        colors = palette.map(np.asarray(shown, dtype=int))
+        labels = [str(value) for value in shown]
+        if more:
+            labels.append(more)
+        return labels, colors
+
+    @property
+    def contrast_limits(self) -> tuple[float, float] | None:
+        return None
+
+    @property
+    def dtype(self) -> DTypeLike:
+        return np.float32
+
+    @property
+    def gamma(self) -> float:
+        return 1
+
+    @property
+    def colormap(self) -> Colormap:
+        return self.layer.colormap
+
+
 class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
     overlay: ColorBarOverlay
     node: ColorBar
     # these have to be listed directly cause python doesn't have type intersections
     # (something like Layer & StyledLayerMixin)
-    layer: Image | Surface | Points
+    layer: Image | Surface | Points | Labels
 
     def __init__(
         self,
@@ -179,7 +238,10 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
         self._categories: tuple[list[str], npt.NDArray] | None = None
 
         self.source_wrapper: (
-            IntensityLayerWrapper | ColorManagerWrapper | StyleChannelWrapper
+            IntensityLayerWrapper
+            | ColorManagerWrapper
+            | StyleChannelWrapper
+            | LabelsColormapWrapper
         )
         if self.overlay.colormanager_attribute is not None:
             color_manager = getattr(
@@ -203,6 +265,9 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
             channel_event.connect(self._on_colormap_change)
             # contrast limits may be computed from the features
             self.layer.events.features.connect(self._on_data_change)
+        elif isinstance(self.layer, Labels):
+            self.source_wrapper = LabelsColormapWrapper(self.layer)
+            self.layer.events.colormap.connect(self._on_data_change)
         else:
             self.source_wrapper = IntensityLayerWrapper(
                 cast('Image | Surface', self.layer)
@@ -305,16 +370,18 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
         categories = self._categories
         assert categories is not None
         labels, colors = categories
-        self.node.set_categories(
+        labels_width, text_height = self.node.set_categories_and_get_text_size(
             labels=labels,
             colors=colors,
             size=self.overlay.size,
             font_size=self._font_size,
             foreground_color=self._color,
         )
-        # the labels are not part of the size, only the swatches are
+
+        # the swatches span the overlay size, the labels extend to the right
         if labels:
-            self.x_size, self.y_size = self.overlay.size
+            self.x_size = self.overlay.size[0] + labels_width
+            self.y_size = self.overlay.size[1] + text_height
         else:
             self.x_size = self.y_size = 0
         self._on_position_change()
