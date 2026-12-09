@@ -146,6 +146,12 @@ class Vectors(StyledLayerMixin, Layer):
     properties : dict {str: array (N,)}, DataFrame
         Properties for each vector. Each property should be an array of length N,
         where N is the number of vectors.
+    color : (N, 4) array
+        Color of each vector. Can be set to anything accepted by style.color,
+        or to a feature name to color by.
+    current_color : str
+        Color of the next vector to be added or the currently selected
+        vectors.
     width : float
         Width for all vectors in pixels.
     vector_style : VectorStyle
@@ -161,6 +167,8 @@ class Vectors(StyledLayerMixin, Layer):
         Multiplicative factor on projections for length of all vectors.
     style : Vectors.Style
         Encoding of the color of the vectors.
+    colorbar : ColorBarOverlay
+        Colorbar of the color encoding.
     units: tuple of pint.Unit
         Units of the layer data in world coordinates.
 
@@ -522,7 +530,7 @@ class Vectors(StyledLayerMixin, Layer):
 
     @property
     def colorbar(self):
-        """ColorBarOverlay: colorbar of the color encoding."""
+        """The colorbar associated with this layer's color encoding."""
         return self._overlays['colorbar']
 
     @property
