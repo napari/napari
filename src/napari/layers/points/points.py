@@ -216,6 +216,12 @@ class Points(StyledLayerMixin, Layer):
         Width of the marker borders in pixels for all points
     border_width_is_relative : bool
         If enabled, border_width is interpreted as a fraction of the point size.
+    border_color : (N, 4) array
+        Color of the marker borders. Can be set to anything accepted by
+        style.border_color, or to a feature name to color by.
+    face_color : (N, 4) array
+        Color of the markers. Can be set to anything accepted by
+        style.face_color, or to a feature name to color by.
     current_symbol : Symbol
         Symbol for the next point to be added or the currently selected points.
     current_size : float
@@ -230,6 +236,10 @@ class Points(StyledLayerMixin, Layer):
     current_face_color : str
         Face color of the marker for the next point to be added or the currently
         selected point.
+    border_colorbar : ColorBarOverlay
+        Colorbar of the border color encoding.
+    face_colorbar : ColorBarOverlay
+        Colorbar of the face color encoding.
     selected_data : Selection
         Integer indices of any selected points.
     mode : str
@@ -613,12 +623,12 @@ class Points(StyledLayerMixin, Layer):
 
     @property
     def border_colorbar(self):
-        """The colorbar associated with this layer's color manager."""
+        """The colorbar associated with this layer's border color encoding."""
         return self._overlays['border_colorbar']
 
     @property
     def face_colorbar(self):
-        """The colorbar associated with this layer's color manager."""
+        """The colorbar associated with this layer's face color encoding."""
         return self._overlays['face_colorbar']
 
     @property
