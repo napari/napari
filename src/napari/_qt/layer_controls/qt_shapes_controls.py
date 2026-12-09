@@ -1,13 +1,14 @@
 from typing import TYPE_CHECKING
 
+from napari._qt.layer_controls.dynamic.widgets.qt_style_controls import (
+    QtStyleControl,
+)
 from napari._qt.layer_controls.qt_layer_controls_base import QtLayerControls
 from napari._qt.layer_controls.widgets import (
-    QtFaceColorControl,
     QtTextVisibilityControl,
 )
 from napari._qt.layer_controls.widgets._shapes import (
-    QtEdgeColorControl,
-    QtEdgeWidthSliderControl,
+    QtBorderWidthSliderControl,
 )
 from napari._qt.widgets.qt_mode_buttons import QtModePushButton
 from napari.layers.shapes._shapes_constants import Mode
@@ -28,12 +29,10 @@ class QtShapesControls(QtLayerControls):
 
     Attributes
     ----------
-    _edge_color_control : napari._qt.layer_controls.widgets._shapes.QtEdgeColorControl
-        Widget that wraps a ColorSwatchEdit controlling current edge color of the layer.
-    _edge_width_slider_control : napari._qt.layer_controls.widgets._shapes.QtEdgeWidthSliderControl
-        Widget that wraps a slider controlling line edge width of layer.
-    _face_color_control : napari._qt.layer_controls.widgets.QtFaceColorControl
-        Widget that wraps a ColorSwatchEdit controlling current face color of the layer.
+    _border_width_slider_control : napari._qt.layer_controls.widgets._shapes.QtBorderWidthSliderControl
+        Widget that wraps a slider controlling line border width of layer.
+    _style_control : napari._qt.layer_controls.dynamic.widgets.qt_style_controls.QtStyleControl
+        Widget that wraps the widgets controlling the face and edge color encodings.
     _text_visibility_control : napari._qt.layer_controls.widgets.QtTextVisibilityControl
         WIdget that wraps a checkbox controlling if text on the layer is visible or not.
     delete_button : qtpy.QtWidgets.QtModePushButton
@@ -190,20 +189,12 @@ class QtShapesControls(QtLayerControls):
         self.button_grid.setSpacing(4)
 
         # Setup widgets controls
-        self._face_color_control = QtFaceColorControl(
-            self,
-            layer,
-            tooltip='Click to set the face color of currently selected shapes and any added afterwards.',
+        self._style_control = QtStyleControl(layers=[layer], parent=self)
+        self._border_width_slider_control = QtBorderWidthSliderControl(
+            self, layer
         )
-        self._edge_width_slider_control = QtEdgeWidthSliderControl(self, layer)
-        self._edge_color_control = QtEdgeColorControl(
-            self,
-            layer,
-            tooltip='Click to set the edge color of currently selected shapes and any added afterwards',
-        )
-        self._add_widget_controls(self._face_color_control)
-        self._add_widget_controls(self._edge_color_control)
-        self._add_widget_controls(self._edge_width_slider_control)
+        self._add_widget_controls(self._style_control)
+        self._add_widget_controls(self._border_width_slider_control)
         self._text_visibility_control = QtTextVisibilityControl(self, layer)
         self._add_widget_controls(self._text_visibility_control)
 
