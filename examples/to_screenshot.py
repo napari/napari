@@ -74,15 +74,15 @@ polygons = [
 layer = viewer.add_shapes(
     polygons,
     shape_type='polygon',
-    width=1,
-    color='coral',
+    edge_width=1,
+    edge_color='coral',
     face_color='royalblue',
     name='shapes',
 )
 
 # change some attributes of the layer
 layer.selected_data = set(range(layer.nshapes))
-layer.current_width = 5
+layer.current_edge_width = 5
 layer.opacity = 0.75
 layer.selected_data = set()
 
@@ -91,8 +91,8 @@ ellipse = np.array([[59, 222], [110, 289], [170, 243], [119, 176]])
 layer.add(
     ellipse,
     shape_type='ellipse',
-    width=5,
-    color='coral',
+    edge_width=5,
+    edge_color='coral',
     face_color='purple',
 )
 
