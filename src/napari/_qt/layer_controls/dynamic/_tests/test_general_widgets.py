@@ -40,9 +40,10 @@ class TestColormapControl:
         qt_wrap.add_control(control)
 
         assert image.colormap.name == 'gray'
-        assert control.colormap_combobox.currentText() == 'gray'
+        assert control.colormap_combobox.currentColormap().name == 'gray'
 
-        control.colormap_combobox.setCurrentText('magma')
+        combobox = control.colormap_combobox
+        combobox.setCurrentIndex(combobox.findText('magma'))
         assert image.colormap.name == 'magma'
 
     def test_custom_colormap(self, qt_wrap: QtWrap) -> None:
@@ -52,9 +53,10 @@ class TestColormapControl:
 
         # Set a custom colormap
         custom_colormap = '#aa00ff'  # Example custom colormap
-        assert custom_colormap not in control.colormap_combobox._allitems
+        combobox = control.colormap_combobox
+        assert combobox.findText(custom_colormap) == -1
         image.colormap = custom_colormap
-        assert control.colormap_combobox.currentText() == custom_colormap
+        assert combobox.currentColormap().name == custom_colormap
 
     def test_init_with_rgb_image(self, qt_wrap: QtWrap) -> None:
         image = Image(np.zeros((10, 10, 3), dtype=np.uint8), rgb=True)
