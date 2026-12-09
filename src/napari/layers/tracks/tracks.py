@@ -57,6 +57,14 @@ class Tracks(StyledLayerMixin, Layer):
     cache : bool
         Whether slices of out-of-core datasets should be cached upon retrieval.
         Currently, this only applies to dask arrays.
+    color : (N, 4) array
+        Color of each track vertex. Can be set to anything accepted by
+        style.color, or to a feature name to color by. By default it is
+        derived from the track ID feature with the turbo colormap.
+    colorbar : ColorBarOverlay
+        Colorbar of the color encoding.
+    current_color : str
+        Color of the next added element or the selected element(s).
     experimental_clipping_planes : list of dicts, list of ClippingPlane, or ClippingPlaneList
         Each dict defines a clipping plane in 3D in data coordinates.
         Valid dictionary keys are {'position', 'normal', and 'enabled'}.
@@ -470,7 +478,7 @@ class Tracks(StyledLayerMixin, Layer):
 
     @property
     def colorbar(self):
-        """ColorBarOverlay: colorbar of the color encoding."""
+        """The colorbar associated with this layer's color encoding."""
         return self._overlays['colorbar']
 
     @property
