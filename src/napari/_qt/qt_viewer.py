@@ -8,6 +8,7 @@ import warnings
 import weakref
 from concurrent.futures import Future
 from pathlib import Path
+from time import monotonic
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -1042,14 +1043,6 @@ class QtViewer(QSplitter):
                 f'screenshot size must be 2 values, got {len(size)}'
             )
 
-        try:
-            self.viewer._layer_slicer.wait_until_idle(timeout=5)
-        except TimeoutError as e:  # pragma: no cover
-            raise TimeoutError(
-                'Slicing was too slow. Wait for all layers to load before taking a screenshot, '
-                'or disable async slicing in Preferences->Experimental.'
-            ) from e
-
         if fit_to_data_extent:
             # Use the same scene parameter calculations as in viewer_model.fit_to_view
             ndisplay = self.viewer.dims.ndisplay
@@ -1072,6 +1065,7 @@ class QtViewer(QSplitter):
         with self.resize_canvas(size, scale):
             if fit_to_data_extent:
                 self.viewer.fit_to_view(margin=0)
+            self._prepare_screenshot()
             if self._welcome_widget.isVisible():
                 img = self.canvas.native.grab().toImage()
             else:
@@ -1082,6 +1076,27 @@ class QtViewer(QSplitter):
                 add_flash_animation(self)
 
             return img
+
+    def _prepare_screenshot(self) -> None:
+        def wait_for_slices(timeout: float) -> None:
+            try:
+                self._wait_until_slices_applied(timeout=timeout)
+            except TimeoutError as e:
+                raise TimeoutError(
+                    'Slicing was too slow. Wait for all layers to load before taking a screenshot, '
+                    'or disable async slicing in Preferences->Experimental.'
+                ) from e
+
+        timeout = 5
+        deadline = monotonic() + timeout
+        # The pre-draw needs the layer's current displayed axes to request
+        # the right multiscale tiles for the capture geometry.
+        wait_for_slices(timeout)
+        if not self._welcome_widget.isVisible():
+            # The framebuffer draw event runs after Vispy renders, so
+            # update overlays and apply new slices before grabbing it.
+            self.canvas.on_draw(None)
+            wait_for_slices(max(0.0, deadline - monotonic()))
 
     @contextlib.contextmanager
     def resize_canvas(
@@ -1108,7 +1123,10 @@ class QtViewer(QSplitter):
         size_arr = (size_arr * scale).astype(np.int64)
 
         camera.zoom = old_zoom * scale
-        canvas.size = tuple(size_arr)
+        # A native resize can draw synchronously before the capture is fitted.
+        # Request tiles from the explicit pre-draw at the capture geometry.
+        with self.viewer._defer_slicing():
+            canvas.size = tuple(size_arr)
         try:
             yield
         finally:
