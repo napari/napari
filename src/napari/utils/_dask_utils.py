@@ -2,22 +2,210 @@
 
 import collections.abc
 import contextlib
-from collections.abc import Callable, Generator
+import sys
+from collections.abc import Callable, Generator, Hashable
+from functools import partial
+from threading import Lock, current_thread, main_thread
+from time import perf_counter
 from typing import Any
 
+import cachey
 import dask
+import numpy as np
+from dask.base import get_scheduler, named_schedulers, tokenize
 from dask.cache import Cache
+from dask.callbacks import Callback, local_callbacks
+from dask.local import get_async
 
-#: dask.cache.Cache, optional : A dask cache for opportunistic caching
-#: use :func:`~.resize_dask_cache` to actually register and resize.
-#: this is a global cache (all layers will use it), but individual layers
-#: can opt out using Layer(..., cache=False)
-_DASK_CACHE = Cache(1)
+_CACHE_LOCK = Lock()
+
+
+class _DaskCacheStorage(cachey.Cache):
+    def put(
+        self,
+        key: Hashable,
+        value: Any,
+        cost: float,
+        nbytes: int | None = None,
+    ) -> None:
+        with _CACHE_LOCK:
+            # Concurrent graphs may finish the same task before either can
+            # reuse it. cachey counts a replacement as another allocation.
+            if key not in self.data:
+                super().put(key, value, cost, nbytes)
+
+
+class _DaskSliceCache(Cache):
+    """Keep task timings per computation while sharing cached results."""
+
+    def _start(self, dsk: dict[Hashable, Any]) -> None:
+        self.durations = {}
+        with _CACHE_LOCK:
+            # Intersect dictionary views so a small graph does not copy an
+            # entire session's cache keys while other slicers wait for the lock.
+            data = self.cache.data
+            for key in dsk.keys() & data.keys():
+                dsk[key] = data[key]
+
+
+#: Shared results for opportunistic caching, sized by resize_dask_cache.
+#: Individual layers can opt out using Layer(..., cache=False).
+_DASK_CACHE = _DaskSliceCache(_DaskCacheStorage(1))
 _DEFAULT_MEM_FRACTION = 0.25
 
+_FUSION_LOCK = Lock()
+_FUSION_CONTEXT = contextlib.ExitStack()
+_FUSION_USERS = 0
+# Caches napari registered globally for code that computes inside a layer's
+# dask_optimized_slicing context.
+_REGISTERED_CACHES: set[tuple] = set()
+
 DaskIndexer = Callable[
-    [], contextlib.AbstractContextManager[tuple[dict, Cache] | None]
+    [], contextlib.AbstractContextManager[tuple[dict, Cache | None] | None]
 ]
+
+
+@contextlib.contextmanager
+def _disable_task_fusion() -> Generator[dict, None, None]:
+    global _FUSION_USERS
+    # Dask's config dictionary is global. The first slice sets the option,
+    # and the last slice restores it, regardless of the order they finish.
+    with _FUSION_LOCK:
+        if _FUSION_USERS == 0:
+            _FUSION_CONTEXT.enter_context(
+                dask.config.set({'optimization.fuse.active': False})
+            )
+        _FUSION_USERS += 1
+    try:
+        yield dask.config.config
+    finally:
+        with _FUSION_LOCK:
+            _FUSION_USERS -= 1
+            if _FUSION_USERS == 0:
+                _FUSION_CONTEXT.close()
+
+
+def _dask_collection(data: Any) -> Any | None:
+    if not dask.is_dask_collection(data):
+        return None
+    # np.asarray on a Dask-backed xarray computes its data array without
+    # computing coordinates. Do the same.
+    collection = getattr(data, 'data', None)
+    return collection if dask.is_dask_collection(collection) else data
+
+
+def _is_local_scheduler(scheduler: Callable) -> bool:
+    """Whether ``scheduler`` is Dask's local scheduler, which takes callbacks.
+
+    An Executor configured as Dask's scheduler becomes a partial of it.
+    """
+    get = scheduler.func if isinstance(scheduler, partial) else scheduler
+    return get is get_async or any(
+        get is local_scheduler for local_scheduler in named_schedulers.values()
+    )
+
+
+def _has_only_user_callbacks() -> bool:
+    """Check whether Dask's native callback context contains only user callbacks."""
+    with _CACHE_LOCK:
+        active = Callback.active
+        return (
+            bool(active)
+            and _DASK_CACHE._callback not in active
+            and active.isdisjoint(_REGISTERED_CACHES)
+        )
+
+
+def _is_distributed_scheduler(scheduler: Callable) -> bool:
+    """Whether the scheduler is a distributed Client's get method."""
+    get = scheduler.func if isinstance(scheduler, partial) else scheduler
+    client = getattr(sys.modules.get('distributed'), 'Client', None)
+    return client is not None and isinstance(
+        getattr(get, '__self__', None), client
+    )
+
+
+def _compute_with_cached_result(
+    collection: Any, scheduler: Callable
+) -> np.ndarray:
+    """Cache completed arrays from schedulers with an opaque callback API."""
+    storage = _DASK_CACHE.cache
+    key = ('napari-slice-result', tokenize(collection))
+    with _CACHE_LOCK:
+        if (cached := storage.data.get(key)) is not None:
+            return cached
+    start = perf_counter()
+    (result,) = dask.compute(collection, scheduler=scheduler)
+    array = np.asarray(result)
+    if array.nbytes:
+        # Use the same time-per-byte cost scale as Dask's Cache.
+        storage.put(key, array, (perf_counter() - start) / array.nbytes / 1e9)
+    return array
+
+
+def _asarray_for_slicing(
+    data: Any, cache: bool | None, scheduler: Callable | None = None
+) -> np.ndarray:
+    """Compute ``data`` for a slice.
+
+    ``cache`` is None for data napari doesn't configure for Dask, which is
+    computed as ``np.asarray`` would. Otherwise it enables napari's cache for
+    local chunks or for completed arrays from a custom scheduler.
+    If no scheduler is passed, resolve it from Dask's configuration.
+
+    Background reads with a known local scheduler pass computation-local
+    callbacks explicitly. A direct main-thread read with only user callbacks
+    registered lets Dask run those callbacks, including any user cache.
+    Custom schedulers handle callbacks and receive the collection through
+    Dask's normal compute path.
+    """
+    if cache is None or (collection := _dask_collection(data)) is None:
+        return np.asarray(data)
+
+    use_dask_callbacks = (
+        scheduler is None
+        and current_thread() is main_thread()
+        and _has_only_user_callbacks()
+    )
+    if scheduler is None:
+        scheduler = get_scheduler(collections=[collection])
+
+    if _is_local_scheduler(scheduler):
+        # Keep whole chunks available for repeated plane reads, and restore
+        # Dask's configuration before running any tasks.
+        with _disable_task_fusion():
+            (collection,) = dask.optimize(collection)
+        # Native callback scoping prevents nested computes from re-entering
+        # a user's cache. A background slice has an explicit, private list.
+        with local_callbacks(None if use_dask_callbacks else []) as active:
+            callbacks = list(active)
+            if cache:
+                callbacks.append(_DaskSliceCache(_DASK_CACHE.cache)._callback)
+            (result,) = dask.compute(
+                collection,
+                scheduler=scheduler,
+                optimize_graph=False,
+                callbacks=callbacks,
+            )
+    elif cache and not _is_distributed_scheduler(scheduler):
+        return _compute_with_cached_result(collection, scheduler)
+    else:
+        # Let distributed optimize its graph so it can retain task annotations.
+        (result,) = dask.compute(collection, scheduler=scheduler)
+    return np.asarray(result)
+
+
+def _dask_slice_cache(data: Any, cache: bool) -> bool | None:
+    """How slices of ``data`` compute, as ``_asarray_for_slicing`` takes it.
+
+    None if ``data`` isn't Dask data, otherwise ``cache``. Creates napari's
+    cache on first use, as ``configure_dask`` does.
+    """
+    if not _is_dask_data(data):
+        return None
+    if cache:
+        resize_dask_cache()
+    return cache
 
 
 def resize_dask_cache(
@@ -63,18 +251,12 @@ def resize_dask_cache(
     if nbytes is None and mem_fraction is not None:
         nbytes = int(virtual_memory().total * mem_fraction)
 
-    avail = _DASK_CACHE.cache.available_bytes
-    # if we don't have a cache already, create one.
-    if avail == 1:
-        # If neither nbytes nor mem_fraction was provided, use default
-        if nbytes is None:
+    with _CACHE_LOCK:
+        avail = _DASK_CACHE.cache.available_bytes
+        if avail == 1 and nbytes is None:
             nbytes = int(virtual_memory().total * _DEFAULT_MEM_FRACTION)
-        _DASK_CACHE.cache.resize(nbytes)
-    elif nbytes is not None and nbytes != _DASK_CACHE.cache.available_bytes:
-        # if the cache has already been registered, then calling
-        # resize_dask_cache() without supplying either mem_fraction or nbytes
-        # is a no-op:
-        _DASK_CACHE.cache.resize(nbytes)
+        if nbytes is not None and nbytes != avail:
+            _DASK_CACHE.cache.resize(nbytes)
     return _DASK_CACHE
 
 
@@ -93,6 +275,24 @@ def _is_dask_data(data: Any) -> bool:
     return isinstance(data, collections.abc.Sequence) and any(
         dask.is_dask_collection(i) for i in data
     )
+
+
+@contextlib.contextmanager
+def _registered_cache(dask_cache: Cache) -> Generator[None, None, None]:
+    """Register a cache for computations inside ``dask_optimized_slicing``.
+
+    It goes into Dask's global registry, because callers compute with Dask's
+    defaults. Managed local slices pass their own callbacks to the scheduler.
+    """
+    callback = _DaskSliceCache(dask_cache.cache)
+    with _CACHE_LOCK:
+        _REGISTERED_CACHES.add(callback._callback)
+    try:
+        with callback:
+            yield
+    finally:
+        with _CACHE_LOCK:
+            _REGISTERED_CACHES.discard(callback._callback)
 
 
 def configure_dask(data: Any, cache: bool = True) -> DaskIndexer:
@@ -147,16 +347,17 @@ def configure_dask(data: Any, cache: bool = True) -> DaskIndexer:
     if not _is_dask_data(data):
         return contextlib.nullcontext
 
-    _cache = resize_dask_cache() if cache else contextlib.nullcontext()
+    dask_cache = resize_dask_cache() if cache else None
 
     @contextlib.contextmanager
     def dask_optimized_slicing(
         memfrac: float = 0.5,
-    ) -> Generator[tuple[Any, Any], None, None]:
-        # For debug from where the delayed slicer is called
-        # add "scheduler": "synchronous" to opts
-        opts = {'optimization.fuse.active': False}
-        with dask.config.set(opts) as cfg, _cache as c:
-            yield cfg, c
+    ) -> Generator[tuple[dict, Cache | None], None, None]:
+        with _disable_task_fusion() as cfg:
+            if dask_cache is None:
+                yield cfg, None
+            else:
+                with _registered_cache(dask_cache):
+                    yield cfg, dask_cache
 
     return dask_optimized_slicing
