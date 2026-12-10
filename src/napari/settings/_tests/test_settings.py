@@ -12,7 +12,12 @@ from yaml import safe_load
 
 from napari import settings
 from napari._pydantic_util import get_inner_type
-from napari.settings import CURRENT_SCHEMA_VERSION, NapariSettings
+from napari.settings import (
+    CURRENT_SCHEMA_VERSION,
+    NapariSettings,
+    _experimental as experimental_settings,
+)
+from napari.settings._experimental import resolve_async_slicing_workers
 from napari.utils.theme import get_theme, register_theme
 
 
@@ -242,6 +247,35 @@ def test_settings_env_variables_alias(monkeypatch):
     assert NapariSettings(None).experimental.async_ is False
     monkeypatch.setenv('NAPARI_ASYNC', '1')
     assert NapariSettings(None).experimental.async_ is True
+
+
+def test_async_slicing_workers_setting(tmp_path, monkeypatch):
+    path = tmp_path / 'settings.yaml'
+    path.write_text('experimental:\n  async_: true\n')
+    settings = NapariSettings(path)
+    assert settings.experimental.async_slicing_workers == 0
+
+    with pytest.raises(ValidationError, match='async_slicing_workers'):
+        settings.experimental.async_slicing_workers = -1
+
+    settings.experimental.async_slicing_workers = 4
+    settings.save()
+    assert NapariSettings(path).experimental.async_slicing_workers == 4
+
+    monkeypatch.setenv('NAPARI_EXPERIMENTAL_ASYNC_SLICING_WORKERS', '1')
+    assert NapariSettings(path).experimental.async_slicing_workers == 1
+
+
+@pytest.mark.parametrize(
+    ('cpus', 'expected'), [(1, 1), (3, 1), (4, 2), (6, 3), (8, 4), (24, 4)]
+)
+def test_auto_async_slicing_workers(cpus, expected, monkeypatch):
+    monkeypatch.setattr(
+        experimental_settings, '_usable_logical_cpus', lambda: cpus
+    )
+    assert resolve_async_slicing_workers(0) == expected
+    assert resolve_async_slicing_workers(1) == 1
+    assert resolve_async_slicing_workers(8) == 8
 
 
 def test_two_env_variable_settings(monkeypatch):
