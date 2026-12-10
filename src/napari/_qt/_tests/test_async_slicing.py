@@ -5,7 +5,7 @@ from functools import partial
 
 import numpy as np
 import pytest
-from qtpy.QtCore import QCoreApplication, QEvent, QObject, Signal
+from qtpy.QtCore import QCoreApplication, QEvent, QObject, QTimer, Signal
 from vispy.visuals import VolumeVisual
 
 from napari import Viewer
@@ -244,6 +244,58 @@ def test_async_slice_image_loaded(make_napari_viewer, qtbot, rng):
     qtbot.waitUntil(lambda: layer.loaded)
 
     np.testing.assert_allclose(vispy_layer.node._data, data[2, :, :])
+
+
+@pytest.mark.usefixtures('_enable_async')
+def test_wait_until_idle_applies_slice_without_running_timer(
+    make_napari_viewer, qtbot
+):
+    viewer = make_napari_viewer()
+    data = np.arange(4 * 5 * 6).reshape(4, 5, 6)
+    image = Image(data)
+    vispy_layer = setup_viewer_for_async_slicing(viewer, image)
+
+    viewer.dims.current_step = (2, 0, 0)
+    QTimer.singleShot(0, lambda: viewer.dims.set_current_step(0, 3))
+    viewer.wait_until_idle(timeout=5)
+
+    assert viewer.dims.current_step[0] == 2
+    assert image.loaded
+    np.testing.assert_array_equal(vispy_layer.node._data, data[2])
+
+    qtbot.waitUntil(lambda: viewer.dims.current_step[0] == 3)
+    qtbot.waitUntil(lambda: image.loaded)
+    np.testing.assert_array_equal(vispy_layer.node._data, data[3])
+
+
+@pytest.mark.usefixtures('_enable_async')
+def test_wait_until_idle_rejects_wait_from_loaded_callback(make_napari_viewer):
+    viewer = make_napari_viewer()
+    data = np.arange(4 * 5 * 6).reshape(4, 5, 6)
+    first = Image(data)
+    second = Image(data + 200)
+    first_visual = setup_viewer_for_async_slicing(viewer, first)
+    second_visual = setup_viewer_for_async_slicing(viewer, second)
+    errors = []
+
+    def request_next_plane():
+        if first.loaded and viewer.dims.current_step[0] == 2:
+            viewer.dims.set_current_step(0, 3)
+            try:
+                viewer.wait_until_idle(timeout=5)
+            except RuntimeError as error:
+                errors.append(str(error))
+
+    first.events.loaded.connect(request_next_plane)
+    viewer.dims.set_current_step(0, 2)
+    viewer.wait_until_idle(timeout=5)
+    viewer.wait_until_idle(timeout=5)
+
+    assert errors == ['Cannot wait for slices while applying slice updates']
+    assert first.loaded
+    assert second.loaded
+    np.testing.assert_array_equal(first_visual.node._data, data[3])
+    np.testing.assert_array_equal(second_visual.node._data, data[3] + 200)
 
 
 @pytest.mark.usefixtures('_enable_async')

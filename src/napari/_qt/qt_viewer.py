@@ -17,7 +17,15 @@ from typing import (
 from weakref import WeakSet, ref
 
 import numpy as np
-from qtpy.QtCore import QCoreApplication, QObject, Qt, QUrl, Signal
+from qtpy.QtCore import (
+    QCoreApplication,
+    QEvent,
+    QObject,
+    Qt,
+    QThread,
+    QUrl,
+    Signal,
+)
 from qtpy.QtGui import (
     QGuiApplication,
     QImage,
@@ -116,6 +124,18 @@ def _npe2_decode_selected_filter(
     return None
 
 
+class _SliceReadyEvent(QEvent):
+    """Carry a completed batch of slice responses to the Qt viewer."""
+
+    event_type = QEvent.Type(QEvent.registerEventType())
+
+    def __init__(
+        self, responses: dict[weakref.ReferenceType[Layer], Any]
+    ) -> None:
+        super().__init__(self.event_type)
+        self.responses = responses
+
+
 class QtViewer(QSplitter):
     """Qt view for the napari Viewer model.
 
@@ -153,8 +173,6 @@ class QtViewer(QSplitter):
     """
 
     _instances: ClassVar[WeakSet[QtViewer]] = WeakSet()
-    # Slice responses, passed from the slicing thread to the main thread.
-    _slice_ready = Signal(object)
 
     # emitted from any thread when a future is done, handled on the main thread
     _future_ready = Signal(Future)
@@ -185,6 +203,7 @@ class QtViewer(QSplitter):
         self._key_map_handler.keymap_providers = [self.viewer]
         self._console_backlog: list[dict[str, Any]] = []
         self._console: QtConsole | None = None
+        self._slice_application_depth = 0
         # futures whose result is still to be added, see `_add_future`
         self._futures: dict[Future, Callable[..., None]] = {}
 
@@ -228,8 +247,7 @@ class QtViewer(QSplitter):
         self.setOrientation(Qt.Orientation.Vertical)
         self.addWidget(main_widget)
 
-        self._slice_ready.connect(self._on_slice_ready)
-        self.viewer._layer_slicer.events.ready.connect(self._emit_slice_ready)
+        self.viewer._layer_slicer.events.ready.connect(self._post_slice_ready)
 
         self._on_active_change()
         self.viewer.layers.events.inserted.connect(self._update_camera_depth)
@@ -613,14 +631,33 @@ class QtViewer(QSplitter):
             self.dockConsole.setWidget(console)
             console.setParent(self.dockConsole)
 
-    def _emit_slice_ready(self, event: Event) -> None:
-        """Callback connected to `viewer._layer_slicer.events.ready`.
+    def _post_slice_ready(self, event: Event) -> None:
+        """Queue the slice response on the Qt thread before the worker returns."""
+        QCoreApplication.postEvent(self, _SliceReadyEvent(event.value))
 
-        Pass the slice response data to the main thread via a Qt signal.
-        Do not use ensure_main_theard on Qt object because it creates
-        temporary objects that result in deadlocks on CI.
-        """
-        self._slice_ready.emit(event.value)
+    def customEvent(self, event: QEvent) -> None:
+        if isinstance(event, _SliceReadyEvent):
+            self._slice_application_depth += 1
+            try:
+                self._on_slice_ready(event.responses)
+            finally:
+                self._slice_application_depth -= 1
+        else:
+            super().customEvent(event)
+
+    def _wait_until_slices_applied(self, timeout: float | None = None) -> None:
+        """Wait for background slices and apply their queued responses."""
+        if QThread.currentThread() != self.thread():
+            raise RuntimeError(
+                'Slice updates must be applied on the Qt thread'
+            )
+        if self._slice_application_depth:
+            raise RuntimeError(
+                'Cannot wait for slices while applying slice updates'
+            )
+        self.viewer._layer_slicer.wait_until_idle(timeout=timeout)
+        # A successful worker posts its response before its future completes.
+        QCoreApplication.sendPostedEvents(self, _SliceReadyEvent.event_type)
 
     def _on_slice_ready(
         self, responses: dict[weakref.ReferenceType[Layer], Any]

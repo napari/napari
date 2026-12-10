@@ -111,6 +111,33 @@ class Viewer(ViewerModel):
     def window(self) -> Window:
         return self._window
 
+    def wait_until_idle(self, timeout: float | None = None) -> None:
+        """Wait for current slicing tasks and apply their results on the Qt thread.
+
+        The wait begins with the slicing tasks currently tracked by the viewer.
+        It delivers only this viewer's posted slice updates. Rendering and
+        plugin work follow their usual scheduling. Napari reports slice-read
+        errors separately.
+
+        Parameters
+        ----------
+        timeout : float or None
+            Maximum time in seconds to wait for background slicing. The
+            default, None, waits indefinitely. Applying results to the layers
+            and visuals takes place after this wait.
+
+        Raises
+        ------
+        TimeoutError
+            If a tracked slicing task does not finish within the timeout.
+        RuntimeError
+            If called outside the Qt viewer's thread or while a layer callback
+            is handling a slice update.
+
+        .. versionadded:: 0.11.0
+        """
+        self.window._qt_viewer._wait_until_slices_applied(timeout=timeout)
+
     def update_console(
         self, variables: dict[str, Any] | str | list[str] | tuple[str, ...]
     ) -> None:
