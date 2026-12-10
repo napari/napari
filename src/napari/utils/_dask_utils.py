@@ -1,21 +1,31 @@
-"""Dask cache utilities."""
+"""Dask scheduling and cache utilities for layer slicing."""
 
+import atexit
 import collections.abc
 import contextlib
 import sys
 from collections.abc import Callable, Generator, Hashable
-from functools import partial
-from threading import Lock, current_thread, main_thread
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache, partial
+from threading import Lock, current_thread, get_ident, local, main_thread
 from time import perf_counter
 from typing import Any
 
 import cachey
 import dask
+import dask.threaded
 import numpy as np
 from dask.base import get_scheduler, named_schedulers, tokenize
 from dask.cache import Cache
 from dask.callbacks import Callback, local_callbacks
 from dask.local import get_async
+
+from napari.utils.misc import _usable_logical_cpus
+
+try:
+    from dask.threaded import ContextAwareThreadPoolExecutor as _PoolExecutor
+except ImportError:  # older dask
+    _PoolExecutor = ThreadPoolExecutor
 
 _CACHE_LOCK = Lock()
 
@@ -59,6 +69,9 @@ _FUSION_USERS = 0
 # Caches napari registered globally for code that computes inside a layer's
 # dask_optimized_slicing context.
 _REGISTERED_CACHES: set[tuple] = set()
+_SLICE_POOL: ThreadPoolExecutor | None = None
+_SLICE_POOL_LOCK = Lock()
+_CONFIGURED_POOL = local()
 
 DaskIndexer = Callable[
     [], contextlib.AbstractContextManager[tuple[dict, Cache | None] | None]
@@ -85,6 +98,57 @@ def _disable_task_fusion() -> Generator[dict, None, None]:
                 _FUSION_CONTEXT.close()
 
 
+@cache
+def _threads_per_slice() -> int:
+    """Affinity-aware task limit per slice, based on the CPython pool heuristic."""
+    return min(32, _usable_logical_cpus() + 4)
+
+
+def _slice_pool_size() -> int:
+    """Threads of the pool shared by all slices on Dask's threaded scheduler."""
+    return 2 * _threads_per_slice()
+
+
+def _get_with_slice_pool(graph: Any, keys: Any, **kwargs: Any) -> Any:
+    """Run default threaded Dask slice computations on napari's shared pool.
+
+    Each computation uses its own task queue and limits its in-flight tasks
+    with ``_threads_per_slice()``. The executor caps total concurrency.
+    """
+    global _SLICE_POOL
+    with _SLICE_POOL_LOCK:
+        if _SLICE_POOL is None:
+            _SLICE_POOL = _PoolExecutor(_slice_pool_size())
+            atexit.register(_SLICE_POOL.shutdown)
+    return get_async(
+        _SLICE_POOL.submit,
+        _threads_per_slice(),
+        graph,
+        keys,
+        get_id=get_ident,
+        pack_exception=dask.threaded.pack_exception,
+        **kwargs,
+    )
+
+
+def _get_with_num_workers(
+    graph: Any, keys: Any, *, num_workers: int, **kwargs: Any
+) -> Any:
+    """Reuse the last explicitly sized pool on the calling scheduler thread.
+
+    Each controller keeps its own concurrency limit. Changing its configured
+    size drops the old executor when its outstanding computation finishes.
+    """
+    # Dask falls back to the current global pool if its pool argument is None.
+    # An explicit executor keeps a later config change out of this request.
+    if getattr(_CONFIGURED_POOL, 'size', None) != num_workers:
+        _CONFIGURED_POOL.executor = _PoolExecutor(num_workers)
+        _CONFIGURED_POOL.size = num_workers
+    return dask.threaded.get(
+        graph, keys, pool=_CONFIGURED_POOL.executor, **kwargs
+    )
+
+
 def _dask_collection(data: Any) -> Any | None:
     if not dask.is_dask_collection(data):
         return None
@@ -94,14 +158,55 @@ def _dask_collection(data: Any) -> Any | None:
     return collection if dask.is_dask_collection(collection) else data
 
 
+def _resolve_slice_scheduler(collection: Any) -> Callable:
+    """Resolve which scheduler to use without starting the shared pool."""
+    # Dask looks up distributed on every call to get_scheduler. Skip the
+    # import lookup for the default case. An active distributed Client has
+    # already imported distributed into this process.
+    if (
+        'distributed' in sys.modules
+        or dask.config.get('scheduler', None)
+        or dask.config.get('get', None)
+    ):
+        scheduler = get_scheduler(collections=[collection])
+    else:
+        scheduler = collection.__dask_scheduler__
+    if scheduler is dask.threaded.get:
+        pool = dask.config.get('pool', None)
+        workers = dask.config.get('num_workers', None)
+        if pool is not None:
+            return partial(scheduler, pool=pool)
+        if workers is not None:
+            return partial(_get_with_num_workers, num_workers=workers)
+        return _get_with_slice_pool
+    return scheduler
+
+
+def _get_slice_scheduler(data: Any) -> Callable | None:
+    """Capture the scheduler choice for data in an asynchronous request."""
+    collection = _dask_collection(data)
+    if collection is None:
+        return None
+    # Let the normal read report invalid scheduler configuration.
+    with contextlib.suppress(TypeError, ValueError, RuntimeError):
+        return _resolve_slice_scheduler(collection)
+    return None
+
+
 def _is_local_scheduler(scheduler: Callable) -> bool:
     """Whether ``scheduler`` is Dask's local scheduler, which takes callbacks.
 
     An Executor configured as Dask's scheduler becomes a partial of it.
     """
     get = scheduler.func if isinstance(scheduler, partial) else scheduler
-    return get is get_async or any(
-        get is local_scheduler for local_scheduler in named_schedulers.values()
+    return (
+        get is get_async
+        or get is _get_with_slice_pool
+        or get is _get_with_num_workers
+        or any(
+            get is local_scheduler
+            for local_scheduler in named_schedulers.values()
+        )
     )
 
 
@@ -151,7 +256,8 @@ def _asarray_for_slicing(
     ``cache`` is None for data napari doesn't configure for Dask, which is
     computed as ``np.asarray`` would. Otherwise it enables napari's cache for
     local chunks or for completed arrays from a custom scheduler.
-    If no scheduler is passed, resolve it from Dask's configuration.
+    A caller may capture its scheduler before submitting a request. Direct
+    calls resolve it from Dask's configuration.
 
     Background reads with a known local scheduler pass computation-local
     callbacks explicitly. A direct main-thread read with only user callbacks
@@ -168,7 +274,7 @@ def _asarray_for_slicing(
         and _has_only_user_callbacks()
     )
     if scheduler is None:
-        scheduler = get_scheduler(collections=[collection])
+        scheduler = _resolve_slice_scheduler(collection)
 
     if _is_local_scheduler(scheduler):
         # Keep whole chunks available for repeated plane reads, and restore
