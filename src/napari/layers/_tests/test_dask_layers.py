@@ -1,5 +1,6 @@
+import time
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier, Event
+from threading import Barrier, Event, Lock, current_thread
 
 import dask
 import dask.array as da
@@ -549,6 +550,173 @@ def test_dask_nested_compute_does_not_reenter_user_cache(scheduler):
 
     assert reported_tasks
     np.testing.assert_array_equal(layer._slice.image.raw, 1)
+
+
+def _recording_blocks(shape, chunk):
+    """A Dask array whose chunk tasks record their threads and overlap."""
+    record = {'threads': set(), 'running': 0, 'peak': 0}
+    lock = Lock()
+
+    def block(x):
+        with lock:
+            record['threads'].add(current_thread())
+            record['running'] += 1
+            record['peak'] = max(record['peak'], record['running'])
+        time.sleep(0.002)
+        with lock:
+            record['running'] -= 1
+        return x
+
+    data = da.zeros(shape, chunks=chunk, dtype=np.uint8).map_blocks(
+        block, dtype=np.uint8
+    )
+    return data, record
+
+
+def _slice_requests(data, record, count):
+    requests = [
+        layers.Image(data, cache=False)._slicing_state._make_slice_request(
+            Dims(ndim=2)
+        )
+        for _ in range(count)
+    ]
+    # Creating a layer reads the data once; record only the requests.
+    record['threads'].clear()
+    record['peak'] = 0
+    return requests
+
+
+def test_dask_slices_share_one_pool():
+    """Slices read by several workers run their chunk tasks in one pool, each
+    with as many tasks in flight as Dask would give it alone."""
+    data, record = _recording_blocks((128, 128), (4, 4))
+    requests = _slice_requests(data, record, 3)
+
+    with ThreadPoolExecutor(max_workers=3) as workers:
+        for future in [workers.submit(request) for request in requests]:
+            assert np.all(future.result(timeout=30).image.raw == 0)
+
+    shared_threads = set(_dask_utils._SLICE_POOL._threads)
+    assert record['threads'] <= shared_threads
+    assert len(shared_threads) <= _dask_utils._slice_pool_size()
+
+    [request] = _slice_requests(data, record, 1)
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        workers.submit(request).result(timeout=30)
+    assert record['peak'] <= _dask_utils._threads_per_slice()
+
+
+@pytest.mark.parametrize('option', ['pool', 'num_workers'])
+def test_dask_slicing_keeps_configured_threads(option):
+    data, record = _recording_blocks((64, 64), (4, 4))
+    with (
+        ThreadPoolExecutor(2) as selected,
+        ThreadPoolExecutor(8) as later,
+        ThreadPoolExecutor(1) as controller,
+    ):
+        # Dask gives an explicit pool precedence over a worker count.
+        config = (
+            {'pool': selected, 'num_workers': 5}
+            if option == 'pool'
+            else {'num_workers': 2}
+        )
+        with dask.config.set(config):
+            scheduler = _dask_utils._get_slice_scheduler(data)
+
+        seen = set()
+        with dask.config.set(pool=later):
+            for _ in range(2):
+                record['threads'].clear()
+                record['peak'] = 0
+                future = controller.submit(
+                    _dask_utils._asarray_for_slicing, data, False, scheduler
+                )
+                np.testing.assert_array_equal(future.result(timeout=10), 0)
+                assert record['peak'] == 2
+                seen.update(record['threads'])
+
+        assert len(seen) == 2  # both reads reused their workers
+        assert seen.isdisjoint(later._threads)
+        if option == 'pool':
+            assert seen == selected._threads
+        if shared := _dask_utils._SLICE_POOL:
+            assert seen.isdisjoint(shared._threads)
+
+
+def test_captured_default_scheduler_keeps_shared_pool():
+    data, record = _recording_blocks((16, 16), (4, 4))
+    record['threads'].clear()
+    scheduler = _dask_utils._get_slice_scheduler(data)
+    with dask.config.set(scheduler='synchronous'):
+        assert _dask_utils._get_slice_scheduler(data) is dask.get
+        result = _dask_utils._asarray_for_slicing(data, False, scheduler)
+    np.testing.assert_array_equal(result, 0)
+    assert record['threads']
+    assert record['threads'] <= _dask_utils._SLICE_POOL._threads
+
+
+@pytest.mark.parametrize(
+    ('cpus', 'cap'), [(1, 5), (2, 6), (4, 8), (8, 12), (96, 32)]
+)
+def test_dask_slice_pool_size(cpus, cap, monkeypatch):
+    monkeypatch.setattr(_dask_utils, '_usable_logical_cpus', lambda: cpus)
+    _dask_utils._threads_per_slice.cache_clear()
+    try:
+        assert _dask_utils._threads_per_slice() == cap
+        assert _dask_utils._slice_pool_size() == 2 * cap
+    finally:
+        _dask_utils._threads_per_slice.cache_clear()
+
+
+def test_shared_pool_reruns_failing_tasks_on_scheduler_thread():
+    threads = []
+
+    @dask.delayed
+    def read():
+        threads.append(current_thread())
+        raise OSError('failed chunk')
+
+    data = da.from_delayed(read(), shape=(4, 4), dtype=np.uint8)
+    with (
+        dask.config.set(rerun_exceptions_locally=True),
+        pytest.raises(OSError, match='failed chunk'),
+    ):
+        _dask_utils._asarray_for_slicing(data, False)
+
+    worker, retry = threads
+    assert worker is not current_thread()
+    assert retry is current_thread()
+
+
+@pytest.mark.parametrize('workers', [None, 1], ids=['shared', 'configured'])
+def test_dask_slice_task_can_compute_dask(workers, monkeypatch):
+    inner = da.ones((4, 4), chunks=(2, 2))
+
+    @dask.delayed
+    def read():
+        assert current_thread().name.startswith('outer-chunk')
+        return np.full((4, 4), inner.sum().compute(), dtype=np.uint8)
+
+    data = da.from_delayed(read(), shape=(4, 4), dtype=np.uint8)
+    with (
+        ThreadPoolExecutor(1, thread_name_prefix='outer-chunk') as pool,
+        ThreadPoolExecutor(1) as controller,
+        dask.config.set(num_workers=workers),
+    ):
+        submit = pool.submit
+
+        def submit_to_outer(*args, **kwargs):
+            # Fail immediately if a nested compute queues work behind itself.
+            assert not current_thread().name.startswith('outer-chunk')
+            return submit(*args, **kwargs)
+
+        monkeypatch.setattr(pool, 'submit', submit_to_outer)
+        monkeypatch.setattr(_dask_utils, '_SLICE_POOL', pool)
+        monkeypatch.setattr(_dask_utils, '_PoolExecutor', lambda n: pool)
+        future = controller.submit(
+            _dask_utils._asarray_for_slicing, data, False
+        )
+        np.testing.assert_array_equal(future.result(timeout=5), 16)
 
 
 def test_dask_unoptimized_slicing(delayed_dask_stack, monkeypatch):
