@@ -23,6 +23,7 @@ from typing import (
 from napari.layers import Layer
 from napari.layers.utils._slice_input import _SliceInput, _ThickNDSlice
 from napari.settings import get_settings
+from napari.settings._experimental import resolve_async_slicing_workers
 from napari.utils.events.event import EmitterGroup, Event
 
 if TYPE_CHECKING:
@@ -104,6 +105,8 @@ class _LayerSlicer:
     its events have been emitted and its futures settled. A started full view
     update also holds back reloads of layers outside that group.
 
+    The experimental worker preference limits concurrent reads per viewer.
+
     Events may be emitted from the main thread or a worker. Consumers that
     update GUI state must hand off to the main thread, as QtViewer does.
 
@@ -121,9 +124,14 @@ class _LayerSlicer:
 
     def __init__(self) -> None:
         self.events = EmitterGroup(source=self, ready=Event, failed=Event)
-        self._max_reads = 1
-        self._executor: Executor = ThreadPoolExecutor(max_workers=1)
-        self._force_sync = not get_settings().experimental.async_
+        settings = get_settings().experimental
+        self._max_reads = resolve_async_slicing_workers(
+            settings.async_slicing_workers
+        )
+        self._executor: Executor = ThreadPoolExecutor(
+            max_workers=self._max_reads
+        )
+        self._force_sync = not settings.async_
         # Protects scheduler state. Loaded observers run outside this lock;
         # _submitting keeps dispatch paused while they run and may resubmit.
         self._lock = Condition()

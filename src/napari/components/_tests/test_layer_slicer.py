@@ -1,15 +1,16 @@
 import time
 import weakref
-from concurrent.futures import Future, wait
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from threading import RLock, current_thread, main_thread
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pytest
 
 from napari._tests.utils import DEFAULT_TIMEOUT_SECS, LockableData
-from napari.components import Dims
+from napari.components import Dims, _layer_slicer as slicer_module
 from napari.components._layer_slicer import _LayerSlicer
 from napari.layers import Image, Labels, Points
 from napari.utils.notifications import notification_manager
@@ -84,7 +85,10 @@ class FakeSyncLayer:
 
 
 @pytest.fixture
-def layer_slicer():
+def layer_slicer(monkeypatch):
+    monkeypatch.setattr(
+        slicer_module, 'resolve_async_slicing_workers', lambda _: 1
+    )
     layer_slicer = _LayerSlicer()
     layer_slicer._force_sync = False
     yield layer_slicer
@@ -97,7 +101,25 @@ def test_submit_with_one_async_layer_no_block(layer_slicer):
     [future] = layer_slicer.submit(layers=[layer], dims=Dims())
 
     assert _wait_for_response(future)[layer].id == 1
-    assert _wait_for_response(future)[layer].id == 1
+
+
+def test_worker_setting_applies_to_new_slicers(monkeypatch):
+    settings = SimpleNamespace(
+        experimental=SimpleNamespace(async_=True, async_slicing_workers=0)
+    )
+    monkeypatch.setattr(slicer_module, 'get_settings', lambda: settings)
+    monkeypatch.setattr(
+        'napari.settings._experimental._usable_logical_cpus', lambda: 8
+    )
+    auto = _LayerSlicer()
+    settings.experimental.async_slicing_workers = 1
+    explicit = _LayerSlicer()
+    try:
+        assert auto._max_reads == 4
+        assert explicit._max_reads == 1
+    finally:
+        auto.shutdown()
+        explicit.shutdown()
 
 
 def test_submit_with_multiple_async_layer_no_block(layer_slicer):
@@ -666,6 +688,54 @@ def test_failing_terminal_listener_does_not_strand_sibling(
     assert first.loaded
     assert _wait_for_response(sibling)[second].id == 1
     layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+
+
+@pytest.fixture
+def parallel_slicer(monkeypatch, layer_slicer):
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        monkeypatch.setattr(layer_slicer, '_executor', executor)
+        monkeypatch.setattr(layer_slicer, '_max_reads', 2)
+        yield layer_slicer
+        layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+
+
+def test_sibling_reads_run_together_and_emit_one_group(parallel_slicer):
+    first, second = FakeAsyncLayer(), FakeAsyncLayer()
+    shown = _record_ready(parallel_slicer)
+    with first.lock, second.lock:
+        reads = parallel_slicer.submit(
+            layers=[first, second], dims=Dims(), view_update=True
+        )
+        for read in reads:
+            _wait_until_running(read)
+        assert not shown
+    parallel_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+    assert shown == [{first: 1, second: 1}]
+
+
+def test_parallel_reads_of_disjoint_groups(parallel_slicer):
+    slow, fast = FakeAsyncLayer(), FakeAsyncLayer()
+    with slow.lock:
+        [reading] = parallel_slicer.submit(layers=[slow], dims=Dims())
+        _wait_until_running(reading)
+        [independent] = parallel_slicer.submit(layers=[fast], dims=Dims())
+        assert _wait_for_response(independent)[fast].id == 1
+        assert not reading.done()
+
+
+def test_new_layer_cannot_pass_view_group(parallel_slicer):
+    slow, added = FakeAsyncLayer(), FakeAsyncLayer()
+    shown = _record_ready(parallel_slicer)
+    with slow.lock:
+        [reading] = parallel_slicer.submit(
+            layers=[slow], dims=Dims(), view_update=True
+        )
+        _wait_until_running(reading)
+        [addition] = parallel_slicer.submit(layers=[added], dims=Dims())
+        assert not addition.running()
+        assert not addition.done()
+    parallel_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+    assert shown == [{slow: 1}, {added: 1}]
 
 
 def _wait_until_running(future: Future):
