@@ -40,8 +40,7 @@ class VispyVectorsLayer(VispyBaseLayer):
         self.reset()
         self._on_data_change()
 
-    def _on_data_change(self):
-        # Generate simple start/end pairs for instanced rendering
+    def _on_data_change(self) -> None:
         vectors_data = self.layer._view_data
         length = self.layer.length
         color = self.layer._view_face_color

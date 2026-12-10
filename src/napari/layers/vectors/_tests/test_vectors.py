@@ -128,6 +128,17 @@ def test_empty_vectors_with_property_choices():
     np.testing.assert_equal(layer.property_choices, property_choices)
 
 
+def test_set_edge_color_on_empty_layer():
+    """Test that an edge color set on an empty layer is used for new vectors
+
+    See: https://github.com/napari/napari/issues/5791
+    """
+    layer = Vectors()
+    layer.edge_color = 'blue'
+    layer.data = np.array([[[0, 0], [1, 1]], [[1, 1], [2, 2]]])
+    np.testing.assert_allclose(layer.edge_color, [[0, 0, 1, 1]] * 2)
+
+
 def test_empty_layer_with_edge_colormap():
     """Test creating an empty layer where the edge color is a colormap"""
     shape = (0, 2, 2)
@@ -506,6 +517,19 @@ def test_switching_edge_color_mode_fires_edge_color_event():
 
     assert len(events) == 1
     assert len(np.unique(layer.edge_color, axis=0)) == 6
+
+
+def test_setting_a_feature_as_edge_color_emits_the_mode_change():
+    data = np.zeros((6, 2, 2))
+    data[:, 1] = [1, 1]
+    layer = Vectors(data, features={'phase': np.linspace(-1, 1, 6)})
+    heard = []
+    layer.events.edge_color_mode.connect(lambda event: heard.append(event))
+
+    layer.edge_color = 'phase'
+
+    assert layer.edge_color_mode == 'colormap'
+    assert len(heard) == 1
 
 
 def test_setting_the_current_edge_color_mode_does_not_emit():
