@@ -140,20 +140,22 @@ class _LayerSlicer:
             self._force_sync = prev
 
     def wait_until_idle(self, timeout: float | None = None) -> None:
-        """Wait for all slicing tasks to complete before returning.
+        """Wait for the currently tracked background slicing tasks to finish.
 
-        Attributes
+        Parameters
         ----------
-        timeout: float or None
-            (Optional) time in seconds to wait before raising TimeoutError. If set as None,
-            there is no limit to the wait time. Defaults to None
+        timeout : float or None
+            Maximum time in seconds to wait. None waits indefinitely.
 
         Raises
         ------
-        TimeoutError: when the timeout limit has been exceeded and the task is
-            not yet complete
+        TimeoutError
+            If any tracked task is still pending when the timeout expires.
         """
-        futures = self._layers_to_task.values()
+        with self._lock_futures_dicts:
+            # The cancellation index can omit running tasks that have been
+            # replaced by newer requests for the same layers.
+            futures = tuple(self._task_to_requests)
         _, not_done_futures = wait(futures, timeout=timeout)
 
         if len(not_done_futures) > 0:

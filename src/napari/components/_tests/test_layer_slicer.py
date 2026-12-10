@@ -321,6 +321,22 @@ def test_wait_until_idle(layer_slicer, single_threaded_executor):
     assert len(layer_slicer._layers_to_task) == 0
 
 
+def test_wait_until_idle_tracks_superseded_running_task(layer_slicer):
+    layer = FakeAsyncLayer()
+    dims = Dims()
+
+    with layer.lock:
+        running = layer_slicer.submit(layers=[layer], dims=dims)
+        _wait_until_running(running)
+        replacement = layer_slicer.submit(layers=[layer], dims=dims)
+        assert replacement.cancel()
+
+        with pytest.raises(TimeoutError, match='Slicing 1 tasks'):
+            layer_slicer.wait_until_idle(timeout=0)
+
+    layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+
+
 def test_force_sync_on_sync_layer(layer_slicer):
     layer = FakeSyncLayer()
 
