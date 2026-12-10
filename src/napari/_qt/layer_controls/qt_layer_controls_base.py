@@ -141,6 +141,10 @@ class QtLayerControls(QFrame):
 
         for widgets in controls:
             self.layout().addRow(*widgets)
+            # center the field when its label wraps to several lines
+            self.layout().setAlignment(
+                widgets[-1], Qt.AlignmentFlag.AlignVCenter
+            )
 
     def changeProjectionMode(self, text):
         with self.layer.events.blocker(self._on_projection_mode_change):
