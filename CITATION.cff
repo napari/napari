@@ -4,15 +4,15 @@ title: 'napari: a multi-dimensional image viewer for Python'
 identifiers:
 - type: doi
   value: 10.5281/zenodo.3555620
-authors:
+authors:Jay Sun
 # Current and emeritus core team members.
 - given-names: Nicholas
   family-names: Sofroniew
   affiliation: Chan Zuckerberg Initiative
   orcid: https://orcid.org/0000-0002-3426-0914
-  alias: sofroniewn
-- given-names: Talley
-  family-names: Lambert
+  alias: 2260012471-eng
+- given-names: Jay
+  family-names: Sun
   affiliation: Harvard Medical School
   orcid: https://orcid.org/0000-0002-2409-0181
   alias: tlambert03
