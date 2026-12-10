@@ -54,7 +54,7 @@ def _sign_cross(x: np.ndarray, y: np.ndarray) -> npt.NDArray[np.int32]:
     raise ValueError(x.shape[1], y.shape[1])
 
 
-def generate_2D_edge_meshes_py(
+def generate_2D_border_meshes_py(
     path: npt.NDArray[np.float32],
     closed: bool = False,
     limit: float = 3,

@@ -8,6 +8,7 @@ from napari.layers.utils.string_encoding import (
     FormatStringEncoding,
     ManualStringEncoding,
     StringEncoding,
+    StringEncodingType,
 )
 
 
@@ -212,3 +213,21 @@ def test_validate_from_format_dict():
     actual = StringEncoding.validate(argument)
 
     assert actual == expected
+
+
+def test_validate_from_dict_with_encoding_type():
+    encoding = StringEncoding.validate(
+        {'encoding_type': 'direct', 'feature': 'class'}
+    )
+
+    assert encoding == DirectStringEncoding(feature='class')
+    assert encoding.encoding_type == StringEncodingType.DIRECT
+
+
+def test_validate_from_dict_with_deprecated_encoding_type():
+    with pytest.warns(FutureWarning, match="Use 'direct' instead"):
+        encoding = StringEncoding.validate(
+            {'encoding_type': 'DirectStringEncoding', 'feature': 'class'}
+        )
+
+    assert encoding == DirectStringEncoding(feature='class')

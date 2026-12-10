@@ -50,8 +50,10 @@ EXPECTATIONS = [
         'shapes',
         {
             'scale': (0.75, 1),
+            'border_color': 'blue',
             'edge_color': 'red',
             'z_index': 20,
+            'border_width': 1,
             'edge_width': 2,
             'face_color': 'white',
             'name': 'name',
@@ -85,3 +87,10 @@ def test_prune_kwargs(label_type, expectation):
 def test_prune_kwargs_raises():
     with pytest.raises(ValueError, match='Invalid layer_type'):
         prune_kwargs({}, 'nonexistent_layer_type')
+
+
+def test_prune_kwargs_keeps_deprecated_constructor_args():
+    # hidden from the signature of add_points, but still accepted
+    assert prune_kwargs({'n_dimensional': True}, 'points') == {
+        'n_dimensional': True
+    }
