@@ -128,8 +128,8 @@ class _LayerSlicingState(ABC):
 
     def __init__(self, layer: Layer, data: LayerDataType, cache: bool) -> None:
         self.layer = layer
-        # How slices compute the data, see _asarray_for_slicing.
-        self._dask_cache = _dask_slice_cache(data, cache)
+        self._cache_dask_chunks = cache
+        self._set_dask_slice_data(data)
         self._slice_input = _SliceInput(
             ndisplay=2,
             world_slice=_ThickNDSlice.make_full(ndim=self.ndim),
@@ -143,6 +143,9 @@ class _LayerSlicingState(ABC):
 
     def set_view_slice(self) -> None:
         self._set_view_slice()
+
+    def _set_dask_slice_data(self, data: object) -> None:
+        self._dask_cache = _dask_slice_cache(data, self._cache_dask_chunks)
 
     def _slice_indices(
         self, slice_input: _SliceInput, dims: Dims

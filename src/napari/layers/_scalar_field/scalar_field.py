@@ -375,6 +375,7 @@ class ScalarFieldBase(Layer, ABC):
         # note, we don't support changing from/to multiscale after construction
         self._data = MultiScaleData(data) if self.multiscale else data  # pyrefly: ignore [bad-argument-type]
         self._reset_data_level()
+        self._slicing_state._set_dask_slice_data(self._data)
         self._slicing_state._reset_thumbnail_plane_cache()
         self._update_dims()
         self.events.data(value=self.data)

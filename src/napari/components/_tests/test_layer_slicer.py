@@ -13,6 +13,7 @@ from napari._tests.utils import DEFAULT_TIMEOUT_SECS, LockableData
 from napari.components import Dims, _layer_slicer as slicer_module
 from napari.components._layer_slicer import _LayerSlicer
 from napari.layers import Image, Labels, Points
+from napari.utils._dask_utils import _DaskAdmission
 from napari.utils.notifications import notification_manager
 
 # The following fakes are used to control execution of slicing across
@@ -647,10 +648,10 @@ def test_executor_rejection_does_not_strand_group(layer_slicer, monkeypatch):
     first, second = FakeAsyncLayer(), FakeAsyncLayer()
     executor_submit = layer_slicer._executor.submit
 
-    def reject_first(fn, group, task):
+    def reject_first(fn, group, task, threads):
         if task.layer() is first:
             raise RuntimeError('executor rejected read')
-        return executor_submit(fn, group, task)
+        return executor_submit(fn, group, task, threads)
 
     monkeypatch.setattr(layer_slicer._executor, 'submit', reject_first)
     monkeypatch.setattr(
@@ -736,6 +737,97 @@ def test_new_layer_cannot_pass_view_group(parallel_slicer):
         assert not addition.done()
     parallel_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
     assert shown == [{slow: 1}, {added: 1}]
+
+
+@dataclass(frozen=True)
+class FakeDaskSliceRequest(FakeSliceRequest):
+    def prepare_dask(self):
+        return self, 4
+
+
+class FakeDaskLayer(FakeAsyncLayer):
+    def _make_slice_request(self, dims: Dims) -> FakeDaskSliceRequest:
+        self._slice_request_count += 1
+        return FakeDaskSliceRequest(self._slice_request_count, self.lock)
+
+
+@pytest.mark.parametrize('bad_observer', [False, True])
+def test_dask_admission_wakes_another_viewer(
+    layer_slicer, monkeypatch, bad_observer
+):
+    budget = _DaskAdmission(lambda: 4)
+    monkeypatch.setattr(slicer_module, 'DASK_ADMISSION', budget)
+    monkeypatch.setattr(
+        notification_manager, 'receive_error', lambda *args: None
+    )
+    other_slicer = _LayerSlicer()
+    other_slicer._force_sync = False
+    first, second = FakeDaskLayer(), FakeDaskLayer()
+
+    def broken_wakeup():
+        raise RuntimeError('wakeup failed')
+
+    try:
+        with first.lock:
+            [reading] = layer_slicer.submit(layers=[first], dims=Dims())
+            _wait_until_running(reading)
+            if bad_observer:
+                assert not budget.try_acquire(4, broken_wakeup)
+            [waiting] = other_slicer.submit(layers=[second], dims=Dims())
+            assert not waiting.running()
+        assert _wait_for_response(reading)[first].id == 1
+        assert _wait_for_response(waiting)[second].id == 1
+    finally:
+        other_slicer.shutdown()
+
+
+def test_admission_charges_one_extra_single_chunk_read(
+    layer_slicer, monkeypatch
+):
+    budget = _DaskAdmission(lambda: 4)
+    monkeypatch.setattr(slicer_module, 'DASK_ADMISSION', budget)
+    monkeypatch.setattr(
+        FakeDaskSliceRequest, 'prepare_dask', lambda request: (request, 1)
+    )
+    # Other work holds the normal budget throughout both reads.
+    assert budget.try_acquire(4, lambda: None)
+    other_slicer = _LayerSlicer()
+    other_slicer._force_sync = False
+    first, second = FakeDaskLayer(), FakeDaskLayer()
+    try:
+        with first.lock:
+            [reading] = layer_slicer.submit(layers=[first], dims=Dims())
+            _wait_until_running(reading)
+            assert budget._reserved == 5
+            [waiting] = other_slicer.submit(layers=[second], dims=Dims())
+            assert not waiting.running()
+            assert not waiting.done()
+        # The second viewer has no completion of its own to wake it.
+        assert _wait_for_response(reading)[first].id == 1
+        assert _wait_for_response(waiting)[second].id == 1
+        assert budget._reserved == 4
+    finally:
+        other_slicer.shutdown()
+
+
+def test_dask_admission_keeps_waiting_reads_replaceable(
+    parallel_slicer, monkeypatch
+):
+    monkeypatch.setattr(
+        slicer_module, 'DASK_ADMISSION', _DaskAdmission(lambda: 4)
+    )
+    slow, queued = FakeDaskLayer(), FakeDaskLayer()
+    memory = FakeAsyncLayer()
+    with slow.lock:
+        [reading] = parallel_slicer.submit(layers=[slow], dims=Dims())
+        _wait_until_running(reading)
+        [old] = parallel_slicer.submit(layers=[queued], dims=Dims())
+        [replacement] = parallel_slicer.submit(layers=[queued], dims=Dims())
+        assert old.cancelled()
+        [memory_read] = parallel_slicer.submit(layers=[memory], dims=Dims())
+        assert _wait_for_response(memory_read)[memory].id == 1
+        assert not replacement.running()
+    assert _wait_for_response(replacement)[queued].id == 2
 
 
 def _wait_until_running(future: Future):

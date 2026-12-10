@@ -609,6 +609,7 @@ def test_dask_slices_share_one_pool():
 @pytest.mark.parametrize('option', ['pool', 'num_workers'])
 def test_dask_slicing_keeps_configured_threads(option):
     data, record = _recording_blocks((64, 64), (4, 4))
+    [request] = _slice_requests(data, record, 1)
     with (
         ThreadPoolExecutor(2) as selected,
         ThreadPoolExecutor(8) as later,
@@ -621,17 +622,16 @@ def test_dask_slicing_keeps_configured_threads(option):
             else {'num_workers': 2}
         )
         with dask.config.set(config):
-            scheduler = _dask_utils._get_slice_scheduler(data)
+            prepared, threads = request.prepare_dask()
+        assert threads == 0
 
         seen = set()
         with dask.config.set(pool=later):
             for _ in range(2):
                 record['threads'].clear()
                 record['peak'] = 0
-                future = controller.submit(
-                    _dask_utils._asarray_for_slicing, data, False, scheduler
-                )
-                np.testing.assert_array_equal(future.result(timeout=10), 0)
+                response = controller.submit(prepared).result(timeout=10)
+                np.testing.assert_array_equal(response.image.raw, 0)
                 assert record['peak'] == 2
                 seen.update(record['threads'])
 
@@ -643,16 +643,18 @@ def test_dask_slicing_keeps_configured_threads(option):
             assert seen.isdisjoint(shared._threads)
 
 
-def test_captured_default_scheduler_keeps_shared_pool():
+def test_dask_prepared_slice_keeps_shared_pool():
     data, record = _recording_blocks((16, 16), (4, 4))
-    record['threads'].clear()
-    scheduler = _dask_utils._get_slice_scheduler(data)
+    [request] = _slice_requests(data, record, 1)
+
+    prepared, threads = request.prepare_dask()
+    assert threads == min(16, _dask_utils._threads_per_slice())
     with dask.config.set(scheduler='synchronous'):
-        assert _dask_utils._get_slice_scheduler(data) is dask.get
-        result = _dask_utils._asarray_for_slicing(data, False, scheduler)
-    np.testing.assert_array_equal(result, 0)
+        assert request.prepare_dask()[1] == 0
+        prepared()
+
     assert record['threads']
-    assert record['threads'] <= _dask_utils._SLICE_POOL._threads
+    assert record['threads'] <= set(_dask_utils._SLICE_POOL._threads)
 
 
 @pytest.mark.parametrize(
@@ -717,6 +719,54 @@ def test_dask_slice_task_can_compute_dask(workers, monkeypatch):
             _dask_utils._asarray_for_slicing, data, False
         )
         np.testing.assert_array_equal(future.result(timeout=5), 16)
+
+
+def test_dask_admission_wakes_waiters_below_limit():
+    admission = _dask_utils._DaskAdmission(lambda: 5)
+    acquired = []
+
+    def wake():
+        acquired.append(admission.try_acquire(2, wake))
+
+    discarded = Event()
+    assert admission.try_acquire(4, wake)
+    assert admission.try_acquire(
+        4, wake
+    )  # the soft limit permits one overshoot
+    assert not admission.try_acquire(2, wake)
+    assert not admission.try_acquire(2, wake)  # only one wakeup per dispatcher
+    assert not admission.try_acquire(2, discarded.set)
+    admission.discard(discarded.set)
+
+    for callback in admission.release(3):  # exactly at the limit
+        callback()
+    assert acquired == [False]  # a two-thread request still waits
+    for callback in admission.release(1):
+        callback()
+    assert acquired == [False, True]
+    assert not discarded.is_set()
+    assert admission.release(6) == ()
+
+
+def test_dask_chunk_count_handles_chunk_boundaries_and_rgb():
+    data = da.zeros((5, 6, 8, 3), chunks=((3, 2), 3, 4, 3))
+    count = _dask_utils._dask_chunk_count
+    assert count(data, (3, slice(1, 3), slice(4, 8))) == 1
+    assert count(data, (slice(2, 4), slice(2, 4), slice(3, 5))) == 8
+    assert count(data, (3, slice(1, 1), slice(None))) == 0
+
+
+def test_dask_slice_reservation_uses_replacement_data():
+    layer = layers.Image(np.zeros((8, 8), dtype=np.uint8), cache=False)
+    dims = Dims(ndim=2)
+    numpy_request = layer._slicing_state._make_slice_request(dims)
+    assert numpy_request.prepare_dask()[1] == 0
+
+    layer.data = da.zeros((8, 8), chunks=(4, 4), dtype=np.uint8)
+    dask_request = layer._slicing_state._make_slice_request(dims)
+    assert dask_request.prepare_dask()[1] == 4
+    assert dask_request.dask_cache is False
+    assert numpy_request.prepare_dask()[1] == 0
 
 
 def test_dask_unoptimized_slicing(delayed_dask_stack, monkeypatch):

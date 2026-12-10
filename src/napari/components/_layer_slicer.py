@@ -24,10 +24,11 @@ from napari.layers import Layer
 from napari.layers.utils._slice_input import _SliceInput, _ThickNDSlice
 from napari.settings import get_settings
 from napari.settings._experimental import resolve_async_slicing_workers
+from napari.utils._dask_utils import DASK_ADMISSION
 from napari.utils.events.event import EmitterGroup, Event
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable
+    from collections.abc import Callable, Generator, Iterable
 
     from napari.components import Dims
 
@@ -83,6 +84,7 @@ class _AsyncSliceable(Protocol):
 class _SliceTask:
     layer: weakref.ReferenceType[Layer]
     request: _SliceRequest
+    threads: int = 0
     future: Future[dict] = field(default_factory=Future)
     response: Any = None
     error: BaseException | None = None
@@ -106,6 +108,8 @@ class _LayerSlicer:
     update also holds back reloads of layers outside that group.
 
     The experimental worker preference limits concurrent reads per viewer.
+    Reads using napari's shared Dask pool also reserve estimated thread
+    demand against a budget shared across viewers.
 
     Events may be emitted from the main thread or a worker. Consumers that
     update GUI state must hand off to the main thread, as QtViewer does.
@@ -253,7 +257,15 @@ class _LayerSlicer:
                     weak_layer = weakref.ref(layer)
                     if weak_layer not in tasks:
                         request = state._make_slice_request(dims)
-                        tasks[weak_layer] = _SliceTask(weak_layer, request)
+                        prepare_dask = getattr(request, 'prepare_dask', None)
+                        request, threads = (
+                            prepare_dask()
+                            if prepare_dask is not None
+                            else (request, 0)
+                        )
+                        tasks[weak_layer] = _SliceTask(
+                            weak_layer, request, threads
+                        )
                 else:
                     # Even hidden layers need the new sync slice input so a
                     # subsequent visibility change can load the correct view.
@@ -401,42 +413,75 @@ class _LayerSlicer:
                 or layer._slicing_state._is_for_outdated_data(request_id)
             )
 
-    def _start_group(self) -> bool:
-        """Start the oldest eligible group. Hold the lock."""
+    def _reserve_threads(self, task: _SliceTask) -> int | None:
+        """Check shared Dask capacity for a read. Hold the slicer lock.
+
+        A positive return value is the reservation to release when the read
+        finishes. Zero means the read needs no reservation. None means it
+        must wait, and the admission controller will wake the dispatcher
+        when capacity becomes available.
+        """
+        layer = task.layer()
+        if (
+            not task.threads
+            or task.future.cancelled()
+            or layer is None
+            or task.request.id <= self._discard_through.get(layer, -1)
+        ):
+            return 0
+        if DASK_ADMISSION.try_acquire(task.threads, self._dispatch):
+            return task.threads
+        return None
+
+    def _take_read(self) -> tuple[_SliceGroup, _SliceTask, int] | None:
+        """Take an eligible read from a started group or start a group. Hold the lock."""
+        for index, (group, task) in enumerate(self._queued):
+            if (threads := self._reserve_threads(task)) is not None:
+                del self._queued[index]
+                return group, task, threads
+
         if any(group.view_update for group in self._active):
             # In particular, a newly visible layer may not yet be a member
             # of the active view update. Its new plane must not pass it.
-            return False
+            return None
         for index, group in enumerate(self._waiting):
             if group.tasks.keys().isdisjoint(self._busy_layers):
-                del self._waiting[index]
-                self._active.add(group)
-                self._busy_layers.update(group.tasks)
-                group.unread = len(group.tasks)
-                self._queued.extend(
-                    (group, task) for task in group.tasks.values()
-                )
-                return True
+                for task in group.tasks.values():
+                    if (threads := self._reserve_threads(task)) is None:
+                        continue
+                    del self._waiting[index]
+                    self._active.add(group)
+                    self._busy_layers.update(group.tasks)
+                    group.unread = len(group.tasks)
+                    self._queued.extend(
+                        (group, other)
+                        for other in group.tasks.values()
+                        if other is not task
+                    )
+                    return group, task, threads
             if group.view_update:
                 break
-        return False
+        return None
 
     def _dispatch(self) -> None:
         """Start reads while slots are free. The thread pool never runs inline."""
         while True:
             finished = []
+            wakeups: set[Callable[[], None]] = set()
             with self._lock:
                 while (
                     self._reads < self._max_reads
                     and not self._submitting
                     and not self._shutdown
                 ):
-                    if not self._queued and not self._start_group():
+                    if (read := self._take_read()) is None:
                         break
-                    group, task = self._queued.popleft()
+                    group, task, threads = read
                     try:
-                        self._executor.submit(self._read, group, task)
+                        self._executor.submit(self._read, group, task, threads)
                     except Exception as error:  # noqa: BLE001 - delivered via the future
+                        if threads:
+                            wakeups.update(DASK_ADMISSION.release(threads))
                         if task.future.set_running_or_notify_cancel():
                             task.error = error
                         group.unread -= 1
@@ -444,12 +489,15 @@ class _LayerSlicer:
                             finished.append(group)
                     else:
                         self._reads += 1
+            self._wake_dispatchers(wakeups)
             if not finished:
                 return
             for group in finished:
                 self._emit(group)
 
-    def _read(self, group: _SliceGroup, task: _SliceTask) -> None:
+    def _read(
+        self, group: _SliceGroup, task: _SliceTask, threads: int
+    ) -> None:
         layer = task.layer()
         with self._lock:
             skip = (
@@ -469,9 +517,22 @@ class _LayerSlicer:
             self._reads -= 1
             group.unread -= 1
             done = not group.unread
+        if threads:
+            self._wake_dispatchers(DASK_ADMISSION.release(threads))
         if done:
             self._emit(group)
         self._dispatch()
+
+    def _wake_dispatchers(
+        self, callbacks: Iterable[Callable[[], None]]
+    ) -> None:
+        for wake in callbacks:
+            if wake == self._dispatch:
+                continue  # the caller already dispatches on this slicer
+            try:
+                wake()
+            except Exception as error:  # noqa: BLE001 - unrelated viewers still need to wake
+                self._report_error(error)
 
     def _emit(self, group: _SliceGroup) -> None:
         responses = {
@@ -571,6 +632,7 @@ class _LayerSlicer:
             if self._shutdown:
                 return
             self._shutdown = True
+            DASK_ADMISSION.discard(self._dispatch)
             cancelled = [
                 task
                 for group in self._waiting

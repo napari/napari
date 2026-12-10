@@ -4,9 +4,12 @@ import atexit
 import collections.abc
 import contextlib
 import sys
+from bisect import bisect_right
 from collections.abc import Callable, Generator, Hashable
 from concurrent.futures import ThreadPoolExecutor
-from functools import cache, partial
+from functools import cache, lru_cache, partial
+from itertools import accumulate
+from numbers import Integral
 from threading import Lock, current_thread, get_ident, local, main_thread
 from time import perf_counter
 from typing import Any
@@ -147,6 +150,74 @@ def _get_with_num_workers(
     return dask.threaded.get(
         graph, keys, pool=_CONFIGURED_POOL.executor, **kwargs
     )
+
+
+class _DaskAdmission:
+    """Share estimated Dask thread reservations between slicers."""
+
+    def __init__(self, limit: Callable[[], int]) -> None:
+        self._limit = limit
+        self._lock = Lock()
+        self._reserved = 0
+        self._waiters: dict[Callable[[], None], None] = {}
+
+    def try_acquire(self, threads: int, wake: Callable[[], None]) -> bool:
+        """At the soft limit, allow a single extra one-chunk reservation."""
+        with self._lock:
+            limit = self._limit()
+            if self._reserved > limit or (
+                self._reserved == limit and threads != 1
+            ):
+                self._waiters[wake] = None
+                return False
+            self._reserved += threads
+            self._waiters.pop(wake, None)
+            return True
+
+    def release(self, threads: int) -> tuple[Callable[[], None], ...]:
+        """Return dispatchers to wake after the caller unlocks its slicer."""
+        with self._lock:
+            self._reserved -= threads
+            # At the limit a one-chunk waiter can use the extra slot. Each
+            # dispatcher rechecks demand before it starts a read.
+            if not self._waiters or self._reserved > self._limit():
+                return ()
+            waiters = tuple(self._waiters)
+            self._waiters.clear()
+            return waiters
+
+    def discard(self, wake: Callable[[], None]) -> None:
+        """Unsubscribe a dispatcher whose pending work can no longer run."""
+        with self._lock:
+            self._waiters.pop(wake, None)
+
+
+DASK_ADMISSION = _DaskAdmission(_slice_pool_size)
+
+
+@lru_cache(maxsize=256)
+def _chunk_edges(sizes: tuple[int, ...]) -> tuple[int, ...]:
+    return tuple(accumulate(sizes))
+
+
+def _dask_chunk_count(data: Any, index: tuple[slice | int, ...]) -> int:
+    """Count array chunks touched by a slice with contiguous axis ranges."""
+    chunks = getattr(data, 'chunks', None)
+    if not chunks or not isinstance(chunks[0], tuple):
+        return 0
+    count = 1
+    for dim, sizes in enumerate(chunks):
+        key = index[dim] if dim < len(index) else slice(None)
+        if not isinstance(key, slice):
+            continue  # an integer reads one chunk along this axis
+        edges = _chunk_edges(sizes)
+        if not edges or not isinstance(edges[-1], Integral):
+            return 0  # unknown chunk sizes
+        start, stop, _ = key.indices(edges[-1])
+        if stop <= start:
+            return 0
+        count *= bisect_right(edges, stop - 1) - bisect_right(edges, start) + 1
+    return count
 
 
 def _dask_collection(data: Any) -> Any | None:
