@@ -26,8 +26,10 @@ features = {
     'good_point': np.array([True, False, False])
 }
 
-# define the color cycle for the face_color annotation
-face_color_cycle = ['blue', 'green']
+style = {
+    'face_color': {'feature': 'good_point', 'colormap': ['blue', 'green']},
+    'border_color': {'feature': 'confidence', 'colormap': 'gray'},
+}
 
 # create a points layer where the face_color is set by the good_point feature
 # and the border_color is set via a color map (grayscale) on the confidence
@@ -38,15 +40,8 @@ points_layer = viewer.add_points(
     size=20,
     border_width=7,
     border_width_is_relative=False,
-    border_color='confidence',
-    border_colormap='gray',
-    face_color='good_point',
-    face_color_cycle=face_color_cycle
+    style=style,
 )
-
-# set the border_color mode to colormap
-points_layer.border_color_mode = 'colormap'
-
 
 # bind a function to toggle the good_point annotation of the selected points
 @viewer.bind_key('t')

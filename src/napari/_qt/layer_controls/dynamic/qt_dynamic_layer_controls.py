@@ -39,20 +39,16 @@ from napari._qt.layer_controls.dynamic.widgets._labels import (
     QtPreserveLabelsCheckBoxControl,
 )
 from napari._qt.layer_controls.dynamic.widgets._points import (
-    QtBorderColorControl,
     QtCurrentSizeSliderControl,
     QtSymbolComboBoxControl,
 )
 from napari._qt.layer_controls.dynamic.widgets._shapes import (
-    QtEdgeColorControl,
-    QtEdgeWidthSliderControl,
+    QtBorderWidthSliderControl,
 )
 from napari._qt.layer_controls.dynamic.widgets._surface import (
     QtShadingComboBoxControl,
 )
 from napari._qt.layer_controls.dynamic.widgets._tracks import (
-    QtColormapComboBoxControl,
-    QtColorPropertiesComboBoxControl,
     QtGraphCheckBoxControl,
     QtHeadLengthSliderControl,
     QtHideCompletedTracksCheckBoxControl,
@@ -62,7 +58,6 @@ from napari._qt.layer_controls.dynamic.widgets._tracks import (
     QtTailWidthSliderControl,
 )
 from napari._qt.layer_controls.dynamic.widgets._vectors import (
-    QtEdgeColorFeatureControl,
     QtLengthSpinBoxControl,
     QtVectorStyleComboBoxControl,
     QtWidthSpinBoxControl,
@@ -72,9 +67,6 @@ from napari._qt.layer_controls.dynamic.widgets.qt_colormap_control import (
 )
 from napari._qt.layer_controls.dynamic.widgets.qt_contrast_limits import (
     QtContrastLimitsControl,
-)
-from napari._qt.layer_controls.dynamic.widgets.qt_face_color import (
-    QtFaceColorControl,
 )
 from napari._qt.layer_controls.dynamic.widgets.qt_gamma_slider import (
     QtGammaSliderControl,
@@ -87,6 +79,9 @@ from napari._qt.layer_controls.dynamic.widgets.qt_multiscale_level_control impor
 )
 from napari._qt.layer_controls.dynamic.widgets.qt_projection_mode_control import (
     QtProjectionModeControl,
+)
+from napari._qt.layer_controls.dynamic.widgets.qt_style_controls import (
+    QtStyleControl,
 )
 from napari._qt.layer_controls.dynamic.widgets.qt_text_visibility import (
     QtTextVisibilityControl,
@@ -104,6 +99,7 @@ from napari.layers import (
 )
 from napari.layers.base._base_constants import Mode
 from napari.layers.intensity_mixin import IntensityVisualizationMixin
+from napari.layers.style_mixin import StyledLayerMixin
 from napari.utils.events import disconnect_events
 
 controls_dict = {
@@ -118,12 +114,9 @@ controls_dict = {
         QtGammaSliderControl,
         QtColormapControl,
     ),
-    Points | Shapes: (
-        QtTextVisibilityControl,
-        QtFaceColorControl,
-    ),
+    Points | Shapes: (QtTextVisibilityControl,),
+    StyledLayerMixin: (QtStyleControl,),
     Points: (
-        QtBorderColorControl,
         QtCurrentSizeSliderControl,
         QtSymbolComboBoxControl,
     ),
@@ -144,13 +137,8 @@ controls_dict = {
         QtInterpolationComboBoxControl,
         QtImageRenderControl,
     ),
-    Shapes: (
-        QtEdgeColorControl,
-        QtEdgeWidthSliderControl,
-    ),
+    Shapes: (QtBorderWidthSliderControl,),
     Tracks: (
-        QtColorPropertiesComboBoxControl,
-        QtColormapComboBoxControl,
         QtGraphCheckBoxControl,
         QtHeadLengthSliderControl,
         QtHideCompletedTracksCheckBoxControl,
@@ -160,7 +148,6 @@ controls_dict = {
         QtTailDisplayCheckBoxControl,
     ),
     Vectors: (
-        QtEdgeColorFeatureControl,
         QtWidthSpinBoxControl,
         QtLengthSpinBoxControl,
         QtVectorStyleComboBoxControl,

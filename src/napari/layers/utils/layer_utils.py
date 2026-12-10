@@ -1343,6 +1343,8 @@ def _unique_element(array: Array) -> Any | None:
         if all(np.array_equal(x, el) for x in array[1:]):
             return el
         return None
-    if np.any(array[1:] != el):
+    # coerce to array to ensure elementwise comparison
+    values = np.asarray(array)
+    if np.any(values[1:] != el):
         return None
     return el

@@ -8,7 +8,6 @@ from qtpy.QtWidgets import QLabel, QWidget
 from napari._qt.layer_controls.dynamic.widgets import (
     QtColormapControl,
     QtContrastLimitsControl,
-    QtFaceColorControl,
     QtGammaSliderControl,
     QtHistogramControl,
     QtMultiscaleLevelControl,
@@ -40,9 +39,10 @@ class TestColormapControl:
         qt_wrap.add_control(control)
 
         assert image.colormap.name == 'gray'
-        assert control.colormap_combobox.currentText() == 'gray'
+        assert control.colormap_combobox.currentColormap().name == 'gray'
 
-        control.colormap_combobox.setCurrentText('magma')
+        combobox = control.colormap_combobox
+        combobox.setCurrentIndex(combobox.findText('magma'))
         assert image.colormap.name == 'magma'
 
     def test_custom_colormap(self, qt_wrap: QtWrap) -> None:
@@ -52,9 +52,10 @@ class TestColormapControl:
 
         # Set a custom colormap
         custom_colormap = '#aa00ff'  # Example custom colormap
-        assert custom_colormap not in control.colormap_combobox._allitems
+        combobox = control.colormap_combobox
+        assert combobox.findText(custom_colormap) == -1
         image.colormap = custom_colormap
-        assert control.colormap_combobox.currentText() == custom_colormap
+        assert combobox.currentColormap().name == custom_colormap
 
     def test_init_with_rgb_image(self, qt_wrap: QtWrap) -> None:
         image = Image(np.zeros((10, 10, 3), dtype=np.uint8), rgb=True)
@@ -214,27 +215,6 @@ class TestQContrastLimitsPopup:
         widget._reset()
         assert image.contrast_limits == [0, 255]
         assert widget.slider.maximum() == 255
-
-
-class TestQtFaceColorControl:
-    def test_init(self, qt_wrap: QtWrap) -> None:
-        points = Points(np.random.rand(10, 2))
-        control = QtFaceColorControl([points])
-        qt_wrap.add_control(control)
-
-    def test_change_face_color(self, qt_wrap: QtWrap) -> None:
-        points = Points(np.random.rand(10, 2))
-        control = QtFaceColorControl([points])
-        qt_wrap.add_control(control)
-
-        assert points.current_face_color == 'white'  # Default white
-        assert np.all(control.face_color_edit.color == (1, 1, 1, 1))
-
-        control.face_color_edit.setColor((1, 0, 0))  # Set to red
-        assert points.current_face_color == 'red'
-
-        points.current_face_color = 'blue'
-        assert np.all(control.face_color_edit.color == (0, 0, 1, 1))
 
 
 class TestQtGammaSliderControl:

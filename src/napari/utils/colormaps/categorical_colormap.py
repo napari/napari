@@ -48,22 +48,22 @@ class CategoricalColormap(EventedModel):
         else:
             color_properties = np.asarray([color_properties])
 
-        # add properties if they are not in the colormap
-        color_cycle_keys = [*self.colormap]
-        props_in_map = np.isin(color_properties, color_cycle_keys)
-        if not np.all(props_in_map):
-            new_prop_values = color_properties[np.logical_not(props_in_map)]
-            indices_to_add = np.unique(new_prop_values, return_index=True)[1]
-            props_to_add = [
-                new_prop_values[index]
-                for index in sorted(int(x) for x in indices_to_add)
-            ]
-            for prop in props_to_add:
+        # nan is not equal to itself, so nans need to be mapped manually to the
+        # same key (without this, we'd get a KeyError with multiple nans)
+        nan_key = next((k for k in self.colormap if _is_nan(k)), None)
+        colors = []
+        for prop in color_properties:
+            key = prop
+            if _is_nan(prop):
+                if nan_key is None:
+                    nan_key = prop
+                key = nan_key
+            # add properties if they are not in the colormap
+            if key not in self.colormap:
                 new_color = next(self.fallback_color)
-                self.colormap[prop] = ColorValue(new_color)
-        # map the colors
-        colors = np.array([self.colormap[x] for x in color_properties])
-        return colors
+                self.colormap[key] = ColorValue(new_color)
+            colors.append(self.colormap[key])
+        return np.array(colors)
 
     @model_validator(mode='before')
     @classmethod
@@ -91,6 +91,12 @@ class CategoricalColormap(EventedModel):
             raise ValueError(  # noqa: TRY004
                 f'Invalid input type for CategoricalColormap: {type(values)}'
             )
+
+        # keep only the last nan, cause multiple nans do not equal each other
+        # and they mess up mapping
+        nan_keys = [k for k in colormap if _is_nan(k)]
+        for key in nan_keys[:-1]:
+            del colormap[key]
 
         values['colormap'] = colormap
         values['fallback_color'] = fallback_color
@@ -120,3 +126,7 @@ class CategoricalColormap(EventedModel):
             if isinstance(fallback_color.values, np.ndarray)
             else fallback_color.values,
         }
+
+
+def _is_nan(value: Any) -> bool:
+    return isinstance(value, float | np.floating) and np.isnan(value)

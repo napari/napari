@@ -66,24 +66,27 @@ features = {
     'likelihood': [0.2, 0.5, 1],
     'class': ['sky', 'person', 'building'],
 }
-face_color_cycle = ['blue', 'magenta', 'green']
+style = {
+    'border_color': {'feature': 'likelihood', 'colormap': 'gray'},
+    'face_color': {
+        'feature': 'class',
+        'colormap': ['blue', 'magenta', 'green'],
+    },
+}
 
 # add polygons
 layer = viewer.add_shapes(
     polygons,
     features=features,
     shape_type='polygon',
-    edge_width=1,
-    edge_color='likelihood',
-    edge_colormap='gray',
-    face_color='class',
-    face_color_cycle=face_color_cycle,
+    border_width=1,
+    style=style,
     name='shapes',
 )
 
 # change some attributes of the layer
 layer.selected_data = set(range(layer.nshapes))
-layer.current_edge_width = 5
+layer.current_border_width = 5
 layer.selected_data = set()
 
 # To save layers to svg:

@@ -16,6 +16,11 @@ from napari.utils._test_utils import (
 )
 from napari.utils.colormaps.standardize_color import transform_color
 
+_legacy_color_api = pytest.mark.filterwarnings(
+    'ignore:.*is deprecated since 0.11.0:FutureWarning'
+)
+
+
 # Set random seed for testing
 np.random.seed(0)
 
@@ -94,6 +99,7 @@ def test_empty_vectors():
     assert layer._view_data.shape[2] == 2
 
 
+@_legacy_color_api
 def test_empty_vectors_with_features():
     """See the following for the points issues this covers:
     https://github.com/napari/napari/issues/5632
@@ -102,7 +108,7 @@ def test_empty_vectors_with_features():
     vectors = Vectors(
         features={'a': np.empty(0, str)},
         feature_defaults={'a': 'x'},
-        edge_color='a',
+        color='a',
         edge_color_cycle=list('rgb'),
     )
 
@@ -112,7 +118,7 @@ def test_empty_vectors_with_features():
     vectors.feature_defaults = {'a': 'z'}
     vectors.data = np.concatenate((vectors.data, [[[2, 2], [3, 3]]]))
 
-    assert_colors_equal(vectors.edge_color, list('rgb'))
+    assert_colors_equal(vectors.color, list('rgb'))
 
 
 def test_empty_vectors_with_property_choices():
@@ -128,17 +134,18 @@ def test_empty_vectors_with_property_choices():
     np.testing.assert_equal(layer.property_choices, property_choices)
 
 
-def test_set_edge_color_on_empty_layer():
+def test_set_color_on_empty_layer():
     """Test that an edge color set on an empty layer is used for new vectors
 
     See: https://github.com/napari/napari/issues/5791
     """
     layer = Vectors()
-    layer.edge_color = 'blue'
+    layer.color = 'blue'
     layer.data = np.array([[[0, 0], [1, 1]], [[1, 1], [2, 2]]])
-    np.testing.assert_allclose(layer.edge_color, [[0, 0, 1, 1]] * 2)
+    np.testing.assert_allclose(layer.color, [[0, 0, 1, 1]] * 2)
 
 
+@_legacy_color_api
 def test_empty_layer_with_edge_colormap():
     """Test creating an empty layer where the edge color is a colormap"""
     shape = (0, 2, 2)
@@ -147,15 +154,15 @@ def test_empty_layer_with_edge_colormap():
     layer = Vectors(
         data=data,
         property_choices=default_properties,
-        edge_color='angle',
+        color='angle',
         edge_colormap='gray',
     )
 
     assert layer.edge_color_mode == 'colormap'
 
-    # edge_color should remain empty when refreshing colors
+    # color should remain empty when refreshing colors
     layer.refresh_colors(update_color_mapping=True)
-    np.testing.assert_equal(layer.edge_color, np.empty((0, 4)))
+    np.testing.assert_equal(layer.color, np.empty((0, 4)))
 
 
 def test_empty_layer_with_edge_color_cycle():
@@ -166,14 +173,14 @@ def test_empty_layer_with_edge_color_cycle():
     layer = Vectors(
         data=data,
         property_choices=default_properties,
-        edge_color='vector_type',
+        color='vector_type',
     )
 
     assert layer.edge_color_mode == 'cycle'
 
-    # edge_color should remain empty when refreshing colors
+    # color should remain empty when refreshing colors
     layer.refresh_colors(update_color_mapping=True)
-    np.testing.assert_equal(layer.edge_color, np.empty((0, 4)))
+    np.testing.assert_equal(layer.color, np.empty((0, 4)))
 
 
 def test_random_3D_vectors():
@@ -231,7 +238,7 @@ def test_data_setter():
     layer = Vectors(data, properties=properties)
 
     assert len(layer.data) == n_vectors_0
-    assert len(layer.edge_color) == n_vectors_0
+    assert len(layer.color) == n_vectors_0
     assert len(layer.properties['prop_0']) == n_vectors_0
     assert len(layer.properties['prop_1']) == n_vectors_0
 
@@ -242,7 +249,7 @@ def test_data_setter():
     layer.data = data_1
 
     assert len(layer.data) == n_vectors_1
-    assert len(layer.edge_color) == n_vectors_1
+    assert len(layer.color) == n_vectors_1
     assert len(layer.properties['prop_0']) == n_vectors_1
     assert len(layer.properties['prop_1']) == n_vectors_1
 
@@ -253,7 +260,7 @@ def test_data_setter():
     layer.data = data_2
 
     assert len(layer.data) == n_vectors_2
-    assert len(layer.edge_color) == n_vectors_2
+    assert len(layer.color) == n_vectors_2
     assert len(layer.properties['prop_0']) == n_vectors_2
     assert len(layer.properties['prop_1']) == n_vectors_2
 
@@ -294,7 +301,7 @@ def test_adding_properties():
     np.testing.assert_equal(layer.properties, properties)
 
     # removing a property that was the _edge_color_property should give a warning
-    layer.edge_color = 'vector_type'
+    layer.color = 'vector_type'
     properties_2 = {
         'not_vector_type': np.array(['A', 'B'] * int(shape[0] / 2))
     }
@@ -395,22 +402,22 @@ def test_blending():
     assert layer.blending == 'opaque'
 
 
-def test_edge_width():
+def test_width():
     """Test setting edge width."""
     np.random.seed(0)
     data = np.random.random((10, 2, 2))
     data[:, 0, :] = 20 * data[:, 0, :]
     layer = Vectors(data)
-    assert layer.edge_width == 1
+    assert layer.width == 1
 
-    layer.edge_width = 2
-    assert layer.edge_width == 2
+    layer.width = 2
+    assert layer.width == 2
 
-    layer = Vectors(data, edge_width=3)
-    assert layer.edge_width == 3
+    layer = Vectors(data, width=3)
+    assert layer.width == 3
 
 
-def test_invalid_edge_color():
+def test_invalid_color():
     """Test providing an invalid edge color raises an exception"""
     np.random.seed(0)
     shape = (10, 2, 2)
@@ -418,38 +425,39 @@ def test_invalid_edge_color():
     data[:, 0, :] = 20 * data[:, 0, :]
     layer = Vectors(data)
 
-    with pytest.raises(ValueError, match='should be the name of a color'):
-        layer.edge_color = 5
+    with pytest.raises(TypeError, match='should be a ColorEncoding'):
+        layer.color = 5
 
 
-def test_edge_color_direct():
+def test_color_direct():
     """Test setting edge color."""
     np.random.seed(0)
     data = np.random.random((10, 2, 2))
     data[:, 0, :] = 20 * data[:, 0, :]
     layer = Vectors(data)
     np.testing.assert_allclose(
-        layer.edge_color, np.repeat([[1, 0, 0, 1]], data.shape[0], axis=0)
+        layer.color, np.repeat([[1, 0, 0, 1]], data.shape[0], axis=0)
     )
 
     # set edge color as an RGB array
-    layer.edge_color = [0, 0, 1]
+    layer.color = [0, 0, 1]
     np.testing.assert_allclose(
-        layer.edge_color, np.repeat([[0, 0, 1, 1]], data.shape[0], axis=0)
+        layer.color, np.repeat([[0, 0, 1, 1]], data.shape[0], axis=0)
     )
 
     # set edge color as an RGBA array
-    layer.edge_color = [0, 1, 0, 0.5]
+    layer.color = [0, 1, 0, 0.5]
     np.testing.assert_allclose(
-        layer.edge_color, np.repeat([[0, 1, 0, 0.5]], data.shape[0], axis=0)
+        layer.color, np.repeat([[0, 1, 0, 0.5]], data.shape[0], axis=0)
     )
 
     # set all edge colors directly
     edge_colors = np.random.random((data.shape[0], 4))
-    layer.edge_color = edge_colors
-    np.testing.assert_allclose(layer.edge_color, edge_colors)
+    layer.color = edge_colors
+    np.testing.assert_allclose(layer.color, edge_colors)
 
 
+@_legacy_color_api
 def test_edge_color_cycle():
     """Test creating Vectors where edge color is set by a color cycle"""
     np.random.seed(0)
@@ -461,12 +469,12 @@ def test_edge_color_cycle():
     layer = Vectors(
         data,
         properties=properties,
-        edge_color='vector_type',
+        color='vector_type',
         edge_color_cycle=color_cycle,
     )
     np.testing.assert_equal(layer.properties, properties)
     edge_color_array = transform_color(color_cycle * int(shape[0] / 2))
-    np.testing.assert_array_equal(layer.edge_color, edge_color_array)
+    np.testing.assert_array_equal(layer.color, edge_color_array)
 
 
 def test_edge_color_cycle_default():
@@ -481,27 +489,27 @@ def test_edge_color_cycle_default():
     layer = Vectors(
         data,
         features={'vector_type': np.array(['A', 'B', 'C'] * 2)},
-        edge_color='vector_type',
+        color='vector_type',
     )
 
     assert layer.edge_color_mode == 'cycle'
-    assert len(np.unique(layer.edge_color, axis=0)) > 1
+    assert len(np.unique(layer.color, axis=0)) > 1
 
 
-def test_switching_edge_color_mode_fires_edge_color_event():
+def test_switching_edge_color_mode_fires_color_event():
     """Switching modes moves the layer in and out of a feature mapping.
 
     The direct setter used to assign an attribute nothing reads (`_edge_color_mode`), so
     the layer stayed in colormap/cycle mode and only the event fired — Points and Shapes
     switch as expected. Switching back to colormap remaps every color, so it also has to
-    emit `edge_color` or the renderers keep drawing the stale ones.
+    emit `color` or the renderers keep drawing the stale ones.
     """
     data = np.zeros((6, 2, 2))
     data[:, 1] = [1, 1]
     layer = Vectors(
         data,
         features={'phase': np.linspace(-1, 1, 6)},
-        edge_color='phase',
+        color='phase',
     )
     assert layer.edge_color_mode == 'colormap'
 
@@ -509,29 +517,31 @@ def test_switching_edge_color_mode_fires_edge_color_event():
 
     assert layer.edge_color_mode == 'direct'
 
-    layer.edge_color = 'yellow'
+    layer.color = 'yellow'
     events = []
-    layer.events.edge_color.connect(events.append)
+    layer.events.color.connect(events.append)
 
     layer.edge_color_mode = 'colormap'
 
     assert len(events) == 1
-    assert len(np.unique(layer.edge_color, axis=0)) == 6
+    assert len(np.unique(layer.color, axis=0)) == 6
 
 
-def test_setting_a_feature_as_edge_color_emits_the_mode_change():
+@_legacy_color_api
+def test_setting_a_feature_as_color_emits_the_mode_change():
     data = np.zeros((6, 2, 2))
     data[:, 1] = [1, 1]
     layer = Vectors(data, features={'phase': np.linspace(-1, 1, 6)})
     heard = []
     layer.events.edge_color_mode.connect(lambda event: heard.append(event))
 
-    layer.edge_color = 'phase'
+    layer.color = 'phase'
 
     assert layer.edge_color_mode == 'colormap'
     assert len(heard) == 1
 
 
+@_legacy_color_api
 def test_setting_the_current_edge_color_mode_does_not_emit():
     data = np.zeros((6, 2, 2))
     data[:, 1] = [1, 1]
@@ -544,6 +554,7 @@ def test_setting_the_current_edge_color_mode_does_not_emit():
     assert heard == []
 
 
+@_legacy_color_api
 def test_edge_color_colormap():
     """Test creating Vectors where edge color is set by a colormap"""
     shape = (10, 2)
@@ -554,22 +565,22 @@ def test_edge_color_colormap():
     layer = Vectors(
         data,
         properties=properties,
-        edge_color='angle',
+        color='angle',
         edge_colormap='gray',
     )
     np.testing.assert_equal(layer.properties, properties)
     assert layer.edge_color_mode == 'colormap'
     edge_color_array = transform_color(['black', 'white'] * int(shape[0] / 2))
-    np.testing.assert_array_equal(layer.edge_color, edge_color_array)
+    np.testing.assert_array_equal(layer.color, edge_color_array)
 
-    # change the color cycle - edge_color should not change
+    # change the color cycle - color should not change
     layer.edge_color_cycle = ['red', 'blue']
-    np.testing.assert_array_equal(layer.edge_color, edge_color_array)
+    np.testing.assert_array_equal(layer.color, edge_color_array)
 
     # adjust the clims
     layer.edge_contrast_limits = (0, 3)
     layer.refresh_colors(update_color_mapping=False)
-    np.testing.assert_allclose(layer.edge_color[-1], [0.5, 0.5, 0.5, 1])
+    np.testing.assert_allclose(layer.color[-1], [0.5, 0.5, 0.5, 1])
 
     # change the colormap
     new_colormap = 'viridis'
@@ -581,8 +592,9 @@ def test_edge_color_colormap():
     assert 'unnamed colormap' in layer.edge_colormap.name
 
 
+@_legacy_color_api
 def test_edge_color_map_non_numeric_property():
-    """Test setting edge_color as a color map of a
+    """Test setting color as a color map of a
     non-numeric property raises an error
     """
     np.random.seed(0)
@@ -595,22 +607,23 @@ def test_edge_color_map_non_numeric_property():
     layer = Vectors(
         data,
         properties=properties,
-        edge_color=initial_color,
+        color=initial_color,
         edge_color_cycle=color_cycle,
         edge_colormap='gray',
     )
     # layer should start out in direct edge color mode with all green vectors
     assert layer.edge_color_mode == 'direct'
     np.testing.assert_allclose(
-        layer.edge_color, np.repeat([initial_color], shape[0], axis=0)
+        layer.color, np.repeat([initial_color], shape[0], axis=0)
     )
 
     # switching to colormap mode should raise an error because the 'vector_type' is non-numeric
-    layer.edge_color = 'vector_type'
+    layer.color = 'vector_type'
     with pytest.raises(TypeError):
         layer.edge_color_mode = 'colormap'
 
 
+@_legacy_color_api
 def test_switching_edge_color_mode():
     """Test transitioning between all color modes"""
     np.random.seed(0)
@@ -626,37 +639,35 @@ def test_switching_edge_color_mode():
     layer = Vectors(
         data,
         properties=properties,
-        edge_color=initial_color,
+        color=initial_color,
         edge_color_cycle=color_cycle,
         edge_colormap='gray',
     )
     # layer should start out in direct edge color mode with all green vectors
     assert layer.edge_color_mode == 'direct'
     np.testing.assert_allclose(
-        layer.edge_color, np.repeat([initial_color], shape[0], axis=0)
+        layer.color, np.repeat([initial_color], shape[0], axis=0)
     )
 
-    # there should not be an edge_color_property
-    assert layer._edge.color_properties is None
+    # the edge color is not derived from a feature
+    assert not hasattr(layer.style.color, 'feature')
 
-    # transitioning to colormap should raise a warning
-    # because there isn't an edge color property yet and
-    # the first property in Vectors.properties is being automatically selected
-    with pytest.warns(RuntimeWarning):
+    # transitioning to colormap automatically selects the first feature
+    with pytest.warns(FutureWarning, match='edge_color_mode is deprecated'):
         layer.edge_color_mode = 'colormap'
-    assert layer._edge.color_properties.name == next(iter(properties))
-    np.testing.assert_allclose(layer.edge_color[-1], [1, 1, 1, 1])
+    assert layer.style.color.feature == next(iter(properties))
+    np.testing.assert_allclose(layer.color[-1], [1, 1, 1, 1])
 
     # switch to color cycle
     layer.edge_color_mode = 'cycle'
-    layer.edge_color = 'vector_type'
+    layer.color = 'vector_type'
     edge_color_array = transform_color(color_cycle * int(shape[0] / 2))
-    np.testing.assert_allclose(layer.edge_color, edge_color_array)
+    np.testing.assert_allclose(layer.color, edge_color_array)
 
     # switch back to direct, edge_colors shouldn't change
-    edge_colors = layer.edge_color
+    edge_colors = layer.color
     layer.edge_color_mode = 'direct'
-    np.testing.assert_allclose(layer.edge_color, edge_colors)
+    np.testing.assert_allclose(layer.color, edge_colors)
 
 
 def test_properties_color_mode_without_properties():
@@ -670,14 +681,10 @@ def test_properties_color_mode_without_properties():
     layer = Vectors(data)
     assert layer.properties == {}
 
-    with pytest.raises(
-        ValueError, match=r'must be a valid Vectors.properties'
-    ):
+    with pytest.raises(ValueError, match=r'requires at least one feature'):
         layer.edge_color_mode = 'colormap'
 
-    with pytest.raises(
-        ValueError, match=r'must be a valid Vectors.properties'
-    ):
+    with pytest.raises(ValueError, match=r'requires at least one feature'):
         layer.edge_color_mode = 'cycle'
 
 
@@ -816,3 +823,35 @@ def test_empty_data_from_tuple():
 def test_docstring():
     validate_all_params_in_docstring(Vectors)
     validate_kwargs_sorted(Vectors)
+
+
+def test_colorbar_overlay():
+    layer = Vectors()
+    assert layer.colorbar is layer._overlays['colorbar']
+
+
+def test_edge_color_is_a_deprecated_alias_of_color():
+    data = np.random.random((3, 2, 2))
+    with pytest.warns(FutureWarning, match='edge_color'):
+        layer = Vectors(data, edge_color='blue')
+    assert_colors_equal(layer.color, ['blue'] * 3)
+    with pytest.warns(FutureWarning, match='edge_color'):
+        layer.edge_color = 'green'
+    assert_colors_equal(layer.color, ['green'] * 3)
+
+
+def test_edge_width_is_a_deprecated_alias_of_width():
+    data = np.random.random((3, 2, 2))
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer = Vectors(data, edge_width=3)
+    assert layer.width == 3
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer.edge_width = 2
+    assert layer.width == 2
+    with pytest.warns(FutureWarning, match='edge_width'):
+        assert layer.edge_width == 2
+    heard = []
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer.events.edge_width.connect(heard.append)
+    layer.width = 4
+    assert heard
