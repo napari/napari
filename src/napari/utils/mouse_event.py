@@ -115,7 +115,10 @@ class MouseEvent(BaseModel):
 
     @property
     @deprecated(
-        'event.modifiers is deprecated. Use event.modifier_keys instead.',
+        (
+            'event.modifiers is deprecated. Use app_model.types.KeyMod and '
+            'event.modifier_keys instead: e.g: `KeyMod.Alt in event.modifier_keys`'
+        ),
         category=FutureWarning,
         stacklevel=2,
     )
