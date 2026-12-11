@@ -100,6 +100,7 @@ if TYPE_CHECKING:
     from qtpy.QtGui import QHideEvent, QImage, QShowEvent
 
     from napari._qt.widgets.qt_viewer_tour import GuidedTour
+    from napari.types import ScreenshotArray
     from napari.viewer import Viewer
 
 _sentinel = object()
@@ -136,6 +137,7 @@ class _QtMainWindow(QMainWindow):
         super().__init__(parent)
         self._ev = None
         self._window = window
+        self._viewer = viewer
         self._plugin_manager_dialog = None
         self._qt_viewer: QtViewer = QtViewer(
             viewer, show_welcome_screen=show_welcome_screen
@@ -196,10 +198,10 @@ class _QtMainWindow(QMainWindow):
         # were defined somewhere in the `_qt` module and imported in init_qactions
         init_qactions()
 
-        self._status_locked = False
+        self._status_update_locked = False
         self.status_thread = StatusChecker(viewer, parent=self)
         self.status_thread.status_and_tooltip_changed.connect(
-            self.set_status_and_tooltip
+            self._set_status_and_tooltip
         )
         # if active layer changes, update the status as appropriate
         settings.appearance.events.update_status_based_on_layer.connect(
@@ -254,10 +256,10 @@ class _QtMainWindow(QMainWindow):
         self.status_thread.terminate()
         super().hideEvent(event)
 
-    def set_status_and_tooltip(
+    def _set_status_and_tooltip(
         self, status_and_tooltip: tuple[str | dict, str]
     ):
-        if self._status_locked:
+        if self._status_update_locked:
             return
         self._qt_viewer.viewer.status = status_and_tooltip[0]
         self._qt_viewer.viewer.tooltip.text = status_and_tooltip[1]
@@ -274,9 +276,9 @@ class _QtMainWindow(QMainWindow):
         return cls._instances[-1] if cls._instances else None
 
     @classmethod
-    def current_viewer(cls):
+    def current_viewer(cls) -> Viewer | None:
         window = cls.current()
-        return window._qt_viewer.viewer if window else None
+        return window._viewer if window else None
 
     def event(self, e: QEvent) -> bool:
         if (
@@ -336,14 +338,14 @@ class _QtMainWindow(QMainWindow):
                 # We have to shortcut it with an instance attribute because
                 # the thread checker might report the status late, when the
                 # mouse is already out, overriding our status
-                self.set_status_and_tooltip(('Ready', ''))
-                self._status_locked = True
+                self._set_status_and_tooltip(('Ready', ''))
+                self._status_update_locked = True
             if (
                 event.type() in (QEvent.Type.MouseMove, QEvent.Type.Enter)
                 and self._qt_viewer.viewer.layers
             ):
                 # only update status when on the canvas and there are layers
-                self._status_locked = False
+                self._status_update_locked = False
         # Handle showing hidden menubar on mouse move event.
         # We do not hide menubar when a menu is being shown or
         # we are not in menubar toggled state
@@ -1780,7 +1782,7 @@ class Window:
         path: str | None = None,
         scale: float = 1,
         flash=True,
-    ) -> np.ndarray:
+    ) -> ScreenshotArray:
         """Export an image of the full extent of the displayed layer data.
 
         This function finds a tight boundary around the data, resets the view
@@ -1811,9 +1813,9 @@ class Window:
     def export_rois(
         self,
         rois: list[np.ndarray],
-        paths: str | Path | list[str | Path] | None = None,
+        paths: str | Path | Sequence[str | Path] | None = None,
         scale: float = 1.0,
-    ):
+    ) -> list[ScreenshotArray]:
         """Export the given rectangular rois to specified file paths.
 
         For each shape, moves the camera to the center of the shape
@@ -1824,10 +1826,10 @@ class Window:
 
         Parameters
         ----------
-        rois: list[np.ndarray]
+        rois: list of np.ndarray
             A list of arrays  with each being of shape (4, 2) representing
             a rectangular roi.
-        paths: str, Path, list[str, Path], optional
+        paths: str, Path, sequence of str or Path, optional
             Where to save the rois. If a string or a Path, a directory will
             be created if it does not exist yet and screenshots will be
             saved with filename `roi_{n}.png` where n is the nth roi. If
