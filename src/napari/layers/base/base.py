@@ -302,11 +302,9 @@ class _LayerSlicingState(ABC):
 
     @property
     def loaded(self) -> bool:
-        """True if this layer is fully loaded in memory, False otherwise.
+        """Return whether the layer has no pending asynchronous slice request.
 
-        Layers that only support sync slicing are always fully loaded.
-        Layers that support async slicing can be temporarily not loaded
-        while slicing is occurring.
+        Layers that only support synchronous slicing always return True.
         """
         return self._loaded
 
@@ -913,7 +911,11 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
 
     @property
     def loaded(self) -> bool:
-        """bool: Whether the layer has been loaded into memory."""
+        """bool: Whether the layer has no pending asynchronous slice request.
+
+        A previously completed slice can remain visible during a pending
+        request. A failed or cancelled request can also clear the pending state.
+        """
         return self._slicing_state.loaded
 
     @property

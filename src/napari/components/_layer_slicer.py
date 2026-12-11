@@ -511,6 +511,11 @@ class _LayerSlicer:
         request_id: int,
         future: Future[dict],
     ) -> None:
+        """Handle completion of a slice future.
+
+        If the cancelled request is still the latest, finish its load.
+        This callback can run on the main thread or a worker.
+        """
         try:
             if future.cancelled():
                 with self._lock:
