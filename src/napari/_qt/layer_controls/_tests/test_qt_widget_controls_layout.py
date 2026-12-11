@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from qtpy.QtWidgets import QFormLayout, QLabel, QPushButton
+from qtpy.QtWidgets import QCheckBox, QFormLayout, QLabel, QPushButton
 
 from napari._qt.layer_controls.qt_layer_controls_base import QtLayerControls
 from napari.layers import Image
@@ -62,3 +62,15 @@ def test_mixed_rows_are_laid_out_independently(panel):
         ItemRole.SpanningRole,
     )
     assert layout.getWidgetPosition(field) == (label_row, ItemRole.FieldRole)
+
+
+def test_field_is_centered_on_wrapped_label(panel):
+    label = QLabel('two\nlines:')
+    field = QCheckBox()
+    panel._add_widget_controls(_ControlWrapper([(label, field)]))
+    panel.show()
+
+    assert label.height() > field.height()
+    assert field.geometry().center().y() == pytest.approx(
+        label.geometry().center().y(), abs=1
+    )
