@@ -226,11 +226,6 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
     def __init__(
         self, title='napari', ndisplay=2, order=(), axis_labels=()
     ) -> None:
-        # stub to be removed after deprecation cycle; only here to support
-        # tests and other edge cases that use pure ViewerModels and access
-        # window properties such as the title.
-        self._title = title
-
         # allow extra attributes during model initialization, useful for mixins
         self.model_config['extra'] = 'allow'
         super().__init__(
@@ -243,7 +238,9 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         )
         self.model_config['extra'] = 'ignore'
 
-        # see above, this will be removed
+        # stub to be removed after deprecation cycle; only here to support
+        # tests and other edge cases that use pure ViewerModels and access
+        # window properties such as the title.
         self._title = title
 
         settings = get_settings()
