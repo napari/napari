@@ -447,6 +447,43 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         """
         return
 
+    @property
+    @deprecated(
+        (
+            'viewer.tooltip is a deprecated attribute since 0.11.0. '
+            'Instead, use `viewer.window.set_tooltip() to show a custom tooltip, '
+            'or settings.appearance.layer_tooltip_visibility to toggle.'
+        ),
+        category=FutureWarning,
+        stacklevel=2,
+    )
+    def tooltip(self) -> bool:
+        """Tooltip displayed on mouse hover on canvas elements.
+
+        .. deprecated:: 0.11.0
+        """
+        window = getattr(self, 'window', None)
+        if window is None:
+            return False
+        return not window._qt_window._status_locked
+
+    @tooltip.setter
+    @deprecated(
+        (
+            'viewer.tooltip is a deprecated attribute since 0.11.0. '
+            'Instead, use `viewer.window.set_tooltip() to show a custom tooltip, '
+            'or settings.appearance.layer_tooltip_visibility to toggle.'
+        ),
+        category=FutureWarning,
+        stacklevel=2,
+    )
+    def tooltip(self, value: bool) -> None:
+        """Tooltip displayed on mouse hover on canvas elements.
+
+        .. deprecated:: 0.11.0
+        """
+        return
+
     def _update_camera_orientation(self):
         """Update camera orientation based on settings."""
         settings = get_settings()
