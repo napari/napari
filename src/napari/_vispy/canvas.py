@@ -599,7 +599,7 @@ class VispyCanvas:
 
         event.handled = napari_event.handled
 
-    def _on_mouse_leave(self, event: MouseEvent | None = None) -> None:
+    def _on_mouse_leave(self, event: VispyEvent | None = None) -> None:
         """Called by qt whenever the mouse leaves the canvas, so we can do somethign about it."""
         # TODO: should we actually just send a NapariMouseEvent with pos = None?
         #       This way, mousemaproviders would be able to handle it either as a normal mouse_move
