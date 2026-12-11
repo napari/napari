@@ -457,15 +457,12 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         category=FutureWarning,
         stacklevel=2,
     )
-    def tooltip(self) -> bool:
+    def tooltip(self) -> str:
         """Tooltip displayed on mouse hover on canvas elements.
 
         .. deprecated:: 0.11.0
         """
-        window = getattr(self, 'window', None)
-        if window is None:
-            return False
-        return not window._qt_window._status_locked
+        return ''
 
     @tooltip.setter
     @deprecated(
@@ -477,8 +474,40 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         category=FutureWarning,
         stacklevel=2,
     )
-    def tooltip(self, value: bool) -> None:
+    def tooltip(self, value: str) -> None:
         """Tooltip displayed on mouse hover on canvas elements.
+
+        .. deprecated:: 0.11.0
+        """
+        return
+
+    @property
+    @deprecated(
+        (
+            'viewer.help is a deprecated attribute since 0.11.0. '
+            'Instead, use `viewer.window.set_help() to show a custom help message.'
+        ),
+        category=FutureWarning,
+        stacklevel=2,
+    )
+    def help(self) -> str:
+        """Help message displayed at the bottom right of the window.
+
+        .. deprecated:: 0.11.0
+        """
+        return ''
+
+    @help.setter
+    @deprecated(
+        (
+            'viewer.help is a deprecated attribute since 0.11.0. '
+            'Instead, use `viewer.window.set_help() to show a custom help message.'
+        ),
+        category=FutureWarning,
+        stacklevel=2,
+    )
+    def help(self, value: str) -> None:
+        """Help message displayed at the bottom right of the window.
 
         .. deprecated:: 0.11.0
         """
