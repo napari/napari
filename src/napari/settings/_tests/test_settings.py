@@ -267,7 +267,8 @@ def test_async_slicing_workers_setting(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ('cpus', 'expected'), [(1, 1), (3, 1), (4, 2), (6, 3), (8, 4), (24, 4)]
+    ('cpus', 'expected'),
+    [(1, 1), (3, 1), (4, 2), (6, 3), (8, 4), (15, 7), (16, 8), (24, 8)],
 )
 def test_auto_async_slicing_workers(cpus, expected, monkeypatch):
     monkeypatch.setattr(
@@ -275,7 +276,7 @@ def test_auto_async_slicing_workers(cpus, expected, monkeypatch):
     )
     assert resolve_async_slicing_workers(0) == expected
     assert resolve_async_slicing_workers(1) == 1
-    assert resolve_async_slicing_workers(8) == 8
+    assert resolve_async_slicing_workers(12) == 12
 
 
 def test_two_env_variable_settings(monkeypatch):
