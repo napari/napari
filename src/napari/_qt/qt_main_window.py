@@ -202,10 +202,10 @@ class _QtMainWindow(QMainWindow):
         self._current_tooltip = 'Ready'
         self._tooltip_visible = settings.appearance.layer_tooltip_visibility
 
-        self._status_locked = False
+        self._status_update_locked = False
         self.status_thread = StatusChecker(viewer, parent=self)
         self.status_thread.status_and_tooltip_changed.connect(
-            self.set_status_and_tooltip
+            self._set_status_and_tooltip
         )
         # if active layer changes, update the status as appropriate
         settings.appearance.events.update_status_based_on_layer.connect(
@@ -271,10 +271,10 @@ class _QtMainWindow(QMainWindow):
         self.status_thread.terminate()
         super().hideEvent(event)
 
-    def set_status_and_tooltip(
+    def _set_status_and_tooltip(
         self, status_and_tooltip: tuple[str | dict, str]
     ):
-        if self._status_locked:
+        if self._status_update_locked:
             return
 
         status, tooltip = status_and_tooltip
@@ -369,14 +369,14 @@ class _QtMainWindow(QMainWindow):
                 # We have to shortcut it with an instance attribute because
                 # the thread checker might report the status late, when the
                 # mouse is already out, overriding our status
-                self.set_status_and_tooltip(('Ready', ''))
-                self._status_locked = True
+                self._set_status_and_tooltip(('Ready', ''))
+                self._status_update_locked = True
             if (
                 event.type() in (QEvent.Type.MouseMove, QEvent.Type.Enter)
                 and self._qt_viewer.viewer.layers
             ):
                 # only update status when on the canvas and there are layers
-                self._status_locked = False
+                self._status_update_locked = False
         # Handle showing hidden menubar on mouse move event.
         # We do not hide menubar when a menu is being shown or
         # we are not in menubar toggled state
