@@ -5,7 +5,6 @@ from typing import Any, Literal, Self
 from weakref import WeakSet
 
 import magicgui as mgui
-from typing_extensions import deprecated
 
 from napari.components.viewer_model import ViewerModel
 from napari.utils import _magicgui
@@ -111,22 +110,6 @@ class Viewer(ViewerModel):
     @property
     def window(self) -> Window:
         return self._window
-
-    @property
-    @deprecated(
-        (
-            'viewer.mouse_over_canvas is a deprecated attribute since 0.10.0. '
-            'There is no planned replacement.'
-        ),
-        category=FutureWarning,
-        stacklevel=2,
-    )
-    def mouse_over_canvas(self) -> bool:
-        """Whether the mouse is over the canvas.
-
-        .. deprecated:: 0.10.0
-        """
-        return not self.window._qt_window._status_locked
 
     def update_console(
         self, variables: dict[str, Any] | str | list[str] | tuple[str, ...]
