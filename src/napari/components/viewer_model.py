@@ -427,6 +427,41 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         """
         return self.canvas.grid
 
+    @property
+    @deprecated(
+        (
+            'viewer.mouse_over_canvas is a deprecated attribute since 0.11.0. '
+            'There is no planned replacement.'
+        ),
+        category=FutureWarning,
+        stacklevel=2,
+    )
+    def mouse_over_canvas(self) -> bool:
+        """Whether the mouse is over the canvas.
+
+        .. deprecated:: 0.11.0
+        """
+        window = getattr(self, 'window', None)
+        if window is None:
+            return False
+        return not window._qt_window._status_locked
+
+    @mouse_over_canvas.setter
+    @deprecated(
+        (
+            'viewer.mouse_over_canvas is a deprecated attribute since 0.11.0. '
+            'This has no effect, and there is no planned replacement.'
+        ),
+        category=FutureWarning,
+        stacklevel=2,
+    )
+    def mouse_over_canvas(self, value: bool) -> None:
+        """Whether the mouse is over the canvas.
+
+        .. deprecated:: 0.11.0
+        """
+        return
+
     def _tooltip_visible_update(self, event):
         self.tooltip.visible = event.value
 
