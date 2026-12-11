@@ -317,6 +317,20 @@ class Viewer(ViewerModel):
             viewer.close()
         return ret
 
+    def wait_until_idle(self, timeout: float | None = None) -> None:
+        """Wait for all slicing tasks to complete before returning.
+
+        When async slicing is enabled, this can be used to block a script
+        until all the slicing is fully finished. This will ensure that
+        the following code is ran with a fully synced viewer.
+
+        .. versionadded:: 0.11.0
+        """
+        super().wait_until_idle(timeout)
+        from qtpy.QtWidgets import QApplication
+
+        QApplication.processEvents()
+
 
 def current_viewer() -> Viewer | None:
     """Return the currently active napari viewer."""

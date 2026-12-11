@@ -903,6 +903,17 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         """Set layer slicer to force synchronous if async is disabled."""
         self._layer_slicer._force_sync = not event.value
 
+    def wait_until_idle(self, timeout: float | None = None) -> None:
+        """Wait for all slicing tasks to complete before returning.
+
+        When async slicing is enabled, this can be used to block a script
+        until all the slicing is fully finished. This will ensure that
+        the following code is ran with a fully synced viewer.
+
+        .. versionadded:: 0.11.0
+        """
+        self._layer_slicer.wait_until_idle(timeout)
+
     def _calc_status_from_cursor(
         self,
     ) -> tuple[str | Dict, str] | None:
