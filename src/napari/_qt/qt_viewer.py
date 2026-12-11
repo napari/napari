@@ -678,6 +678,12 @@ class QtViewer(QSplitter):
                 self.viewer._layer_slicer._report_error(error)
 
     def _apply_layer_slice(self, layer: Layer, response: Any) -> None:
+        """Apply a valid response in presentation order on the main thread.
+
+        A completed slice can be shown while a newer request is pending.
+        Callbacks can invalidate the response, so recheck it before updating
+        the visual or refreshing the layer.
+        """
         state = layer._slicing_state
         request_id = response.request_id
         last_presented = self._presented_slice_ids.get(layer, -1)

@@ -269,8 +269,8 @@ class _ScalarFieldSliceRequest:
     dtype : DTypeLike
         The dtype of the layer's data.
     dask_cache : bool or None
-        Whether napari's cache keeps the Dask chunks the slice reads. None if
-        the data isn't Dask data, so it is computed as ``np.asarray`` would.
+        Whether to use napari's cache for Dask reads. None selects direct
+        conversion with ``np.asarray``.
     data_slice : _ThickNDSlice
         The slicing coordinates and margins in data space.
     others
@@ -302,7 +302,12 @@ class _ScalarFieldSliceRequest:
     )
 
     def prepare_dask(self) -> tuple[_ScalarFieldSliceRequest, int]:
-        """Capture the Dask schedulers and estimate shared pool thread demand."""
+        """Return the prepared request and estimated shared pool thread demand.
+
+        Capture the schedulers for the displayed slice and thumbnail. The
+        estimate counts only the displayed read and is zero if no reservation
+        is needed.
+        """
         if self.dask_cache is None or self._slice_out_of_bounds():
             return self, 0
         data = self.data[self.data_level] if self.multiscale else self.data

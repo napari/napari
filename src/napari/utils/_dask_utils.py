@@ -162,7 +162,13 @@ class _DaskAdmission:
         self._waiters: dict[Callable[[], None], None] = {}
 
     def try_acquire(self, threads: int, wake: Callable[[], None]) -> bool:
-        """At the soft limit, allow a single extra one-chunk reservation."""
+        """Reserve estimated threads for a read or register it for a wakeup.
+
+        Below the soft limit, admit the read even if its reservation exceeds
+        the remaining budget. At the limit, admit only a one-thread
+        reservation. When a reservation is denied, save ``wake`` for a later
+        release.
+        """
         with self._lock:
             limit = self._limit()
             if self._reserved > limit or (
@@ -324,9 +330,11 @@ def _asarray_for_slicing(
 ) -> np.ndarray:
     """Compute ``data`` for a slice.
 
-    ``cache`` is None for data napari doesn't configure for Dask, which is
-    computed as ``np.asarray`` would. Otherwise it enables napari's cache for
-    local chunks or for completed arrays from a custom scheduler.
+    When ``cache`` is None or the data is not a Dask collection, convert
+    directly with ``np.asarray``. False skips napari's cache. True enables
+    caching of chunks with a local scheduler or completed arrays with a
+    custom scheduler. Distributed reads always bypass napari's cache.
+
     A caller may capture its scheduler before submitting a request. Direct
     calls resolve it from Dask's configuration.
 

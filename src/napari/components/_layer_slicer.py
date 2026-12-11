@@ -109,8 +109,9 @@ class _LayerSlicer:
     update also holds back reloads of layers outside that group.
 
     The experimental worker preference limits concurrent reads per viewer.
-    Reads using napari's shared Dask pool also reserve estimated thread
-    demand against a budget shared across viewers.
+    The limit is set when the slicer is constructed, so preference changes
+    apply to new viewers. Reads using napari's shared Dask pool also reserve
+    estimated thread demand against a budget shared across viewers.
 
     Events may be emitted from the main thread or a worker. Consumers that
     update GUI state must hand off to the main thread, as QtViewer does.
@@ -596,6 +597,11 @@ class _LayerSlicer:
         request_id: int,
         future: Future[dict],
     ) -> None:
+        """Handle completion of a slice future.
+
+        If the cancelled request is still the latest, finish its load.
+        This callback can run on the main thread or a worker.
+        """
         try:
             if future.cancelled():
                 with self._lock:
