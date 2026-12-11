@@ -133,6 +133,11 @@ authors:
   affiliation: Galgotias University
   orcid: https://orcid.org/0009-0004-4883-3797
   alias: Aniketsy
+- given-names: Caroline
+  family-names: Malin-Mayor
+  affiliation: HHMI Janelia Research Campus
+  orcid: https://orcid.org/0000-0002-9627-6030
+  alias: cmalinmayor
 # Community contributors, alphabetized by family-names.
 - given-names: Jannis
   family-names: Ahlers
@@ -425,11 +430,6 @@ authors:
   family-names: Lowe
   affiliation: UCL & The Alan Turing Institute
   alias: quantumjot
-- given-names: Caroline
-  family-names: Malin-Mayor
-  affiliation: HHMI Janelia Research Campus
-  orcid: https://orcid.org/0000-0002-9627-6030
-  alias: cmalinmayor
 - given-names: Luca
   family-names: Marconato
   affiliation: EMBL Heidelberg
@@ -494,6 +494,10 @@ authors:
   family-names: Nikam
   alias: adityaanikam
   affiliation: Pune University
+- given-names: Brian
+  family-names: Northan
+  affiliation: True North Intelligent Algorithms
+  alias: bnorthan
 - given-names: Horst A.
   family-names: Obenhaus
   affiliation: Kavli Institute for Systems Neuroscience at NTNU, Trondheim, Norway
@@ -518,6 +522,10 @@ authors:
   affiliation: Georg-August-Universität Göttingen
   orcid: https://orcid.org/0000-0001-6562-7187
   alias: constantinpape
+- given-names: Jaesung
+  family-names: Park
+  affiliation: Nexon Korea
+  alias: jaesungkr
 - given-names: Yann
   family-names: Pellegrini
   alias: Yann-P
