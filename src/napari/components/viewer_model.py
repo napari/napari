@@ -216,11 +216,6 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
     def __init__(
         self, title='napari', ndisplay=2, order=(), axis_labels=()
     ) -> None:
-        # stub to be removed after deprecation cycle; only here to support
-        # tests and other edge cases that use pure ViewerModels and access
-        # window properties such as the title.
-        self._title = title
-
         # allow extra attributes during model initialization, useful for mixins
         self.model_config['extra'] = 'allow'
         super().__init__(
@@ -233,7 +228,9 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         )
         self.model_config['extra'] = 'ignore'
 
-        # see above, this will be removed
+        # stub to be removed after deprecation cycle; only here to support
+        # tests and other edge cases that use pure ViewerModels and access
+        # window properties such as the title.
         self._title = title
 
         settings = get_settings()
@@ -414,6 +411,41 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
             The grid property is deprecated. Use `viewer.canvas.grid` instead.
         """
         return self.canvas.grid
+
+    @property
+    @deprecated(
+        (
+            'viewer.mouse_over_canvas is a deprecated attribute since 0.11.0. '
+            'There is no planned replacement.'
+        ),
+        category=FutureWarning,
+        stacklevel=2,
+    )
+    def mouse_over_canvas(self) -> bool:
+        """Whether the mouse is over the canvas.
+
+        .. deprecated:: 0.11.0
+        """
+        window = getattr(self, 'window', None)
+        if window is None:
+            return False
+        return not window._qt_window._status_locked
+
+    @mouse_over_canvas.setter
+    @deprecated(
+        (
+            'viewer.mouse_over_canvas is a deprecated attribute since 0.11.0. '
+            'This has no effect, and there is no planned replacement.'
+        ),
+        category=FutureWarning,
+        stacklevel=2,
+    )
+    def mouse_over_canvas(self, value: bool) -> None:
+        """Whether the mouse is over the canvas.
+
+        .. deprecated:: 0.11.0
+        """
+        return
 
     def _update_camera_orientation(self):
         """Update camera orientation based on settings."""
