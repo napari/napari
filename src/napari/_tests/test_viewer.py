@@ -531,6 +531,7 @@ def test_dims_axis_labels_match_layerlist(make_napari_viewer, qtbot):
     assert viewer.dims.axis_labels == viewer.layers.axis_labels
     assert viewer.dims.axis_labels == ('-4', 'z', 'y', 'x')
 
+
 def test_viewer_show_welcome_screen(make_napari_viewer):
     viewer = make_napari_viewer()
     qt_viewer = viewer.window._qt_viewer
