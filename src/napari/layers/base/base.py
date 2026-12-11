@@ -6,7 +6,6 @@ import itertools
 import logging
 import os.path
 import uuid
-import warnings
 from abc import ABC, ABCMeta, abstractmethod
 from collections import defaultdict
 from collections.abc import Callable, Generator, Hashable, Mapping, Sequence
@@ -18,6 +17,7 @@ import magicgui as mgui
 import numpy as np
 import pint
 from npe2 import plugin_manager as pm
+from typing_extensions import deprecated
 
 from napari.layers.base._base_constants import (
     BaseProjectionMode,
@@ -1342,22 +1342,23 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
         return self._ndim
 
     @property
+    @deprecated(
+        'Layer.help is deprecated and has no effect. Use Viewer.window.set_help() instead.',
+        category=FutureWarning,
+        stacklevel=2,
+    )
     def help(self) -> str:
         """str: displayed in status bar bottom right."""
-        warnings.warn(
-            'Layer.help is deprecated. Use Viewer.window.set_help() instead.',
-            FutureWarning,
-            stacklevel=2,
-        )
         return ''
 
     @help.setter
+    @deprecated(
+        'Layer.help is deprecated and has no effect. Use Viewer.window.set_help() instead.',
+        category=FutureWarning,
+        stacklevel=2,
+    )
     def help(self, help_text: str) -> None:
-        warnings.warn(
-            'Layer.help is deprecated. Use Viewer.window.set_help() instead.',
-            FutureWarning,
-            stacklevel=2,
-        )
+        return
 
     @property
     def mouse_pan(self) -> bool:
