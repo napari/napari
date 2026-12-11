@@ -213,7 +213,7 @@ def test_grid_mode_draw_while_adding_layer(qt_viewer):
     # in the app, the dims sliders updating on a ndim change cause a redraw
     # (which may update overlay positions) before the canvas knows about
     # the new layer
-    viewer.dims.events.ndim.connect(canvas._update_overlay_canvas_positions)
+    viewer.dims.events.ndim.connect(canvas._update_tiled_overlay_positions)
     viewer.add_image(np.ones((2, 10, 10)))
 
     vispy_scale_bars = canvas._viewer_overlay_to_visual[scale_bar]
