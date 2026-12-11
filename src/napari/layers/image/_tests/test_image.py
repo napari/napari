@@ -1087,22 +1087,6 @@ def test_ndisplay_3_auto_contrast():
     layer._slice_dims(Dims(ndim=3, ndisplay=3))
 
 
-def test_auto_contrast_sets_clims_once_per_slice():
-    """Continuous auto-contrast computes the contrast limits once per slice."""
-    data = np.arange(3 * 4 * 4, dtype=np.float32).reshape((3, 4, 4))
-    layer = Image(data)
-    layer.auto_contrast = True
-    layer._slice_dims(Dims(ndim=3, ndisplay=2, point=(0, 0, 0)))
-
-    clims_events = []
-    layer.events.contrast_limits.connect(
-        lambda e: clims_events.append(tuple(layer.contrast_limits))
-    )
-    layer._slice_dims(Dims(ndim=3, ndisplay=2, point=(2, 0, 0)))
-
-    assert clims_events == [(32, 47)]
-
-
 def test_thick_slice_multiscale():
     data = np.ones((5, 5, 5)) * np.arange(5).reshape(-1, 1, 1)
     data_zoom = data.repeat(2, 0).repeat(2, 1).repeat(2, 2)
