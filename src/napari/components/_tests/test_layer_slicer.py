@@ -110,13 +110,13 @@ def test_worker_setting_applies_to_new_slicers(monkeypatch):
     )
     monkeypatch.setattr(slicer_module, 'get_settings', lambda: settings)
     monkeypatch.setattr(
-        'napari.settings._experimental._usable_logical_cpus', lambda: 8
+        'napari.settings._experimental._usable_logical_cpus', lambda: 24
     )
     auto = _LayerSlicer()
     settings.experimental.async_slicing_workers = 1
     explicit = _LayerSlicer()
     try:
-        assert auto._max_reads == 4
+        assert auto._max_reads == 8
         assert explicit._max_reads == 1
     finally:
         auto.shutdown()

@@ -28,7 +28,7 @@ class PaletteFuzzySearch(StrEnum):
 def resolve_async_slicing_workers(value: int) -> int:
     """Resolve the experimental preference when constructing a slicer."""
     # Leave headroom for drawing and the Dask tasks within a slice read.
-    return value or max(1, min(4, _usable_logical_cpus() // 2))
+    return value or max(1, min(8, _usable_logical_cpus() // 2))
 
 
 # this class inherits from EventedSettings instead of EventedModel because
@@ -59,7 +59,7 @@ class ExperimentalSettings(EventedSettings):
         title='Asynchronous slicing workers',
         description=(
             'Maximum concurrent layer reads per viewer when rendering layers '
-            'asynchronously. Use 0 for Auto (one to four workers based on '
+            'asynchronously. Use 0 for Auto (one to eight workers based on '
             'available CPUs) or 1 for a single background worker. Changes '
             'apply to new viewers.'
         ),
