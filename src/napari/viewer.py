@@ -1,25 +1,29 @@
+from __future__ import annotations
+
 import typing
+from typing import Any, Literal, Self
 from weakref import WeakSet
 
 import magicgui as mgui
-import numpy as np
-from typing_extensions import deprecated
 
+from napari._pydantic_util import NapariConfigDict
 from napari.components.viewer_model import ViewerModel
 from napari.utils import _magicgui
 from napari.utils.events.event_utils import disconnect_events
+from napari.utils.migrations import RenamedProperty
 
 if typing.TYPE_CHECKING:
     # helpful for IDE support
+    from collections.abc import Sequence
     from pathlib import Path
 
-    from napari.window import (
-        Window,
-    )
+    import numpy as np
 
+    from napari.types import ScreenshotArray
+    from napari.window import Window
 
 _TITLE_DEPRECATION_MSG = (
-    'viewer.title is a deprecated attribute since 0.9.1. Use viewer.window.title instead.'
+    'viewer.title is a deprecated attribute since 0.10.1. Use viewer.window.title instead.'
     ' There is currently no planned date for removal of the legacy attribute.'
 )
 
@@ -42,21 +46,30 @@ class Viewer(ViewerModel):
         Dimension names. By default they are labeled with sequential numbers
     show : bool, optional
         Whether to show the viewer after instantiation. By default True.
+    show_welcome_screen : bool, optional
+        Whether to show the welcome screen when no layers are present. By
+        default True.
     """
 
-    _window: 'Window' = None  # pyrefly: ignore [bad-assignment]
-    _instances: typing.ClassVar[WeakSet['Viewer']] = WeakSet()
+    _window: Window = None  # pyrefly: ignore [bad-assignment]
+    _instances: typing.ClassVar[WeakSet[Viewer]] = WeakSet()
+    model_config = NapariConfigDict(
+        **ViewerModel.model_config,
+        child_dependencies={
+            'title': ['window.title'],
+        },
+    )
 
     def __init__(
         self,
         *,
-        title='napari',
-        ndisplay=2,
-        order=(),
-        axis_labels=(),
-        show=True,
-        show_welcome_screen=True,
-        **kwargs,
+        title: str = 'napari',
+        ndisplay: Literal[2, 3] = 2,
+        order: Sequence[int] = (),
+        axis_labels: Sequence[str] = (),
+        show: bool = True,
+        show_welcome_screen: bool = True,
+        **kwargs: Any,
     ) -> None:
         super().__init__(
             ndisplay=ndisplay,
@@ -82,7 +95,7 @@ class Viewer(ViewerModel):
         )
         self._instances.add(self)
 
-    def __new__(cls, *args, **kwargs):
+    def __new__(cls, *args: Any, **kwargs: Any) -> Self:
         """Overload __new__ to facilitate temporary monkey-patching.
 
         This method simplifies scenarios where temporary patching of `__new__`
@@ -113,52 +126,18 @@ class Viewer(ViewerModel):
 
     # Expose private window publicly. This is needed to keep window off pydantic model
     @property
-    def window(self) -> 'Window':
+    def window(self) -> Window:
         return self._window
 
-    @property
-    @deprecated(
-        (
-            'viewer.mouse_over_canvas is a deprecated attribute since 0.10.0. '
-            'There is no planned replacement.'
-        ),
-        category=FutureWarning,
-        stacklevel=2,
+    title = RenamedProperty(
+        new_name='window.title',
+        since_version='0.10.1',
+        stacklevel=5,
     )
-    def mouse_over_canvas(self) -> bool:
-        """Whether the mouse is over the canvas.
 
-        .. deprecated:: 0.10.0
-        """
-        return not self.window._qt_window._status_locked
-
-    @property
-    @deprecated(
-        _TITLE_DEPRECATION_MSG,
-        stacklevel=2,
-    )
-    def title(self) -> str:
-        """Title of the viewer window.
-
-        .. deprecated:: 0.9.1
-            The title property is deprecated. Use `viewer.window.title` instead.
-        """
-        return self.window.title
-
-    @title.setter
-    @deprecated(
-        _TITLE_DEPRECATION_MSG,
-        stacklevel=2,
-    )
-    def title(self, title: str) -> None:
-        """Title of the viewer window.
-
-        .. deprecated:: 0.9.1
-            The title property is deprecated. Use `viewer.window.title` instead.
-        """
-        self.window.title = title  # pyrefly: ignore [missing-attribute]
-
-    def update_console(self, variables):
+    def update_console(
+        self, variables: dict[str, Any] | str | list[str] | tuple[str, ...]
+    ) -> None:
         """Update console's namespace with desired variables.
 
         Parameters
@@ -183,7 +162,7 @@ class Viewer(ViewerModel):
         *,
         scale_factor: float = 1,
         flash: bool = False,
-    ) -> np.ndarray:
+    ) -> ScreenshotArray:
         """Export an image of the full extent of the displayed layer data.
 
         This function finds a tight boundary around the data, resets the view
@@ -233,9 +212,9 @@ class Viewer(ViewerModel):
     def export_rois(
         self,
         rois: list[np.ndarray],
-        paths: 'str | Path | list[str | Path] | None' = None,
+        paths: str | Path | Sequence[str | Path] | None = None,
         scale: float = 1.0,
-    ):
+    ) -> list[ScreenshotArray]:
         """Export the given rectangular rois to specified file paths.
 
         Iteratively take a screenshot of each given roi. Note that 3D rois
@@ -244,10 +223,10 @@ class Viewer(ViewerModel):
 
         Parameters
         ----------
-        rois: numpy array
+        rois: list of np.ndarray
             A list of arrays with each having shape (4, 2) representing a
             rectangular roi.
-        paths: str, Path, list[str, Path], optional
+        paths: str, Path, sequence of str or Path, optional
             Where to save the rois. If a string or a Path, a directory will
             be created if it does not exist yet and screenshots will be saved
             with filename `roi_{n}.png` where n is the nth roi. If paths is
@@ -276,11 +255,11 @@ class Viewer(ViewerModel):
         self,
         path: str | None = None,
         *,
-        size: tuple[str, str] | None = None,
+        size: tuple[int, int] | None = None,
         scale: float | None = None,
         canvas_only: bool = True,
         flash: bool = False,
-    ):
+    ) -> ScreenshotArray:
         """Take currently displayed screen and convert to an image array.
 
         Parameters
@@ -316,11 +295,11 @@ class Viewer(ViewerModel):
             canvas_only=canvas_only,
         )
 
-    def show(self, *, block=False):
+    def show(self, *, block: bool = False) -> None:
         """Resize, show, and raise the viewer window."""
         self.window.show(block=block)
 
-    def close(self):
+    def close(self) -> None:
         """Close the viewer window."""
         # Shutdown the slicer first to avoid processing any more tasks.
         self._layer_slicer.shutdown()
@@ -370,4 +349,4 @@ def current_viewer() -> Viewer | None:
     except ImportError:
         return None
     else:
-        return _QtMainWindow.current_viewer()  # pyrefly: ignore [bad-return]
+        return _QtMainWindow.current_viewer()
