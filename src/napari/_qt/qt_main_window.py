@@ -78,7 +78,7 @@ from napari.plugins._npe2 import index_npe1_adapters
 from napari.settings import get_settings
 from napari.utils import perf
 from napari.utils._proxies import MappingProxy, PublicOnlyProxy
-from napari.utils.events import Event
+from napari.utils.events import EmitterGroup, Event
 from napari.utils.io import imsave
 from napari.utils.misc import (
     in_ipython,
@@ -100,6 +100,7 @@ if TYPE_CHECKING:
     from qtpy.QtGui import QHideEvent, QImage, QShowEvent
 
     from napari._qt.widgets.qt_viewer_tour import GuidedTour
+    from napari.types import ScreenshotArray
     from napari.viewer import Viewer
 
 _sentinel = object()
@@ -137,6 +138,7 @@ class _QtMainWindow(QMainWindow):
         super().__init__(parent)
         self._ev = None
         self._window = window
+        self._viewer = viewer
         self._plugin_manager_dialog = None
         self._qt_viewer: QtViewer = QtViewer(
             viewer, show_welcome_screen=show_welcome_screen
@@ -310,9 +312,9 @@ class _QtMainWindow(QMainWindow):
         return cls._instances[-1] if cls._instances else None
 
     @classmethod
-    def current_viewer(cls):
+    def current_viewer(cls) -> Viewer | None:
         window = cls.current()
-        return window._qt_viewer.viewer if window else None
+        return window._viewer if window else None
 
     def event(self, e: QEvent) -> bool:
         if e.type() == QEvent.Type.ToolTip and self._tooltip_visible:
@@ -792,6 +794,9 @@ class Window:
         # create QApplication if it doesn't already exist
         qapp = get_qapp()
 
+        self.events = EmitterGroup(source=self, title=None)
+        # Consider using psygnal
+
         # Dictionary holding dock widgets
         self._wrapped_dock_widgets: MutableMapping[str, QtViewerDockWidget] = (
             WeakValueDictionary()
@@ -810,6 +815,8 @@ class Window:
             title=title,
         )
         qapp.installEventFilter(self._qt_window)
+
+        self._qt_window.windowTitleChanged.connect(self._emit_title_event)
 
         # connect theme events before collecting plugin-provided themes
         # to ensure icons from the plugins are generated correctly.
@@ -863,6 +870,14 @@ class Window:
                 [self._qt_viewer.dockLayerControls.minimumHeight(), 10000],
                 Qt.Orientation.Vertical,
             )
+
+    def _emit_title_event(self, title: str) -> None:
+        """Emit title event.
+
+        This function allow to detect change of title directly on
+        the Qt window, not only if someone set a property on the Window object.
+        """
+        self.events.title(value=title)
 
     def _setup_existing_themes(self, connect: bool = True):
         """This function is only executed once at the startup of napari
@@ -1785,7 +1800,7 @@ class Window:
         path: str | None = None,
         scale: float = 1,
         flash=True,
-    ) -> np.ndarray:
+    ) -> ScreenshotArray:
         """Export an image of the full extent of the displayed layer data.
 
         This function finds a tight boundary around the data, resets the view
@@ -1816,9 +1831,9 @@ class Window:
     def export_rois(
         self,
         rois: list[np.ndarray],
-        paths: str | Path | list[str | Path] | None = None,
+        paths: str | Path | Sequence[str | Path] | None = None,
         scale: float = 1.0,
-    ):
+    ) -> list[ScreenshotArray]:
         """Export the given rectangular rois to specified file paths.
 
         For each shape, moves the camera to the center of the shape
@@ -1829,10 +1844,10 @@ class Window:
 
         Parameters
         ----------
-        rois: list[np.ndarray]
+        rois: list of np.ndarray
             A list of arrays  with each being of shape (4, 2) representing
             a rectangular roi.
-        paths: str, Path, list[str, Path], optional
+        paths: str, Path, sequence of str or Path, optional
             Where to save the rois. If a string or a Path, a directory will
             be created if it does not exist yet and screenshots will be
             saved with filename `roi_{n}.png` where n is the nth roi. If
