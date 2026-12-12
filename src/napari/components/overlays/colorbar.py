@@ -8,12 +8,16 @@ from napari.utils.color import ColorValue
 class ColorBarOverlay(CanvasOverlay):
     """ColorBar legend overlay.
 
+    Displays a gradient for contintuous colormaps, or a legend
+    of color swatches for categorical colormaps.
+
     Attributes
     ----------
     color : ColorValue | None
         The color of the outline and ticks of the colorbar.
     size : tuple[float, float]
-        The size of the colorbar in pixels (width, height).
+        The size of the colorbar, or of the swatches in the categorical
+        legend, in pixels (width, height).
     tick_length : float
         The length of the ticks in pixels.
     font_size : float, optional
@@ -42,6 +46,8 @@ class ColorBarOverlay(CanvasOverlay):
     tick_length: float = 5
     font_size: float | None = None
     position: CanvasPosition = CanvasPosition.TOP_RIGHT
+    # TODO: remove once Points moves to Style and we get rid of ColorManager
     colormanager_attribute: str | None = Field(
         default=None, frozen=True, repr=False
     )
+    style_channel: str | None = Field(default=None, frozen=True, repr=False)
