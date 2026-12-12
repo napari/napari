@@ -429,6 +429,23 @@ def test_unique_element_scalar(array, expected):
         assert result == expected
 
 
+@pytest.mark.parametrize(
+    ('array', 'expected'),
+    [
+        ([], None),
+        ([1], 1),
+        ([1, 1, 1], 1),
+        ([1, 2, 1], None),
+        (['a'], 'a'),
+        (['a', 'a'], 'a'),
+        (['a', 'b'], None),
+    ],
+)
+def test_unique_element_plain_sequence(array, expected):
+    # non-array sequences (e.g. values gathered from multiple layers)
+    assert _unique_element(array) == expected
+
+
 def test_unique_element_single_list_valued_element():
     # https://github.com/napari/napari/issues/9379
     # A single selected point has no ambiguity: its list-valued feature
