@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import logging
 import weakref
-from concurrent.futures import Executor, Future, ThreadPoolExecutor, wait
+from collections import deque
+from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from contextlib import contextmanager
-from threading import RLock
+from dataclasses import dataclass, field
+from functools import partial
+from threading import Condition
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -18,6 +21,7 @@ from typing import (
 )
 
 from napari.layers import Layer
+from napari.layers.utils._slice_input import _SliceInput, _ThickNDSlice
 from napari.settings import get_settings
 from napari.utils.events.event import EmitterGroup, Event
 
@@ -26,14 +30,11 @@ if TYPE_CHECKING:
 
     from napari.components import Dims
 
-logger = logging.getLogger('napari.components._layer_slicer')
-
-
 # Layers that can be asynchronously sliced must be able to make
 # a slice request that can be called and will produce a slice
 # response. The request and response types are coupled but will
 # vary per layer type, which means that the values of the dictionary
-# result of ``_slice_layers`` cannot be fixed to a single type.
+# result cannot be fixed to a single type.
 
 
 class _SliceRequest(Protocol):
@@ -77,89 +78,111 @@ class _AsyncSliceable(Protocol):
         """
 
 
+@dataclass(eq=False)
+class _SliceTask:
+    layer: weakref.ReferenceType[Layer]
+    request: _SliceRequest
+    future: Future[dict] = field(default_factory=Future)
+    response: Any = None
+    error: BaseException | None = None
+
+
+@dataclass(eq=False)
+class _SliceGroup:
+    view: _SliceInput
+    tasks: dict[weakref.ReferenceType[Layer], _SliceTask]
+    view_update: bool
+    unread: int = 0
+
+
 class _LayerSlicer:
-    """
-    High level class to control the creation of a slice (via a slice request),
-    submit it (synchronously or asynchronously) to a thread pool, and emit the
-    results when complete.
+    """Schedule synchronous and asynchronous layer slicing for a viewer.
+
+    Async requests for one view are grouped so the consumer can present them
+    together. A waiting group can be replaced by a newer view or merged with
+    compatible reloads. Once a group starts, it reserves its layers until
+    its events have been emitted and its futures settled. A started full view
+    update also holds back reloads of layers outside that group.
+
+    Events may be emitted from the main thread or a worker. Consumers that
+    update GUI state must hand off to the main thread, as QtViewer does.
 
     Events
     ------
     ready
-        emitted after slicing is done with a dict value that maps from layer
-        to slice response. Note that this may be emitted on the main or
-        a non-main thread. If usage of this event relies on something happening
-        on the main thread, actions should be taken to ensure that the callback
-        is also executed on the main thread (e.g. by emitting a Qt signal from
-        the callback, as `QtViewer._emit_slice_ready` does).
+        Emitted once for a completed group with successful reads. The event's
+        ``value`` maps weak references to layers to their slice responses.
+        Consumers must check that a response is still valid before applying it.
+    failed
+        Carries a weak layer reference as ``layer`` and a ``request_id`` for a
+        failed read or a cancelled latest request. These identify the load to
+        complete even when there is no response to apply.
     """
 
     def __init__(self) -> None:
-        """
-        Attributes
-        ----------
-        _executor : concurrent.futures.ThreadPoolExecutor
-            manager for the slicing threading
-        _force_sync: bool
-            if true, forces slicing to execute synchronously
-        _layers_to_task : dict of tuples of layer weakrefs to futures
-            task storage for cancellation logic
-        _task_to_requests : dict of futures to slice requests
-            maps completed tasks back to their layer and slice requests,
-        _lock_futures_dicts : threading.RLock
-            lock to guard against concurrent changes to `_layers_to_task`
-            and `_task_to_requests` when finding, adding, or removing tasks
-        """
-        self.events = EmitterGroup(source=self, ready=Event)
+        self.events = EmitterGroup(source=self, ready=Event, failed=Event)
+        self._max_reads = 1
         self._executor: Executor = ThreadPoolExecutor(max_workers=1)
         self._force_sync = not get_settings().experimental.async_
-        self._layers_to_task: dict[
-            tuple[weakref.ReferenceType[Layer], ...], Future
-        ] = {}
-        self._task_to_requests: dict[
-            Future, dict[weakref.ReferenceType[Layer], _SliceRequest]
-        ] = {}
-        self._lock_futures_dicts = RLock()
+        # Protects scheduler state. Loaded observers run outside this lock;
+        # _submitting keeps dispatch paused while they run and may resubmit.
+        self._lock = Condition()
+        self._waiting: list[_SliceGroup] = []
+        self._active: set[_SliceGroup] = set()
+        self._busy_layers: set[weakref.ReferenceType[Layer]] = set()
+        self._queued: deque[tuple[_SliceGroup, _SliceTask]] = deque()
+        self._unfinished: set[Future[dict]] = set()
+        self._reads = 0
+        self._submitting = 0
+        self._shutdown = False
+        self._view_update_id = 0
+        self._latest: weakref.WeakKeyDictionary[Layer, int] = (
+            weakref.WeakKeyDictionary()
+        )
+        self._discard_through: weakref.WeakKeyDictionary[Layer, int] = (
+            weakref.WeakKeyDictionary()
+        )
 
     @contextmanager
     def force_sync(self) -> Generator[None, None, None]:
-        """Context manager to temporarily force slicing to be synchronous.
+        """Run new submissions synchronously within this main-thread context.
 
-        This should only be used from the main thread.
-
-        >>> layer_slicer = _LayerSlicer()
-        >>> layer = Image(...)  # an async-ready layer
-        >>> with layer_slice.force_sync():
-        >>>     layer_slicer.submit(layers=[layer], dims=Dims())
+        A synchronous submission invalidates older async requests for the
+        same layers. Reads already in progress may still finish.
         """
-        prev = self._force_sync
+        previous = self._force_sync
         self._force_sync = True
         try:
-            yield None
+            yield
         finally:
-            self._force_sync = prev
+            self._force_sync = previous
 
     def wait_until_idle(self, timeout: float | None = None) -> None:
-        """Wait for all slicing tasks to complete before returning.
+        """Wait for reads, event emission, and release of group reservations.
 
-        Attributes
+        Qt may still have responses queued for presentation. Call outside
+        slicer event and future callbacks, which must return before their
+        group can become idle.
+
+        Parameters
         ----------
-        timeout: float or None
-            (Optional) time in seconds to wait before raising TimeoutError. If set as None,
-            there is no limit to the wait time. Defaults to None
+        timeout : float or None
+            Maximum time to wait, in seconds. None waits indefinitely.
 
         Raises
         ------
-        TimeoutError: when the timeout limit has been exceeded and the task is
-            not yet complete
+        TimeoutError
+            If the slicer is still busy at the end of the timeout.
         """
-        futures = self._layers_to_task.values()
-        _, not_done_futures = wait(futures, timeout=timeout)
-
-        if len(not_done_futures) > 0:
-            raise TimeoutError(
-                f'Slicing {len(not_done_futures)} tasks did not complete within timeout ({timeout}s).'
-            )
+        with self._lock:
+            if not self._lock.wait_for(
+                lambda: not self._unfinished and not self._active,
+                timeout=timeout,
+            ):
+                raise TimeoutError(
+                    f'Slicing {len(self._unfinished)} tasks did not complete '
+                    f'within timeout ({timeout}s).'
+                )
 
     def submit(
         self,
@@ -167,189 +190,402 @@ class _LayerSlicer:
         layers: Iterable[Layer],
         dims: Dims,
         force: bool = False,
-    ) -> Future[dict] | None:
-        """Slices the given layers with the given dims.
-
-        Submitting multiple layers at one generates multiple requests, but only ONE task.
-
-        This will attempt to cancel all pending slicing tasks that can be entirely
-        replaced the new ones. If multiple layers are sliced, any task that contains
-        only one of those layers can safely be cancelled. If a single layer is sliced,
-        it will wait for any existing tasks that include that layer AND another layer,
-        In other words, it will only cancel if the new task will replace the
-        slices of all the layers in the pending task.
-
-        This should only be called from the main thread.
+        view_update: bool = False,
+    ) -> list[Future[dict]]:
+        """Submit layers for slicing at one view. Call from the main thread.
 
         Parameters
         ----------
-        layers : iterable of layers
-            The layers to slice.
+        layers : iterable of Layer
+            Layers to slice. Invisible layers update their slice input
+            synchronously and defer reading until shown.
         dims : Dims
-            The dimensions values associated with the view to be sliced.
+            Dimensions of the view to slice. Async requests capture this view
+            before notifying loaded-state observers.
         force : bool
-            True if slicing should be forced to occur, even when some cache thinks
-            it already has a valid slice ready. False otherwise.
+            For synchronous layers, set the slice input and refresh the
+            display from the existing slice, even if the input is unchanged.
+        view_update : bool
+            A submission for the whole viewer replaces all waiting work.
+            Other submissions can update a waiting group at the same view.
 
         Returns
         -------
-        future of dict or none
-            A future with a result that maps from a layer to an async layer
-            slice response. Or none if no async slicing tasks were submitted.
+        list of Future
+            One future per async request, or an empty list for synchronous
+            slicing. A successful future returns a single-entry mapping of
+            its weak layer reference to its response after the ready event.
+            Pending requests may be cancelled. Failed reads set an exception
+            on the corresponding future.
         """
-        logger.debug(
-            '_LayerSlicer.submit: layers=%s, dims=%s, force=%s',
-            layers,
-            dims,
-            force,
-        )
-        if existing_task := self._find_existing_task(layers):
-            logger.debug('Cancelling task %s', id(existing_task))
-            existing_task.cancel()
+        with self._lock:
+            if self._shutdown:
+                raise RuntimeError('cannot schedule new slices after shutdown')
 
-        # Not all layer types will initially be asynchronously sliceable.
-        # The following logic gives us a way to handle those in the short
-        # term as we develop, and also in the long term if there are cases
-        # when we want to perform sync slicing anyway.
-        requests: dict[weakref.ref, _SliceRequest] = {}
-        sync_layers = []
-        for layer in layers:
-            # Slicing of non-visible layers is handled differently by sync
-            # and async slicing. For async, we do not make request since a
-            # later change to visibility triggers slicing. For sync, we want
-            # to set the slice input with `Layer._slice_dims` but don't want
-            # to fetch data yet (only if/when it becomes visible in the future).
-            # Further development should allow us to remove this special case
-            # by making the sync and async slicing code paths almost identical.
-            if (
-                isinstance(layer._slicing_state, _AsyncSliceable)
-                and not self._force_sync
-                and layer.visible
-            ):
-                logger.debug('Making async slice request for %s', layer)
-                request = layer._slicing_state._make_slice_request(dims)
-                weak_layer = weakref.ref(layer)
-                requests[weak_layer] = request
-                layer._slicing_state._set_unloaded_slice_id(request.id)
-            else:
-                logger.debug('Sync slicing for %s', layer)
-                sync_layers.append(layer)
-
-        # First maybe submit an async slicing task to start it ASAP.
-        task = None
-        if len(requests) > 0:
-            logger.debug('Submitting task %s', id(task))
-            task = self._executor.submit(self._slice_layers, requests)
-            # Store task before adding done callback to ensure there is always
-            # a task to remove in the done callback.
-            with self._lock_futures_dicts:
-                self._layers_to_task[tuple(requests)] = task
-                self._task_to_requests[task] = requests
-            task.add_done_callback(self._on_slice_done)
-
-        # Then execute sync slicing tasks to run concurrent with async ones.
-        for layer in sync_layers:
-            layer._slice_dims(
-                dims=dims,
-                force=force,
+        layers = tuple(dict.fromkeys(layers))
+        sync_layers: Iterable[Layer]
+        if self._force_sync:
+            tasks = {}
+            sync_layers = layers
+            view = None
+        else:
+            # Loaded observers may change the live dims and submit again.
+            dims = dims.model_copy()
+            view = _SliceInput(
+                ndisplay=dims.ndisplay,
+                order=dims.order,
+                world_slice=_ThickNDSlice.from_dims(dims),
+                world_units=dims.units,
             )
+            tasks = {}
+            sync_layers = []
+            for layer in layers:
+                state = layer._slicing_state
+                if isinstance(state, _AsyncSliceable) and layer.visible:
+                    weak_layer = weakref.ref(layer)
+                    if weak_layer not in tasks:
+                        request = state._make_slice_request(dims)
+                        tasks[weak_layer] = _SliceTask(weak_layer, request)
+                else:
+                    # Even hidden layers need the new sync slice input so a
+                    # subsequent visibility change can load the correct view.
+                    sync_layers.append(layer)
 
-        return task
-
-    def shutdown(self) -> None:
-        """Shuts this down, preventing any new slice tasks from being submitted.
-
-        This waits for any running tasks to finish, cancels any pending tasks,
-        and disconnects any observers from this LayerSlicer's events.
-        This should only be called from the main thread.
-        """
-        logger.debug('_LayerSlicer.shutdown')
-        self._executor.shutdown(wait=True, cancel_futures=True)
-        self.events.disconnect()
-        self.events.ready.disconnect()
-
-    def _slice_layers(self, requests: dict) -> dict:
-        """
-        Iterates through a dictionary of request objects and call the slice
-        on each individual layer. Can be called from the main or slicing thread.
-
-        Attributes
-        ----------
-        requests: dict[Layer, SliceRequest]
-            Dictionary of request objects to be used for constructing the slice
-
-        Returns
-        -------
-        dict[Layer, SliceResponse]: which contains the results of the slice
-        """
-        logger.debug('_LayerSlicer._slice_layers: %s', requests)
-        result = {layer: request() for layer, request in requests.items()}
-        self.events.ready(value=result)
-        return result
-
-    def _on_slice_done(self, task: Future[dict]) -> None:
-        """
-        This is the "done_callback" which is added to each task.
-        Can be called from the main or slicing thread.
-        """
-        logger.debug('_LayerSlicer._on_slice_done: %s', id(task))
-        with self._lock_futures_dicts:
-            requests = self._task_to_requests.pop(task, None)
-
-        if not self._try_to_remove_task(task):
-            logger.debug('Task not found: %s', id(task))
-
-        if task.cancelled():
-            logger.debug('Cancelled task: %s', id(task))
-            return
-
-        if exception := task.exception():
-            logger.debug('Task failed: %s', id(task))
-            if requests:
-                for weak_layer, request in requests.items():
-                    if layer := weak_layer():
-                        # Mark the failed request as complete so layers don't
-                        # remain forever "loading" after an exception.
-                        layer._slicing_state._update_loaded_slice_id(
-                            request.id
+        with self._lock:
+            self._submitting += 1
+            if view_update:
+                self._view_update_id += 1
+            view_update_id = self._view_update_id
+            for layer in layers:
+                if (task := tasks.get(weakref.ref(layer))) is not None:
+                    self._latest[layer] = task.request.id
+                    self._unfinished.add(task.future)
+                    task.future.add_done_callback(
+                        partial(
+                            self._on_task_done, task.layer, task.request.id
                         )
+                    )
+            if view_update:
+                replaced = [
+                    task
+                    for waiting in self._waiting
+                    for task in waiting.tasks.values()
+                ]
+                self._waiting = []
+                if tasks:
+                    assert view is not None
+                    self._waiting.append(_SliceGroup(view, tasks.copy(), True))
+            elif tasks:
+                assert view is not None
+                replaced = self._queue(_SliceGroup(view, tasks, False))
+            else:
+                replaced = []
 
-            from napari.utils.notifications import notification_manager
+        try:
+            # Publish built-in layers' pending state before the first observer
+            # can edit a sibling. Other states use the original protocol below.
+            for layer in layers:
+                if (task := tasks.get(weakref.ref(layer))) is not None:
+                    mark_pending = getattr(
+                        layer._slicing_state, '_mark_slice_pending', None
+                    )
+                    if mark_pending is not None:
+                        mark_pending(task.request.id)
 
-            notification_manager.receive_error(
-                type(exception), exception, exception.__traceback__
+            if sync_layers:
+                self.invalidate(sync_layers)
+
+            # The entire group is already waiting. A loaded observer can
+            # replace it, and the outer submit must leave the newer IDs alone.
+            for layer in layers:
+                task = tasks.get(weakref.ref(layer))
+                if (
+                    task is not None
+                    and not task.future.cancelled()
+                    and self._latest.get(layer) == task.request.id
+                ):
+                    layer._slicing_state._set_unloaded_slice_id(
+                        task.request.id
+                    )
+        finally:
+            try:
+                for task in replaced:
+                    self._cancel_pending(task)
+            finally:
+                with self._lock:
+                    self._submitting -= 1
+                self._dispatch()
+
+        for layer in sync_layers:
+            if view_update_id != self._view_update_id:
+                break  # a callback already submitted a newer view
+            if self._latest.get(layer) != self._discard_through.get(layer):
+                continue  # a callback requested this layer asynchronously
+            layer._slice_dims(dims=dims, force=force)
+
+        return [task.future for task in tasks.values()]
+
+    def _queue(self, group: _SliceGroup) -> list[_SliceTask]:
+        """Install the replacement before cancelling any future. Hold the lock."""
+        replaced = []
+        waiting = []
+        position = None
+        # Keep the caller's tasks dictionary separate from the merged group:
+        # submit returns futures only for the requests it just created.
+        incoming = group.tasks
+        group.tasks = incoming.copy()
+        for other in self._waiting:
+            overlaps = not other.tasks.keys().isdisjoint(incoming)
+            if group.view == other.view and (overlaps or other.view_update):
+                if position is None:
+                    position = len(waiting)
+                group.view_update |= other.view_update
+                for layer, task in other.tasks.items():
+                    if layer in incoming:
+                        replaced.append(task)
+                    else:
+                        group.tasks[layer] = task
+            else:
+                if overlaps and not other.view_update:
+                    for layer in other.tasks.keys() & incoming.keys():
+                        replaced.append(other.tasks.pop(layer))
+                if other.tasks:
+                    waiting.append(other)
+        waiting.insert(len(waiting) if position is None else position, group)
+        self._waiting = waiting
+        return replaced
+
+    def invalidate(self, layers: Iterable[Layer]) -> None:
+        """Discard outstanding responses for the given layers.
+
+        Cancel waiting requests and record a cutoff for consumers checking
+        queued or emitted responses. Reads already in progress may finish,
+        and later submissions can still produce valid responses.
+        """
+        with self._lock:
+            weak_layers = set()
+            for layer in layers:
+                if (request_id := self._latest.get(layer)) is not None:
+                    self._discard_through[layer] = request_id
+                    weak_layers.add(weakref.ref(layer))
+            cancelled = []
+            for group in self._waiting:
+                for weak_layer in group.tasks.keys() & weak_layers:
+                    cancelled.append(group.tasks.pop(weak_layer))
+            self._waiting = [group for group in self._waiting if group.tasks]
+        for task in cancelled:
+            self._cancel_pending(task)
+        self._dispatch()
+
+    @staticmethod
+    def _cancel_pending(task: _SliceTask) -> None:
+        # These tasks never reach the executor. Complete the cancellation
+        # handshake ourselves so concurrent.futures.wait also sees them.
+        if task.future.cancel():
+            task.future.set_running_or_notify_cancel()
+
+    def _is_outdated(self, layer: Layer, request_id: int) -> bool:
+        """Check data and view invalidation before installing a response."""
+        with self._lock:
+            return (
+                self._shutdown
+                or request_id <= self._discard_through.get(layer, -1)
+                or layer._slicing_state._is_for_outdated_data(request_id)
             )
 
-    def _try_to_remove_task(self, task: Future[dict]) -> bool:
-        """
-        Attempt to remove task, return false if task not found, return true
-        if task is found and removed from layers_to_task dict.
-
-        This function provides a lock to ensure that the layers_to_task dict
-        is unmodified during this process.
-        """
-        with self._lock_futures_dicts:
-            for k_layers, v_task in self._layers_to_task.items():
-                if v_task == task:
-                    del self._layers_to_task[k_layers]
-                    return True
+    def _start_group(self) -> bool:
+        """Start the oldest eligible group. Hold the lock."""
+        if any(group.view_update for group in self._active):
+            # In particular, a newly visible layer may not yet be a member
+            # of the active view update. Its new plane must not pass it.
+            return False
+        for index, group in enumerate(self._waiting):
+            if group.tasks.keys().isdisjoint(self._busy_layers):
+                del self._waiting[index]
+                self._active.add(group)
+                self._busy_layers.update(group.tasks)
+                group.unread = len(group.tasks)
+                self._queued.extend(
+                    (group, task) for task in group.tasks.values()
+                )
+                return True
+            if group.view_update:
+                break
         return False
 
-    def _find_existing_task(
-        self, layers: Iterable[Layer]
-    ) -> Future[dict] | None:
-        """Find the task associated with a list of layers. Returns the first
-        task found for which the layers of the task are a subset of the input
-        layers.
+    def _dispatch(self) -> None:
+        """Start reads while slots are free. The thread pool never runs inline."""
+        while True:
+            finished = []
+            with self._lock:
+                while (
+                    self._reads < self._max_reads
+                    and not self._submitting
+                    and not self._shutdown
+                ):
+                    if not self._queued and not self._start_group():
+                        break
+                    group, task = self._queued.popleft()
+                    try:
+                        self._executor.submit(self._read, group, task)
+                    except Exception as error:  # noqa: BLE001 - delivered via the future
+                        if task.future.set_running_or_notify_cancel():
+                            task.error = error
+                        group.unread -= 1
+                        if not group.unread:
+                            finished.append(group)
+                    else:
+                        self._reads += 1
+            if not finished:
+                return
+            for group in finished:
+                self._emit(group)
 
-        This function provides a lock to ensure that the layers_to_task dict
-        is unmodified during this process.
+    def _read(self, group: _SliceGroup, task: _SliceTask) -> None:
+        layer = task.layer()
+        with self._lock:
+            skip = (
+                self._shutdown
+                or layer is None
+                or task.request.id <= self._discard_through.get(layer, -1)
+            )
+        del layer
+        if skip:
+            task.future.cancel()
+        if task.future.set_running_or_notify_cancel():
+            try:
+                task.response = task.request()
+            except BaseException as error:  # noqa: BLE001 - delivered via the future
+                task.error = error
+        with self._lock:
+            self._reads -= 1
+            group.unread -= 1
+            done = not group.unread
+        if done:
+            self._emit(group)
+        self._dispatch()
+
+    def _emit(self, group: _SliceGroup) -> None:
+        responses = {
+            task.layer: task.response
+            for task in group.tasks.values()
+            if task.response is not None
+        }
+        ready_error = None
+        try:
+            if responses and not self._shutdown:
+                self.events.ready(value=responses)
+        except BaseException as error:  # noqa: BLE001 - delivered via the futures
+            ready_error = error
+            self._report_error(error)
+        finally:
+            try:
+                for task in group.tasks.values():
+                    if not task.future.running():
+                        continue
+                    if (error := task.error or ready_error) is not None:
+                        if not self._shutdown:
+                            self._finish_without_response(
+                                task.layer, task.request.id
+                            )
+                        if task.error is not None:
+                            self._report_error(task.error)
+                        task.future.set_exception(error)
+                    elif len(group.tasks) == 1:
+                        task.future.set_result(responses)
+                    else:
+                        task.future.set_result({task.layer: task.response})
+            finally:
+                self._release_group(group)
+
+    def _release_group(self, group: _SliceGroup) -> None:
+        """Release the group's layers after emission and future settlement."""
+        with self._lock:
+            self._active.remove(group)
+            self._busy_layers.difference_update(group.tasks)
+            self._lock.notify_all()
+
+    def _on_task_done(
+        self,
+        weak_layer: weakref.ReferenceType[Layer],
+        request_id: int,
+        future: Future[dict],
+    ) -> None:
+        """Handle completion of a slice future.
+
+        If the cancelled request is still the latest, finish its load.
+        This callback can run on the main thread or a worker.
         """
-        with self._lock_futures_dicts:
-            layer_set = set(layers)
-            for weak_task_layers, task in self._layers_to_task.items():
-                task_layers = {w() for w in weak_task_layers} - {None}
-                if task_layers.issubset(layer_set):
-                    logger.debug('Found existing task for %s', task_layers)
-                    return task
-        return None
+        try:
+            if future.cancelled():
+                with self._lock:
+                    needs_completion = (
+                        not self._shutdown
+                        and (layer := weak_layer()) is not None
+                        and self._latest.get(layer) == request_id
+                    )
+                if needs_completion:
+                    self._finish_without_response(weak_layer, request_id)
+        finally:
+            with self._lock:
+                self._unfinished.discard(future)
+                self._lock.notify_all()
+
+    def _finish_without_response(
+        self, weak_layer: weakref.ReferenceType[Layer], request_id: int
+    ) -> None:
+        event = Event('failed', layer=weak_layer, request_id=request_id)
+        try:
+            self.events.failed(event)
+        except Exception as error:  # noqa: BLE001 - other futures still need to complete
+            self._report_error(error)
+        if not event.handled and (layer := weak_layer()) is not None:
+            try:
+                layer._slicing_state._update_loaded_slice_id(request_id)
+            except Exception as error:  # noqa: BLE001 - a loaded observer may fail
+                self._report_error(error)
+
+    @staticmethod
+    def _report_error(error: BaseException) -> None:
+        from napari.utils.notifications import notification_manager
+
+        try:
+            notification_manager.receive_error(
+                type(error), error, error.__traceback__
+            )
+        except Exception:
+            logging.getLogger(__name__).exception(
+                'Error reporting a slice failure'
+            )
+
+    def shutdown(self) -> None:
+        """Shut down slicing for this viewer. Call from the main thread.
+
+        Cancel pending work, wait for running reads, and disconnect event
+        observers. Subsequent submissions raise RuntimeError.
+        """
+        with self._lock:
+            if self._shutdown:
+                return
+            self._shutdown = True
+            cancelled = [
+                task
+                for group in self._waiting
+                for task in group.tasks.values()
+            ]
+            self._waiting.clear()
+            finished = []
+            for group, task in self._queued:
+                cancelled.append(task)
+                group.unread -= 1
+                if not group.unread:
+                    finished.append(group)
+            self._queued.clear()
+        for task in cancelled:
+            self._cancel_pending(task)
+        for group in finished:
+            self._emit(group)
+        self._executor.shutdown(wait=True)
+        self.events.disconnect()
+        self.events.ready.disconnect()
+        self.events.failed.disconnect()
