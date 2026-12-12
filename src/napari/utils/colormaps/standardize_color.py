@@ -30,7 +30,7 @@ from vispy.color import ColorArray, get_color_dict, get_color_names
 from vispy.color.color_array import _string_to_rgb
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Generator, Sequence
 
 
 def transform_color(colors: Any) -> np.ndarray:
@@ -99,7 +99,7 @@ def _handle_str(color: str) -> np.ndarray:
     return colorarray
 
 
-def _handle_list_like(colors: Sequence) -> np.ndarray | None:
+def _handle_list_like(colors: Sequence) -> np.ndarray:
     """Parse a list-like container of colors into a numpy Nx4 array.
 
     Handles all list-like containers of colors using recursion (if necessary).
@@ -137,17 +137,16 @@ def _handle_list_like(colors: Sequence) -> np.ndarray | None:
         )
         return np.ones((max(len(colors), 1), 4), dtype=np.float32)
 
-    # Happy path - converted to a float\integer array
-    if color_array.dtype.kind in ['f', 'i']:
-        return _handle_array(color_array)
-
     # User input was an iterable with strings
     if color_array.dtype.kind in ['U', 'O']:
         return _handle_str_list_like(color_array.ravel())
-    return None
+
+    # Happy path - converted to a float\integer array. Other types
+    # (e.g. booleans) are not supported, which raises an error.
+    return _handle_array(color_array)
 
 
-def _handle_generator(colors) -> np.ndarray | None:
+def _handle_generator(colors: Generator[Any, None, None]) -> np.ndarray:
     """Generators are converted to lists since we need to know their
     length to instantiate a proper array.
     """
