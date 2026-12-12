@@ -518,3 +518,16 @@ def test_close(
     mock_close.assert_called_once_with(
         quit_app=quit_app, confirm_need=confirm_need
     )
+
+
+def test_exit_after_last_viewer_closed(make_napari_viewer):
+    """The Exit action is parented to the QApplication, so on macOS the app
+    menu's Quit still triggers it after the last viewer has closed.
+    """
+    make_napari_viewer().close()
+    app = get_app_model()
+    with mock.patch(
+        'napari._qt._qapp_model.qactions._file.quit_app', create=True
+    ) as mock_quit:
+        app.commands.execute_command('napari.window.file.quit_dialog')
+    mock_quit.assert_called_once_with()
