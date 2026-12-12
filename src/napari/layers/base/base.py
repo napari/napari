@@ -17,6 +17,7 @@ import magicgui as mgui
 import numpy as np
 import pint
 from npe2 import plugin_manager as pm
+from typing_extensions import deprecated
 
 from napari.layers.base._base_constants import (
     BaseProjectionMode,
@@ -446,8 +447,6 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
         String identifying which cursor displayed over canvas.
     cursor_size : int | None
         Size of cursor if custom. None yields default size
-    help : str
-        Displayed in status bar bottom right.
     mouse_pan : bool
         Determine if canvas interactive panning is enabled with the mouse.
     mouse_zoom : bool
@@ -581,7 +580,6 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
         self._visible_mode: str | None = None
         self._freeze = False
         self._status = 'Ready'
-        self._help = ''
         self._cursor = 'standard'
         self._cursor_size = 1
         self._mouse_pan = True
@@ -667,7 +665,6 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
             editable=Event,
             locked=Event,
             extent=Event,
-            help=Event,
             loaded=Event,
             mode=Event,
             mouse_pan=Event,
@@ -772,11 +769,6 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
 
         self.mouse_pan = mode == PAN_ZOOM
         self._overlays['transform_box'].visible = mode == TRANSFORM
-
-        if mode == TRANSFORM:
-            self.help = 'hold <space> to move camera, hold <shift> to preserve aspect ratio and rotate in 45° increments'
-        elif mode == PAN_ZOOM:
-            self.help = ''
 
         return mode
 
@@ -1350,16 +1342,23 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
         return self._ndim
 
     @property
+    @deprecated(
+        'Layer.help is deprecated and has no effect. Use Viewer.window.set_help() instead.',
+        category=FutureWarning,
+        stacklevel=2,
+    )
     def help(self) -> str:
         """str: displayed in status bar bottom right."""
-        return self._help
+        return ''
 
     @help.setter
+    @deprecated(
+        'Layer.help is deprecated and has no effect. Use Viewer.window.set_help() instead.',
+        category=FutureWarning,
+        stacklevel=2,
+    )
     def help(self, help_text: str) -> None:
-        if help_text == self.help:
-            return
-        self._help = help_text
-        self.events.help(help=help_text)
+        return
 
     @property
     def mouse_pan(self) -> bool:
