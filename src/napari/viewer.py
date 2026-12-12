@@ -8,7 +8,9 @@ import magicgui as mgui
 
 from napari.components.viewer_model import ViewerModel
 from napari.utils import _magicgui
-from napari.utils.events.event_utils import disconnect_events
+from napari.utils.events.event_utils import (
+    _disconnect_all_events,
+)
 
 if typing.TYPE_CHECKING:
     # helpful for IDE support
@@ -281,7 +283,7 @@ class Viewer(ViewerModel):
         self._layer_slicer.shutdown()
         # Disconnect changes to dims before removing layers one-by-one
         # to avoid any unnecessary slicing.
-        disconnect_events(self.dims.events, self)
+        _disconnect_all_events(self.dims, self)
         # The canvas is deleted with the window, so it does not need to
         # update its scene graph after the layers are removed. The window is
         # gone if the viewer was already closed.

@@ -30,8 +30,11 @@ from napari._qt.utils import qt_signals_blocked
 from napari._qt.widgets.qt_mode_buttons import QtModePushButton
 from napari.layers import Image, Surface
 from napari.utils._dtype import normalize_dtype
-from napari.utils.events import disconnect_events
-from napari.utils.events.event_utils import connect_no_arg, connect_setattr
+from napari.utils.events.event_utils import (
+    _disconnect_all_events,
+    connect_no_arg,
+    connect_setattr,
+)
 
 
 def range_to_decimals(range_, dtype):
@@ -559,7 +562,7 @@ class QtContrastLimitsControl(QtWidgetControlsBase):
 
     def disconnect_widget_controls(self) -> None:
         """Disconnect histogram model events and base controls."""
-        disconnect_events(self._layer.histogram.events, self)
+        _disconnect_all_events(self._layer.histogram, self)
         super().disconnect_widget_controls()
 
     def get_widget_controls(
