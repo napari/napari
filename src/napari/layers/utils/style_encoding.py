@@ -11,7 +11,7 @@ from typing import (
 )
 
 import numpy as np
-from pydantic import ConfigDict
+from pydantic import ConfigDict, model_validator
 
 from napari.utils.events import EventedModel
 
@@ -109,6 +109,25 @@ class StyleEncoding(Protocol[StyleValue, StyleArray]):  # pyrefly: ignore[varian
 
 class _StyleEncodingModel(EventedModel):
     model_config = ConfigDict(extra='forbid')
+
+    @model_validator(mode='before')
+    @classmethod
+    def _check_legacy_encoding_type(cls, values: Any) -> Any:
+        # the encoding type used to be the class name (e.g. 'ConstantColorEncoding')
+        if (
+            isinstance(values, dict)
+            and values.get('encoding_type') == cls.__name__
+        ):
+            # str, as it may be an enum
+            encoding_type = str(cls.model_fields['encoding_type'].default)
+            warnings.warn(
+                f'encoding_type {cls.__name__!r} is deprecated since 0.11.0 '
+                f'and will be removed in the future. Use {encoding_type!r} instead.',
+                FutureWarning,
+                stacklevel=2,
+            )
+            values = {**values, 'encoding_type': encoding_type}
+        return values
 
 
 # The following classes provide generic implementations of common ways
@@ -282,6 +301,21 @@ def _get_style_values(
     if values.ndim == value_ndim:
         return values
     return cast(StyleArray | StyleValue, values[indices])
+
+
+def _get_current_style_value(
+    encoding: StyleEncoding[StyleValue, StyleArray],
+    feature_defaults: Any,
+) -> StyleValue:
+    """Returns the style value that the next added element would get."""
+    # the type parameters are lost when narrowing, so cast them back
+    if isinstance(encoding, _ConstantStyleEncoding):
+        return cast('StyleValue', encoding.constant)
+    if isinstance(encoding, _ManualStyleEncoding):
+        return cast('StyleValue', encoding.default)
+    if isinstance(encoding, _DerivedStyleEncoding):
+        return encoding._call_safely(feature_defaults)[0]
+    return encoding(feature_defaults)[0]
 
 
 def _empty_array_like(value: StyleValue) -> StyleArray:
