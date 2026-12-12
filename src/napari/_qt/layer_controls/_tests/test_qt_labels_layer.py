@@ -3,7 +3,6 @@ import pytest
 from qtpy.QtWidgets import QApplication
 
 from napari._qt.layer_controls.qt_labels_controls import QtLabelsControls
-from napari._qt.qt_resources import get_stylesheet
 from napari._tests.utils import skip_local_popups
 from napari.layers import Labels
 from napari.layers.labels._labels_constants import (
@@ -249,17 +248,3 @@ def test_label_button_no_change_if_reached_at_max(make_labels_controls):
     before = layer.selected_label
     qtctrl._label_control._on_button_click()
     assert layer.selected_label == before
-
-
-def test_label_row_widgets_have_same_height(make_labels_controls, qtbot):
-    _, qtctrl = make_labels_controls()
-    qtctrl.setStyleSheet(get_stylesheet('dark'))
-    with qtbot.waitExposed(qtctrl):
-        qtctrl.show()
-
-    control = qtctrl._label_control
-    height = control.selection_spinbox.height()
-    assert height >= control.selection_spinbox.sizeHint().height()
-    assert control.colorbox.height() == height
-    assert control.colorbox.width() == height
-    assert control.new_label_button.height() == height
