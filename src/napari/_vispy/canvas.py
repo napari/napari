@@ -324,6 +324,7 @@ class VispyCanvas:
         )
 
         self.viewer.canvas.events.size.connect(self._on_model_size_change)
+        self.viewer.events.default_font_size.connect(self._update_font_sizes)
         get_settings().appearance.events.font_size.connect(
             self._update_font_sizes
         )
@@ -1323,9 +1324,12 @@ class VispyCanvas:
 
         self._needs_overlay_position_update = False
 
-    def _update_font_sizes(self, *, font_size: int | None = None) -> None:
+    def _update_font_sizes(self, *, font_size: float | None = None) -> None:
         if font_size is None:
-            font_size = get_settings().appearance.font_size
+            font_size = (
+                self.viewer.default_font_size
+                or get_settings().appearance.font_size
+            )
         for vispy_overlays in self._viewer_overlay_to_visual.values():
             for vispy_overlay in vispy_overlays:
                 vispy_overlay.set_default_font_size(font_size)
