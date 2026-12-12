@@ -14,6 +14,20 @@ themes and any plugin-contributed themes discovered when the viewer starts.
 
 from __future__ import annotations
 
+from magicgui.widgets import (
+    CheckBox,
+    ComboBox,
+    Container,
+    FileEdit,
+    FloatRangeSlider,
+    FloatSlider,
+    FloatSpinBox,
+    LineEdit,
+    ProgressBar,
+    PushButton,
+    Slider,
+    TupleEdit,
+)
 from qtpy.QtCore import Qt
 from qtpy.QtGui import QColor
 from qtpy.QtWidgets import (
@@ -232,6 +246,7 @@ class ThemeSampleWidget(QWidget):
         left_layout.addWidget(self._build_theme_selector_group())
         left_layout.addWidget(self._build_state_group())
         left_layout.addWidget(self._build_controls_group())
+        left_layout.addWidget(self._build_magicgui_group())
         left_layout.addStretch(1)
         content_layout.addWidget(left_column, 2)
 
@@ -338,6 +353,30 @@ class ThemeSampleWidget(QWidget):
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
         )
         layout.addWidget(radio_group)
+        return group
+
+    def _build_magicgui_group(self) -> QGroupBox:
+        """Widgets that plugins commonly make with magicgui."""
+        group = QGroupBox('magicgui widgets')
+        layout = QVBoxLayout(group)
+        layout.setContentsMargins(6, 5, 6, 5)
+
+        self._magicgui_container = Container(
+            widgets=[
+                Slider(name='slider', value=30, max=100),
+                FloatSlider(name='float_slider', value=43.5, max=100),
+                FloatRangeSlider(name='range_slider', value=(20, 80), max=100),
+                FloatSpinBox(name='spin_box', value=1.5),
+                TupleEdit(name='tuple_edit', value=(1, 2, 3)),
+                LineEdit(name='line_edit', value='text'),
+                ComboBox(name='combo_box', choices=['a', 'b', 'c']),
+                FileEdit(name='file_edit'),
+                CheckBox(name='check_box', value=True),
+                ProgressBar(name='progress_bar', value=50, max=100),
+                PushButton(name='push_button'),
+            ]
+        )
+        layout.addWidget(self._magicgui_container.native)
         return group
 
     def _build_state_group(self) -> QGroupBox:
