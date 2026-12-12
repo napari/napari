@@ -6,6 +6,7 @@ Display a variety of layer types in the napari viewer and export the figure with
 The exported figure is then added back as an image layer.
 
 Exported figures include the extent of all data in 2D or 3D view.
+A ``margin`` (in pixels, or as a fraction of the data size) can be added around the data.
 To capture the extent of the canvas, instead of the layers, see `viewer.screenshot()`: :ref:`sphx_glr_gallery_to_screenshot.py` and :ref:`sphx_glr_gallery_screenshot_and_export_figure.py`.
 
 .. tags:: visualization-advanced
@@ -103,10 +104,14 @@ viewer.theme = "light"
 # Optionally for saving the exported figure: viewer.export_figure(path="export_figure.png")
 export_figure = viewer.export_figure()
 scaled_export_figure = viewer.export_figure(scale_factor=5)
+# Add a margin of 50 pixels around the data, which shows the canvas
+# background, e.g. to fully show the scene axes
+margin_export_figure = viewer.export_figure(margin=50)
 viewer.theme = "dark"
 
 viewer.add_image(export_figure, rgb=True, name='exported_figure')
 viewer.add_image(scaled_export_figure, rgb=True, name='scaled_exported_figure')
+viewer.add_image(margin_export_figure, rgb=True, name='margin_exported_figure')
 viewer.reset_view()
 
 if __name__ == '__main__':
