@@ -95,11 +95,11 @@ viewer.add_image(
 points_layer = viewer.add_points(
     data=df[['lat','lon']].to_numpy(),
     features=df,
-    border_color='nature',
-    border_color_cycle=['blue', 'green'],
+    style={
+        'border_color': {'feature': 'nature', 'colormap': ['blue', 'green']},
+        'face_color': {'feature': 'stars', 'colormap': 'reds'},
+    },
     border_width=0.4,
-    face_color='stars',
-    face_colormap='reds',
     size=0.002,
     name='POI',
 )

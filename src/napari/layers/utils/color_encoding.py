@@ -1,3 +1,8 @@
+from __future__ import annotations
+
+import warnings
+from enum import StrEnum, auto
+from functools import cache
 from typing import (
     Any,
     Literal,
@@ -25,10 +30,39 @@ from napari.utils.colormaps.categorical_colormap import CategoricalColormap
 """The default color to use, which may also be used a safe fallback color."""
 DEFAULT_COLOR = ColorValue.validate('cyan')
 
+"""The default color cycle of the deprecated ColorManager API."""
+DEFAULT_COLOR_CYCLE = ['magenta', 'lime']
+
+
+class ColorEncodingType(StrEnum):
+    """
+    All available types of color encoding.
+
+    CONSTANT maps to a single exact color
+    MANUAL maps to a given exact array of colors, one per element
+    DIRECT maps a feature with ColorValue-like elements directly to colors
+    NOMINAL maps a feature to colors based on a categorical colormap
+    QUANTITATIVE maps a feature to colors based on a continuous colormap
+    """
+
+    CONSTANT = auto()
+    MANUAL = auto()
+    DIRECT = auto()
+    NOMINAL = auto()
+    QUANTITATIVE = auto()
+
+    @classmethod
+    def feature_mapped_types(cls) -> set[ColorEncodingType]:
+        return {cls.DIRECT, cls.NOMINAL, cls.QUANTITATIVE}
+
 
 @runtime_checkable
 class ColorEncoding(StyleEncoding[ColorValue, ColorArray], Protocol):
     """Encodes colors from features."""
+
+    @property
+    def encoding_type(self) -> ColorEncodingType:
+        """The type of this encoding."""
 
     @classmethod
     def __get_pydantic_core_schema__(
@@ -40,8 +74,8 @@ class ColorEncoding(StyleEncoding[ColorValue, ColorArray], Protocol):
 
     @classmethod
     def validate(
-        cls, value: Union['ColorEncoding', dict, str, ColorType]
-    ) -> 'ColorEncoding':
+        cls, value: Union[ColorEncoding, dict, str, ColorType]
+    ) -> ColorEncoding:
         """Validates and coerces a value to a ColorEncoding.
 
         Parameters
@@ -99,7 +133,9 @@ class ConstantColorEncoding(_ConstantStyleEncoding[ColorValue, ColorArray]):
         The constant color RGBA value.
     """
 
-    encoding_type: Literal['ConstantColorEncoding'] = 'ConstantColorEncoding'
+    encoding_type: Literal[ColorEncodingType.CONSTANT] = (
+        ColorEncodingType.CONSTANT
+    )
     constant: ColorValue
 
 
@@ -115,7 +151,7 @@ class ManualColorEncoding(_ManualStyleEncoding[ColorValue, ColorArray]):
         The default color value.
     """
 
-    encoding_type: Literal['ManualColorEncoding'] = 'ManualColorEncoding'
+    encoding_type: Literal[ColorEncodingType.MANUAL] = ColorEncodingType.MANUAL
     array: ColorArray
     default: ColorValue = Field(default_factory=lambda: DEFAULT_COLOR)
 
@@ -132,7 +168,7 @@ class DirectColorEncoding(_DerivedStyleEncoding[ColorValue, ColorArray]):
         does not contain valid color values.
     """
 
-    encoding_type: Literal['DirectColorEncoding'] = 'DirectColorEncoding'
+    encoding_type: Literal[ColorEncodingType.DIRECT] = ColorEncodingType.DIRECT
     feature: str
     fallback: ColorValue = Field(default_factory=lambda: DEFAULT_COLOR)
 
@@ -156,7 +192,9 @@ class NominalColorEncoding(_DerivedStyleEncoding[ColorValue, ColorArray]):
         colors fails.
     """
 
-    encoding_type: Literal['NominalColorEncoding'] = 'NominalColorEncoding'
+    encoding_type: Literal[ColorEncodingType.NOMINAL] = (
+        ColorEncodingType.NOMINAL
+    )
     feature: str
     colormap: CategoricalColormap
     fallback: ColorValue = Field(default_factory=lambda: DEFAULT_COLOR)
@@ -187,8 +225,8 @@ class QuantitativeColorEncoding(_DerivedStyleEncoding[ColorValue, ColorArray]):
         colors fails.
     """
 
-    encoding_type: Literal['QuantitativeColorEncoding'] = (
-        'QuantitativeColorEncoding'
+    encoding_type: Literal[ColorEncodingType.QUANTITATIVE] = (
+        ColorEncodingType.QUANTITATIVE
     )
     feature: str
     colormap: Colormap
@@ -196,7 +234,8 @@ class QuantitativeColorEncoding(_DerivedStyleEncoding[ColorValue, ColorArray]):
     fallback: ColorValue = Field(default_factory=lambda: DEFAULT_COLOR)
 
     def __call__(self, features: Any) -> ColorArray:
-        values = features[self.feature]
+        # convert to support categorical dtypes (e.g. from property_choices)
+        values = np.asarray(features[self.feature])
         contrast_limits = self.contrast_limits or _calculate_contrast_limits(
             values
         )
@@ -207,7 +246,12 @@ class QuantitativeColorEncoding(_DerivedStyleEncoding[ColorValue, ColorArray]):
     @field_validator('colormap', mode='before')
     @classmethod
     def _check_colormap(cls, colormap: ValidColormapArg) -> Colormap:
-        return ensure_colormap(colormap)
+        # a ValueError, unlike a TypeError, lets pydantic try the other
+        # encodings when validating a union of them (e.g. a dict of colors)
+        try:
+            return ensure_colormap(colormap)
+        except TypeError as e:
+            raise ValueError(str(e)) from e
 
     @field_validator('contrast_limits', mode='before')
     @classmethod
@@ -234,3 +278,187 @@ def _calculate_contrast_limits(
         if min_value < max_value:
             contrast_limits = (min_value, max_value)
     return contrast_limits
+
+
+_BuiltinColorEncoding = Union[
+    ConstantColorEncoding,
+    ManualColorEncoding,
+    DirectColorEncoding,
+    NominalColorEncoding,
+    QuantitativeColorEncoding,
+]
+
+_COLOR_ENCODING_CLASSES: dict[
+    ColorEncodingType, type[_BuiltinColorEncoding]
+] = {
+    ColorEncodingType.CONSTANT: ConstantColorEncoding,
+    ColorEncodingType.MANUAL: ManualColorEncoding,
+    ColorEncodingType.DIRECT: DirectColorEncoding,
+    ColorEncodingType.NOMINAL: NominalColorEncoding,
+    ColorEncodingType.QUANTITATIVE: QuantitativeColorEncoding,
+}
+
+
+def _guess_color_encoding_type(
+    features: Any, feature: str, *, warn: bool = True
+) -> ColorEncodingType:
+    """Guesses whether a feature should be mapped to colors as nominal or quantitative.
+
+    If warn is True, this warns when guessing that integers are nominal.
+    """
+    # avoid circular import
+    from napari.layers.utils.color_manager_utils import guess_continuous
+
+    with warnings.catch_warnings():
+        if not warn:
+            warnings.simplefilter('ignore', RuntimeWarning)
+        continuous = guess_continuous(np.asarray(features[feature]), feature)
+    if continuous:
+        return ColorEncodingType.QUANTITATIVE
+    return ColorEncodingType.NOMINAL
+
+
+def _update_color_encoding(
+    encoding: ColorEncoding,
+    features: Any,
+    feature_defaults: Any,
+    /,
+    **changes: Any,
+) -> ColorEncoding:
+    """Returns a new color encoding with the given field changes applied.
+
+    This is the place that defines how to move between encoding types,
+    so both and the API (including deprecated attributes) behave the same.
+
+    Unset field kwargs are kept if the encoding type doesn't change, otherwise
+    they're filled with defaults derived from the previous encoding and the
+    existing features (e.g. its current color becomes the new fallback color).
+
+    Parameters
+    ----------
+    encoding : ColorEncoding
+        The encoding to start from. It is not modified.
+    features : Dataframe-like
+        The layer features table.
+    feature_defaults : Dataframe-like
+        The layer feature defaults, used to derive the current color.
+    **changes
+        Field values of the new encoding. If ``encoding_type`` is not given,
+        it is kept, unless a ``feature`` is given for an encoding that is not
+        mapped from features, in which case it is guessed from the feature values.
+
+    Returns
+    -------
+    ColorEncoding
+
+    Raises
+    ------
+    ValueError
+        If a feature mapped encoding is requested, but there are no features.
+    TypeError
+        If a quantitative encoding is requested for a non-numeric feature,
+        or a direct encoding for a feature without color values.
+    """
+    # avoid circular import
+    from napari.layers.utils.style_encoding import _get_current_style_value
+
+    feature_mapped = ColorEncodingType.feature_mapped_types()
+    old_type = encoding.encoding_type
+    new_type = changes.pop('encoding_type', None)
+    if (
+        new_type is None
+        and 'feature' in changes
+        and old_type not in feature_mapped
+    ):
+        new_type = _guess_color_encoding_type(features, changes['feature'])
+    new_type = ColorEncodingType(new_type or old_type)
+    cls = _COLOR_ENCODING_CLASSES[new_type]
+
+    if new_type == old_type:
+        fields = {name: getattr(encoding, name) for name in cls.model_fields}
+        if changes.get('feature', fields.get('feature')) != fields.get(
+            'feature'
+        ):
+            # these depend on the values of the previous feature
+            fields.pop('contrast_limits', None)
+            if isinstance(fields.get('colormap'), CategoricalColormap):
+                del fields['colormap']
+    else:
+        # only the feature is meaningful across types, e.g. a nominal colormap
+        # cannot be used as a quantitative one
+        fields = {'feature': getattr(encoding, 'feature', None)}
+    fields.update(changes)
+    fields = {
+        k: v
+        for k, v in fields.items()
+        if k in cls.model_fields and k != 'encoding_type' and v is not None
+    }
+
+    current = _get_current_style_value(encoding, feature_defaults)
+    if new_type == ColorEncodingType.CONSTANT:
+        fields.setdefault('constant', current)
+    elif new_type == ColorEncodingType.MANUAL:
+        n_rows = features.shape[0]
+        values = np.atleast_2d(encoding._values)
+        if len(values) != n_rows:
+            values = np.broadcast_to(current, (n_rows, 4))
+        fields.setdefault('array', values.copy())
+        fields.setdefault('default', current)
+    else:
+        if 'feature' not in fields:
+            fields['feature'] = _default_feature(features, new_type)
+        fields.setdefault('fallback', current)
+        if new_type == ColorEncodingType.QUANTITATIVE:
+            if not np.issubdtype(
+                np.asarray(features[fields['feature']]).dtype, np.number
+            ):
+                raise TypeError(
+                    f'A {new_type} color encoding requires a numeric feature, '
+                    f'but {fields["feature"]!r} is not.'
+                )
+            fields.setdefault('colormap', 'viridis')
+        elif new_type == ColorEncodingType.DIRECT:
+            values = (features if features.shape[0] > 0 else feature_defaults)[
+                fields['feature']
+            ]
+            try:
+                ColorArray.validate(list(values))
+            except ValueError as e:
+                raise TypeError(
+                    f'A {new_type} color encoding requires a feature with color '
+                    f'values, but {fields["feature"]!r} is not.'
+                ) from e
+        elif new_type == ColorEncodingType.NOMINAL:
+            fields.setdefault('colormap', _default_color_cycle())
+    return cls(**fields)
+
+
+def _default_feature(features: Any, encoding_type: ColorEncodingType) -> str:
+    """Returns the first feature guessed to be of the given encoding type.
+
+    If no feature matches, fall back to the first feature.
+    """
+    if features.shape[1] == 0:
+        raise ValueError(
+            f'A {encoding_type} color encoding requires at least one feature.'
+        )
+    for column in features.columns:
+        if (
+            _guess_color_encoding_type(features, column, warn=False)
+            == encoding_type
+        ):
+            return str(column)
+    return str(features.columns[0])
+
+
+@cache
+def _default_color_cycle() -> np.ndarray:
+    """Returns the colors of the default labels colormap, without background."""
+    # slow to import, so only when needed and cached
+    from napari.utils.colormaps.colormap_utils import label_colormap
+
+    # the same colors as the labels 1-49 of a Labels layer
+    colors = label_colormap(49, seed=0.5).colors[1:]
+    # cached, so it must not be modified
+    colors.setflags(write=False)
+    return colors

@@ -22,7 +22,6 @@ from napari.layers.points._points_utils import points_to_squares
 from napari.layers.utils._slice_input import _SliceInput, _ThickNDSlice
 from napari.layers.utils._text_constants import Anchor
 from napari.layers.utils.color_encoding import ConstantColorEncoding
-from napari.layers.utils.color_manager import ColorProperties
 from napari.utils._test_utils import (
     validate_all_params_in_docstring,
     validate_docstring_parent_class_consistency,
@@ -30,6 +29,10 @@ from napari.utils._test_utils import (
 )
 from napari.utils.colormaps.standardize_color import transform_color
 from napari.utils.transforms import CompositeAffine
+
+_legacy_color_api = pytest.mark.filterwarnings(
+    'ignore:.*is deprecated since 0.11.0:FutureWarning'
+)
 
 
 def _make_cycled_properties(values, length):
@@ -62,6 +65,7 @@ def test_3d_empty_points():
     assert pts.ndim == 3
 
 
+@_legacy_color_api
 def test_empty_points_with_features():
     """See the following for the issues this covers:
     https://github.com/napari/napari/issues/5632
@@ -130,6 +134,7 @@ def test_empty_points_with_properties_list():
     np.testing.assert_equal(pts.properties, props)
 
 
+@_legacy_color_api
 def test_empty_layer_with_face_colormap():
     """Test creating an empty layer where the face color is a colormap
     See: https://github.com/napari/napari/pull/1069
@@ -145,9 +150,12 @@ def test_empty_layer_with_face_colormap():
 
     # verify the current_face_color is correct
     face_color = np.array([1, 1, 1, 1])
-    np.testing.assert_allclose(layer._face.current_color, face_color)
+    np.testing.assert_allclose(
+        transform_color(layer.current_face_color)[0], face_color
+    )
 
 
+@_legacy_color_api
 def test_empty_layer_with_border_colormap():
     """Test creating an empty layer where the face color is a colormap
     See: https://github.com/napari/napari/pull/1069
@@ -163,10 +171,13 @@ def test_empty_layer_with_border_colormap():
 
     # verify the current_face_color is correct
     border_color = np.array([1, 1, 1, 1])
-    np.testing.assert_allclose(layer._border.current_color, border_color)
+    np.testing.assert_allclose(
+        transform_color(layer.current_border_color)[0], border_color
+    )
 
 
 @pytest.mark.parametrize('feature_name', ['border', 'face'])
+@_legacy_color_api
 def test_set_current_properties_on_empty_layer_with_color_cycle(feature_name):
     """Test setting current_properties an empty layer where the face/border color
     is a color cycle.
@@ -193,10 +204,10 @@ def test_set_current_properties_on_empty_layer_with_color_cycle(feature_name):
 
     layer.add([10, 10])
     colors = getattr(layer, color_name)
-    np.testing.assert_allclose(colors, [color_cycle[1]])
+    # categories are mapped to the color cycle in the order they are used
+    np.testing.assert_allclose(colors, [color_cycle[0]])
     assert len(layer.data) == 1
-    cm = getattr(layer, f'_{feature_name}')
-    assert cm.color_properties.current_value == 'paw'
+    assert layer.features['annotation'][0] == 'paw'
 
 
 def test_empty_layer_with_text_properties():
@@ -599,7 +610,14 @@ def test_remove_selected_removes_corresponding_attributes():
     state_layer = layer._get_state()
     state_expected = layer_expected._get_state()
 
+    # the colors for new points follow the selection, so compare the arrays
+    style_layer = state_layer.pop('style')
+    style_expected = state_expected.pop('style')
     assert_layer_state_equal(state_layer, state_expected)
+    for channel in ('face_color', 'border_color'):
+        np.testing.assert_allclose(
+            style_layer[channel]['array'], style_expected[channel]['array']
+        )
 
 
 def test_move():
@@ -823,13 +841,8 @@ def test_adding_properties(attribute):
     layer.properties = properties_list
     assert isinstance(layer.properties['point_type'], np.ndarray)
 
-    # removing a property that was the _*_color_property should give a warning
-    color_manager = getattr(layer, f'_{attribute}')
-    color_manager.color_properties = {
-        'name': 'point_type',
-        'values': np.empty(0),
-        'current_value': 'A',
-    }
+    # removing a feature used for the colors should give a warning
+    setattr(layer, f'{attribute}_color', 'point_type')
     properties_2 = {
         'not_point_type': _make_cycled_properties(['A', 'B'], shape[0])
     }
@@ -1127,6 +1140,7 @@ def test_border_width_types_negative(border_width):
 
 
 @pytest.mark.parametrize('attribute', ['border', 'face'])
+@_legacy_color_api
 def test_switch_color_mode(attribute):
     """Test switching between color modes"""
     shape = (10, 2)
@@ -1158,22 +1172,12 @@ def test_switch_color_mode(attribute):
         layer_color, np.repeat([initial_color], shape[0], axis=0)
     )
 
-    # there should not be an border_color_property
-    color_manager = getattr(layer, f'_{attribute}')
-    color_property = color_manager.color_properties
-    assert color_property is None
+    # the color is not derived from a feature
+    assert not hasattr(getattr(layer.style, color_kwarg), 'feature')
 
-    # transitioning to colormap should raise a warning
-    # because there isn't an border color property yet and
-    # the first property in points.properties is being automatically selected
-    with pytest.warns(
-        UserWarning,
-        match='color_property was not set, setting to: point_truthiness',
-    ):
-        setattr(layer, f'{attribute}_color_mode', 'colormap')
-    color_manager = getattr(layer, f'_{attribute}')
-    color_property_name = color_manager.color_properties.name
-    assert color_property_name == next(iter(properties))
+    # transitioning to colormap automatically selects the first feature
+    setattr(layer, f'{attribute}_color_mode', 'colormap')
+    assert getattr(layer.style, color_kwarg).feature == next(iter(properties))
     layer_color = getattr(layer, f'{attribute}_color')
     np.testing.assert_allclose(layer_color[-1], [1, 1, 1, 1])
 
@@ -1198,7 +1202,7 @@ def test_colormap_without_properties(attribute):
     data = 20 * np.random.random(shape)
     layer = Points(data)
 
-    with pytest.raises(ValueError, match=r'must be a valid Points.properties'):
+    with pytest.raises(ValueError, match=r'requires at least one feature'):
         setattr(layer, f'{attribute}_color_mode', 'colormap')
 
 
@@ -1211,20 +1215,12 @@ def test_colormap_with_categorical_properties(attribute):
     properties = {'point_type': _make_cycled_properties(['A', 'B'], shape[0])}
     layer = Points(data, properties=properties)
 
-    with (
-        pytest.raises(
-            TypeError,
-            match=r'selected property must be numeric to use ColorMode.COLORMAP',
-        ),
-        pytest.warns(
-            UserWarning,
-            match='_color_property was not set, setting to: point_type',
-        ),
-    ):
+    with pytest.raises(TypeError, match=r'requires a numeric feature'):
         setattr(layer, f'{attribute}_color_mode', 'colormap')
 
 
 @pytest.mark.parametrize('attribute', ['border', 'face'])
+@_legacy_color_api
 def test_add_colormap(attribute):
     """Test  directly adding a vispy Colormap object"""
     shape = (10, 2)
@@ -1364,6 +1360,7 @@ def test_color_cycle_default(attribute):
     'color_cycle',
     [color_cycle_str, color_cycle_rgb, color_cycle_rgba],
 )
+@_legacy_color_api
 def test_color_cycle(attribute, color_cycle):
     """Test setting border/face color with a color cycle list"""
     # create Points using list color cycle
@@ -1415,8 +1412,9 @@ def test_color_cycle(attribute, color_cycle):
     current_properties['point_type'] = np.array(['new'])
     layer.current_properties = current_properties
     layer.add([10, 10])
-    color_manager = getattr(layer, f'_{attribute}')
-    color_cycle_map = color_manager.categorical_colormap.colormap
+    color_cycle_map = getattr(
+        layer.style, f'{attribute}_color'
+    ).colormap.colormap
 
     assert 'new' in color_cycle_map
     np.testing.assert_allclose(
@@ -1425,6 +1423,7 @@ def test_color_cycle(attribute, color_cycle):
 
 
 @pytest.mark.parametrize('attribute', ['border', 'face'])
+@_legacy_color_api
 def test_color_cycle_dict(attribute):
     """Test setting border/face color with a color cycle dict"""
     data = np.array([[0, 0], [100, 0], [0, 100]])
@@ -1436,8 +1435,9 @@ def test_color_cycle_dict(attribute):
     }
     layer = Points(data, **points_kwargs)
 
-    color_manager = getattr(layer, f'_{attribute}')
-    color_cycle_map = color_manager.categorical_colormap.colormap
+    color_cycle_map = getattr(
+        layer.style, f'{attribute}_color'
+    ).colormap.colormap
     np.testing.assert_allclose(color_cycle_map['b'], [1, 0, 0, 1])  # b is red
     np.testing.assert_allclose(color_cycle_map['c'], [0, 0, 1, 1])  # c is blue
     np.testing.assert_allclose(
@@ -1483,14 +1483,16 @@ def test_set_empty_color_array_on_empty_layer(attribute):
 
 @pytest.mark.parametrize('attribute', ['border', 'face'])
 def test_set_invalid_color_on_empty_layer(attribute):
-    """Test that an invalid color on an empty layer warns and uses white"""
+    """Test that an invalid color on an empty layer raises and is not used"""
     layer = Points()
-    with pytest.warns(UserWarning, match='illegal values'):
+    current_color = getattr(layer, f'current_{attribute}_color')
+    with pytest.raises(TypeError, match='should be a ColorEncoding'):
         setattr(layer, f'{attribute}_color', 'notacolor')
-    assert getattr(layer, f'current_{attribute}_color') == 'white'
+    assert getattr(layer, f'current_{attribute}_color') == current_color
 
 
 @pytest.mark.parametrize('attribute', ['border', 'face'])
+@_legacy_color_api
 def test_add_color_cycle_to_empty_layer(attribute):
     """Test adding a point to an empty layer when border/face color is a color cycle
 
@@ -1507,9 +1509,10 @@ def test_add_color_cycle_to_empty_layer(attribute):
 
     # verify the current_border_color is correct
     expected_color = transform_color(color_cycle[0])[0]
-    color_manager = getattr(layer, f'_{attribute}')
-    current_color = color_manager.current_color
-    np.testing.assert_allclose(current_color, expected_color)
+    current_color = getattr(layer, f'current_{attribute}_color')
+    np.testing.assert_allclose(
+        transform_color(current_color)[0], expected_color
+    )
 
     # add a point
     layer.add([10, 10])
@@ -1532,6 +1535,7 @@ def test_add_color_cycle_to_empty_layer(attribute):
 
 
 @pytest.mark.parametrize('attribute', ['border', 'face'])
+@_legacy_color_api
 def test_adding_value_color_cycle(attribute):
     """Test that adding values to properties used to set a color cycle
     and then calling Points.refresh_colors() performs the update and adds the
@@ -1558,13 +1562,15 @@ def test_adding_value_color_cycle(attribute):
     props['point_type'] = point_types
     layer.properties = props
 
-    color_manager = getattr(layer, f'_{attribute}')
-    color_cycle_map = color_manager.categorical_colormap.colormap
+    color_cycle_map = getattr(
+        layer.style, f'{attribute}_color'
+    ).colormap.colormap
     color_map_keys = [*color_cycle_map]
     assert 'C' in color_map_keys
 
 
 @pytest.mark.parametrize('attribute', ['border', 'face'])
+@_legacy_color_api
 def test_color_colormap(attribute):
     """Test setting border/face color with a colormap"""
     # create Points using with a colormap
@@ -2096,22 +2102,11 @@ def test_set_face_color_mode_after_set_properties():
         'cont': np.random.random(num_points),
     }
 
-    # Initially the color_mode is DIRECT, which means that the face ColorManager
-    # has no color_properties, so the first property is used with a warning.
-    with pytest.warns(
-        UserWarning, match='_face_color_property was not set, setting to: cat'
-    ):
-        points.face_color_mode = 'cycle'
+    # Initially the colors are not derived from features, so the first one is used.
+    points.face_color_mode = 'cycle'
 
-    first_property_key, first_property_values = next(
-        iter(points.properties.items())
-    )
-    expected_properties = ColorProperties(
-        name=first_property_key,
-        values=first_property_values,
-        current_value=first_property_values[-1],
-    )
-    assert points._face.color_properties == expected_properties
+    assert points.style.face_color.encoding_type == 'nominal'
+    assert points.style.face_color.feature == 'cat'
 
 
 def test_to_mask_2d_with_size_1():

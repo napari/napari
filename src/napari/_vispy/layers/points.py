@@ -30,14 +30,7 @@ class VispyPointsLayer(VispyBaseLayer):
         self.layer.events.border_width_is_relative.connect(
             self._on_data_change
         )
-        self.layer.events.border_color.connect(self._on_data_change)
-        self.layer._border.events.colors.connect(self._on_data_change)
-        self.layer._border.events.color_properties.connect(
-            self._on_data_change
-        )
-        self.layer.events.face_color.connect(self._on_data_change)
-        self.layer._face.events.colors.connect(self._on_data_change)
-        self.layer._face.events.color_properties.connect(self._on_data_change)
+        self.layer.style.events.connect(self._on_data_change)
         self.layer.events.highlight.connect(self._on_highlight_change)
         self.layer.text.events.connect(self._on_text_change)
         self.layer.events.shading.connect(self._on_shading_change)

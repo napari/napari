@@ -1,13 +1,14 @@
 from typing import TYPE_CHECKING
 
+from napari._qt.layer_controls.dynamic.widgets.qt_style_controls import (
+    QtStyleControl,
+)
 from napari._qt.layer_controls.qt_layer_controls_base import QtLayerControls
 from napari._qt.layer_controls.widgets import (
-    QtFaceColorControl,
     QtProjectionModeControl,
     QtTextVisibilityControl,
 )
 from napari._qt.layer_controls.widgets._points import (
-    QtBorderColorControl,
     QtCurrentSizeSliderControl,
     QtSymbolComboBoxControl,
 )
@@ -30,12 +31,8 @@ class QtPointsControls(QtLayerControls):
 
     Attributes
     ----------
-    _border_color_control : napari._qt.layer_controls.widgets._points.QtBorderColorControl
-        Widget to handle point's border color.
     _current_size_slider_control : napari._qt.layer_controls.widgets._points.QtCurrentSizeSliderControl
         Widget that wraps slider controlling size of points.
-    _face_color_control : napari._qt.layer_controls.widgets.QtFaceColorControl
-        Widget to select display color for points faces.
     _projection_mode_control : napari._qt.layer_controls.widgets.QtProjectionModeControl
         Widget that wraps dropdown menu to select the projection mode for the layer.
     _symbol_combobox_control : napari._qt.layer_controls.widgets._points.QtSymbolComboBoxControl
@@ -102,14 +99,8 @@ class QtPointsControls(QtLayerControls):
         self._add_widget_controls(self._current_size_slider_control)
         self._symbol_combobox_control = QtSymbolComboBoxControl(self, layer)
         self._add_widget_controls(self._symbol_combobox_control)
-        self._face_color_control = QtFaceColorControl(
-            self,
-            layer,
-            tooltip='Click to set the face color of currently selected points and any added afterwards.',
-        )
-        self._add_widget_controls(self._face_color_control)
-        self._border_color_control = QtBorderColorControl(self, layer)
-        self._add_widget_controls(self._border_color_control)
+        self._style_control = QtStyleControl(layers=[layer], parent=self)
+        self._add_widget_controls(self._style_control)
         self._text_visibility_control = QtTextVisibilityControl(self, layer)
         self._add_widget_controls(self._text_visibility_control)
 
