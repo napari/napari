@@ -60,7 +60,10 @@ from napari.utils.events import Event
 from napari.utils.events.custom_types import Array
 from napari.utils.events.event import WarningEmitter
 from napari.utils.geometry import project_points_onto_plane, rotate_points
-from napari.utils.migrations import deprecated_constructor_arg_by_attr
+from napari.utils.migrations import (
+    RenamedProperty,
+    deprecated_constructor_arg_by_attr,
+)
 from napari.utils.status_messages import format_feature_value
 from napari.utils.transforms import Affine
 
@@ -903,18 +906,11 @@ class Points(Layer):
             self.events.out_of_slice_display()
             self.events.n_dimensional()
 
-    @property
-    def n_dimensional(self) -> bool:
-        """
-        n_dimensional is deprecated. Use projection_mode instead.
-        """
-        # deprecation warning fires via out_of_slice_display.getter
-        return self.out_of_slice_display
-
-    @n_dimensional.setter
-    def n_dimensional(self, value: bool) -> None:
-        # deprecation warning fires via out_of_slice_display.setter
-        self.out_of_slice_display = value
+    n_dimensional = RenamedProperty(
+        new_name='out_of_slice_display',
+        since_version='0.9.0',  # not really, but it wasn't done properly before here
+        category=FutureWarning,
+    )
 
     @property
     def symbol(self) -> np.ndarray:

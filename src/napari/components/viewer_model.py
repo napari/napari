@@ -25,7 +25,6 @@ from urllib.parse import urlparse
 
 import numpy as np
 from pydantic import Field, PrivateAttr, field_validator
-from typing_extensions import deprecated
 
 from napari import layers
 from napari.components._layer_slicer import _LayerSlicer
@@ -91,6 +90,7 @@ from napari.utils.events import (
     disconnect_events,
 )
 from napari.utils.key_bindings import KeymapProvider
+from napari.utils.migrations import RenamedProperty
 from napari.utils.misc import ensure_list_of_layer_data_tuple, is_sequence
 from napari.utils.mouse_bindings import MousemapProviderPydantic
 from napari.utils.progress import progress
@@ -98,15 +98,6 @@ from napari.utils.theme import available_themes, is_theme_available
 
 if TYPE_CHECKING:
     from npe2.types import SampleDataCreator
-
-    from napari.components.camera import Camera
-    from napari.components.grid import GridCanvas
-    from napari.components.overlays import (
-        CanvasAxesOverlay,
-        ScaleBarOverlay,
-        SceneAxesOverlay,
-        TextOverlay,
-    )
 
 
 DEFAULT_THEME = 'dark'
@@ -293,103 +284,43 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         self.events.theme.connect(self.canvas._update_bgcolor_from_viewer)
 
     # simple properties exposing overlays for backward compatibility and easy access
-    # NOTE: the type ignore comments are needed because the EventedDictNamespace does not
-    #       know that specific elements match specific types
-    @property
-    @deprecated(
-        (
-            'viewer.camera is a deprecated attribute since 0.9.0. Use viewer.scene.camera instead.'
-            ' There is currently no planned date for removal of the legacy attribute.'
-        ),
-        stacklevel=2,
+    camera = RenamedProperty(
+        new_name='scene.camera',
+        since_version='0.9.0',
+        category=DeprecationWarning,
+        writable=False,
     )
-    def camera(self) -> Camera:
-        """The camera model controlling the view of the scene.
-
-        .. deprecated:: 0.9.0
-            The camera property is deprecated. Use `viewer.scene.camera` instead.
-        """
-        return self.scene.camera
-
-    @property
-    @deprecated(
-        (
-            'viewer.axes is a deprecated attribute since 0.9.0. Use viewer.scene.overlays.axes instead.'
-            ' There is currently no planned date for removal of the legacy attribute.'
-        ),
-        stacklevel=2,
+    grid = RenamedProperty(
+        new_name='canvas.grid',
+        since_version='0.9.0',
+        category=DeprecationWarning,
+        writable=False,
     )
-    def axes(self) -> SceneAxesOverlay:
-        """The overlay controlling the display of the scene axes.
 
-        .. deprecated:: 0.9.0
-            The axes property is deprecated. Use `viewer.scene.overlays.axes` instead.
-        """
-        return self.scene.overlays.axes  # pyrefly: ignore [bad-return]
-
-    @property
-    @deprecated(
-        (
-            'viewer.floating_axes is a deprecated attribute since 0.9.0. Use viewer.canvas.overlays.axes instead.'
-            ' There is currently no planned date for removal of the legacy attribute.'
-        ),
-        stacklevel=2,
+    axes = RenamedProperty(
+        new_name='scene.overlays.axes',
+        since_version='0.9.0',
+        category=DeprecationWarning,
+        writable=False,
     )
-    def floating_axes(self) -> CanvasAxesOverlay:
-        """The overlay controlling the display of the canvas axes.
-
-        .. deprecated:: 0.9.0
-            The floating_axes property is deprecated. Use `viewer.canvas.overlays.axes` instead.
-        """
-        return self.canvas.overlays.axes  # pyrefly: ignore [bad-return]
-
-    @property
-    @deprecated(
-        (
-            'viewer.scale_bar is a deprecated attribute since 0.9.0. Use viewer.canvas.overlays.scale_bar instead.'
-            ' There is currently no planned date for removal of the legacy attribute.'
-        ),
-        stacklevel=2,
+    floating_axes = RenamedProperty(
+        new_name='canvas.overlays.axes',
+        since_version='0.9.0',
+        category=DeprecationWarning,
+        writable=False,
     )
-    def scale_bar(self) -> ScaleBarOverlay:
-        """The overlay controlling the display of the scale bar.
-
-        .. deprecated:: 0.9.0
-            The scale_bar property is deprecated. Use `viewer.canvas.overlays.scale_bar` instead.
-        """
-        return self.canvas.overlays.scale_bar  # pyrefly: ignore [bad-return]
-
-    @property
-    @deprecated(
-        (
-            'viewer.text_overlay is a deprecated attribute since 0.9.0. Use viewer.canvas.overlays.text instead.'
-            ' There is currently no planned date for removal of the legacy attribute.'
-        ),
-        stacklevel=2,
+    scale_bar = RenamedProperty(
+        new_name='canvas.overlays.scale_bar',
+        since_version='0.9.0',
+        category=DeprecationWarning,
+        writable=False,
     )
-    def text_overlay(self) -> TextOverlay:
-        """The overlay controlling the display of text on the canvas.
-
-        .. deprecated:: 0.9.0
-            The text_overlay property is deprecated. Use `viewer.canvas.overlays.text` instead.
-        """
-        return self.canvas.overlays.text  # pyrefly: ignore [bad-return]
-
-    @property
-    @deprecated(
-        (
-            'viewer.grid is a deprecated attribute since 0.9.0. Use viewer.canvas.grid instead.'
-            ' There is currently no planned date for removal of the legacy attribute.'
-        ),
-        stacklevel=2,
+    text_overlay = RenamedProperty(
+        new_name='canvas.overlays.text',
+        since_version='0.9.0',
+        category=DeprecationWarning,
+        writable=False,
     )
-    def grid(self) -> GridCanvas:
-        """The model controlling the display of the grid mode.
-
-        .. deprecated:: 0.9.0
-            The grid property is deprecated. Use `viewer.canvas.grid` instead.
-        """
-        return self.canvas.grid
 
     def _tooltip_visible_update(self, event):
         self.tooltip.visible = event.value
