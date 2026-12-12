@@ -1380,11 +1380,6 @@ class VispyCanvas:
 
     def screenshot(self) -> QImage:
         """Return a QImage based on what is shown in the viewer."""
-        # Run on_draw before grabbing the frame. grabFramebuffer does fire the draw
-        # event, but on_draw is connected last, so it runs after vispy has rendered
-        # and its updates (e.g. overlay positions, multiscale level)
-        # would miss this frame.
-        self.on_draw(None)
         return self.native.grabFramebuffer()
 
     def enable_dims_play(self, *args: Any) -> None:
