@@ -285,6 +285,15 @@ class EventedModel(BaseModel, metaclass=EventedMetaclass):
         # us to use `validate_all = True`
         self._reset_event_source()
 
+    def _get_field_attribute_value(self, name: str) -> Any:
+        """Get a field or property value without triggering deprecation warnings."""
+        prop = self.__properties__.get(name)
+        if prop is not None and prop.fget is not None:
+            # calling the getter directly bypasses property.__get__ and any
+            # deprecation warning it would emit for deprecated getters
+            return getattr(prop.fget, '__wrapped__', prop.fget)(self)
+        return getattr(self, name, object())
+
     def _super_setattr_(self, name: str, value: Any) -> None:
         # pydantic will raise a ValueError if extra fields are not allowed
         # so we first check to see if this field is a property
@@ -304,7 +313,7 @@ class EventedModel(BaseModel, metaclass=EventedMetaclass):
 
         Returns True if data changed, else False. Return current value.
         """
-        new_value = getattr(self, name, object())
+        new_value = self._get_field_attribute_value(name)
         # Equal-valued children still have distinct event emitters, so replacing
         # one must notify listeners without changing model value equality.
         if isinstance(new_value, EventedModel) or isinstance(
@@ -411,11 +420,11 @@ class EventedModel(BaseModel, metaclass=EventedMetaclass):
         ]
 
         if name not in self._changes_queue:
-            self._changes_queue[name] = getattr(self, name, object())
+            self._changes_queue[name] = self._get_field_attribute_value(name)
 
         for dep in dep_with_callbacks:
             if dep not in self._changes_queue:
-                self._changes_queue[dep] = getattr(self, dep, object())
+                self._changes_queue[dep] = self._get_field_attribute_value(dep)
 
         # set value using original setter
         with getattr(self.events, name).blocker():
@@ -629,6 +638,7 @@ def _property_to_event_emitter(
             category=prop.category,
             new_path=prop.new_name,
             type_name=type_name,
+            stacklevel=4,
         )
 
     non_direct = [d for d in dependencies if '.' in d]

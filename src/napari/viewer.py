@@ -6,9 +6,11 @@ from weakref import WeakSet
 
 import magicgui as mgui
 
+from napari._pydantic_util import NapariConfigDict
 from napari.components.viewer_model import ViewerModel
 from napari.utils import _magicgui
 from napari.utils.events.event_utils import disconnect_events
+from napari.utils.migrations import RenamedProperty
 
 if typing.TYPE_CHECKING:
     # helpful for IDE support
@@ -19,6 +21,11 @@ if typing.TYPE_CHECKING:
 
     from napari.types import ScreenshotArray
     from napari.window import Window
+
+_TITLE_DEPRECATION_MSG = (
+    'viewer.title is a deprecated attribute since 0.10.1. Use viewer.window.title instead.'
+    ' There is currently no planned date for removal of the legacy attribute.'
+)
 
 
 @mgui.register_type(bind=_magicgui.proxy_viewer_ancestor)
@@ -44,8 +51,14 @@ class Viewer(ViewerModel):
         default True.
     """
 
-    _window: Window
+    _window: Window = None  # pyrefly: ignore [bad-assignment]
     _instances: typing.ClassVar[WeakSet[Viewer]] = WeakSet()
+    model_config = NapariConfigDict(
+        **ViewerModel.model_config,
+        child_dependencies={
+            'title': ['window.title'],
+        },
+    )
 
     def __init__(
         self,
@@ -59,7 +72,6 @@ class Viewer(ViewerModel):
         **kwargs: Any,
     ) -> None:
         super().__init__(
-            title=title,
             ndisplay=ndisplay,
             order=order,
             axis_labels=axis_labels,
@@ -76,7 +88,10 @@ class Viewer(ViewerModel):
         _initialize_plugins()
 
         self._window = Window(
-            self, show=show, show_welcome_screen=show_welcome_screen
+            self,
+            show=show,
+            show_welcome_screen=show_welcome_screen,
+            title=title,
         )
         self._instances.add(self)
 
@@ -106,10 +121,19 @@ class Viewer(ViewerModel):
         """
         return super().__new__(cls)
 
+    def __str__(self) -> str:
+        return f'napari.Viewer: {self.window.title}'
+
     # Expose private window publicly. This is needed to keep window off pydantic model
     @property
     def window(self) -> Window:
         return self._window
+
+    title = RenamedProperty(
+        new_name='window.title',
+        since_version='0.10.1',
+        stacklevel=5,
+    )
 
     def update_console(
         self, variables: dict[str, Any] | str | list[str] | tuple[str, ...]
