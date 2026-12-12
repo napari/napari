@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 import numpy as np
@@ -11,7 +11,13 @@ from napari.layers.base._slice import _next_request_id
 from napari.layers.image._image_constants import ImageProjectionMode
 from napari.layers.utils._slice_input import _SliceInput, _ThickNDSlice
 from napari.types import ArrayLike
-from napari.utils._dask_utils import DaskIndexer
+from napari.utils._dask_utils import (
+    _asarray_for_slicing,
+    _dask_chunk_count,
+    _get_slice_scheduler,
+    _get_with_slice_pool,
+    _threads_per_slice,
+)
 from napari.utils._dtype import normalize_dtype
 from napari.utils.misc import reorder_after_dim_reduction
 from napari.utils.transforms import Affine
@@ -195,18 +201,23 @@ def _materialize_and_project(
     index: tuple[slice | int, ...],
     mode: Any,
     axis: tuple[int, ...],
+    dask_cache: bool | None = None,
+    scheduler: Callable | None = None,
 ) -> np.ndarray:
-    """Materialize the data, index into it and project it."""
-    array = np.asarray(data[index])
+    """Index the data, materialize that slice, and project it if requested."""
+    array = _asarray_for_slicing(data[index], dask_cache, scheduler)
     return array if mode == 'none' else project(array, axis, mode)
 
 
 class _ThumbnailPlaneCache:
     """The projected plane of the last-read thumbnail level from ``data``."""
 
-    def __init__(self, data: Any, project: _Projector) -> None:
+    def __init__(
+        self, data: Any, project: _Projector, dask_cache: bool | None = None
+    ) -> None:
         self._data = data
         self._project = project
+        self._dask_cache = dask_cache
         self._entry: tuple[tuple, np.ndarray] | None = None
 
     def __call__(
@@ -215,6 +226,7 @@ class _ThumbnailPlaneCache:
         index: tuple[slice | int, ...],
         mode: Any,
         axis: tuple[int, ...],
+        scheduler: Callable | None = None,
     ) -> np.ndarray:
         key = (level, index, mode, axis)
         # read the entry once, so another thread can't swap it mid-call
@@ -222,7 +234,13 @@ class _ThumbnailPlaneCache:
         if entry is not None and entry[0] == key:
             return entry[1]
         plane = _materialize_and_project(
-            self._data[level], self._project, index, mode, axis
+            self._data[level],
+            self._project,
+            index,
+            mode,
+            axis,
+            self._dask_cache,
+            scheduler,
         )
         self._entry = (key, plane)
         return plane
@@ -250,6 +268,9 @@ class _ScalarFieldSliceRequest:
         execution, not request construction.
     dtype : DTypeLike
         The dtype of the layer's data.
+    dask_cache : bool or None
+        Whether to use napari's cache for Dask reads. None selects direct
+        conversion with ``np.asarray``.
     data_slice : _ThickNDSlice
         The slicing coordinates and margins in data space.
     others
@@ -262,7 +283,7 @@ class _ScalarFieldSliceRequest:
     data: Any = field(repr=False)
     thumbnail_plane_cache: _ThumbnailPlaneCache = field(repr=False)
     dtype: DTypeLike = field(repr=False)
-    dask_indexer: DaskIndexer
+    dask_cache: bool | None = field(repr=False)
     data_slice: _ThickNDSlice
     projection_mode: Any
     multiscale: bool = field(repr=False)
@@ -273,6 +294,52 @@ class _ScalarFieldSliceRequest:
     level_shapes: np.ndarray = field(repr=False)
     downsample_factors: np.ndarray = field(repr=False)
     id: int = field(default_factory=_next_request_id)
+    _dask_scheduler: Callable | None = field(
+        default=None, repr=False, compare=False, kw_only=True
+    )
+    _thumbnail_scheduler: Callable | None = field(
+        default=None, repr=False, compare=False, kw_only=True
+    )
+
+    def prepare_dask(self) -> tuple[_ScalarFieldSliceRequest, int]:
+        """Return the prepared request and estimated shared pool thread demand.
+
+        Capture the schedulers for the displayed slice and thumbnail. The
+        estimate counts only the displayed read and is zero if no reservation
+        is needed.
+        """
+        if self.dask_cache is None or self._slice_out_of_bounds():
+            return self, 0
+        data = self.data[self.data_level] if self.multiscale else self.data
+        scheduler = _get_slice_scheduler(data)
+        thumbnail_scheduler = scheduler
+        if self.multiscale and self.data_level != self.thumbnail_level:
+            thumbnail_scheduler = _get_slice_scheduler(
+                self.data[self.thumbnail_level]
+            )
+        request = replace(
+            self,
+            _dask_scheduler=scheduler,
+            _thumbnail_scheduler=thumbnail_scheduler,
+        )
+        # Estimate the displayed read only. The thumbnail can require a second
+        # read, and a computed Dask graph can have more tasks than its chunks.
+        if scheduler is not _get_with_slice_pool:
+            return request, 0
+        if self.multiscale:
+            data_slice = self._thick_slice_at_level(self.data_level)
+            disp_slice = (
+                None
+                if self.data_level == self.thumbnail_level
+                and self._thumbnail_level_is_plane()
+                else self._tile_slice()
+            )
+            index = self._indices(data_slice, disp_slice)
+        else:
+            index = self._indices(self.data_slice)
+        return request, min(
+            _dask_chunk_count(data, index), _threads_per_slice()
+        )
 
     def __call__(self) -> _ScalarFieldSliceResponse:
         if self._slice_out_of_bounds():
@@ -282,12 +349,11 @@ class _ScalarFieldSliceRequest:
                 request_id=self.id,
                 dtype=self.dtype,
             )
-        with self.dask_indexer():
-            return (
-                self._call_multi_scale()
-                if self.multiscale
-                else self._call_single_scale()
-            )
+        return (
+            self._call_multi_scale()
+            if self.multiscale
+            else self._call_single_scale()
+        )
 
     def _thumbnail_plane(self) -> np.ndarray:
         """Return the thumbnail level at the dims point, projected but uncropped.
@@ -305,6 +371,7 @@ class _ScalarFieldSliceRequest:
             self._indices(data_slice),
             self.projection_mode,
             tuple(self.slice_input.not_displayed),
+            self._thumbnail_scheduler,
         )
 
     def _call_single_scale(self) -> _ScalarFieldSliceResponse:
@@ -333,14 +400,8 @@ class _ScalarFieldSliceRequest:
             scale[d] = self.downsample_factors[self.data_level][d]
 
         translate = np.zeros(self.slice_input.ndim)
-        disp_slice = [slice(None)] * self.slice_input.ndim
+        disp_slice = self._tile_slice()
         if self.slice_input.ndisplay == 2:
-            for d in self.slice_input.displayed:
-                disp_slice[d] = slice(
-                    self.corner_pixels[0, d],
-                    self.corner_pixels[1, d] + 1,
-                    1,
-                )
             translate = self.corner_pixels[0] * scale
 
         # This only needs to be a ScaleTranslate but different types
@@ -386,6 +447,16 @@ class _ScalarFieldSliceRequest:
             slice_input=self.slice_input,
             request_id=self.id,
         )
+
+    def _tile_slice(self) -> list[slice]:
+        """Slices of the displayed tile, or its full extent in 3D."""
+        disp_slice = [slice(None)] * self.slice_input.ndim
+        if self.slice_input.ndisplay == 2:
+            for d in self.slice_input.displayed:
+                disp_slice[d] = slice(
+                    self.corner_pixels[0, d], self.corner_pixels[1, d] + 1, 1
+                )
+        return disp_slice
 
     def _thumbnail_level_is_plane(self) -> bool:
         """Whether the displayed extent of the thumbnail level is at most 2D.
@@ -438,6 +509,8 @@ class _ScalarFieldSliceRequest:
             self._indices(data_slice, disp_slice),
             self.projection_mode,
             tuple(self.slice_input.not_displayed),
+            self.dask_cache,
+            self._dask_scheduler,
         )
 
     def _indices(
