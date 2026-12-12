@@ -533,8 +533,10 @@ def test_dims_axis_labels_match_layerlist(make_napari_viewer, qtbot):
 
 
 def test_viewer_show_welcome_screen(make_napari_viewer):
-    viewer = make_napari_viewer()
+    viewer = make_napari_viewer(show_welcome_screen=True)
     qt_viewer = viewer.window._qt_viewer
+
+    assert viewer.show_welcome_screen is True
 
     viewer.show_welcome_screen = False
     assert qt_viewer.show_welcome_screen is False
