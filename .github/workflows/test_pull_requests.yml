@@ -6,6 +6,11 @@ on:
     branches:
       - main
       - "v*x"
+    # no tests for text-only PRs
+    paths-ignore:
+      - '**.md'
+      - '**.rst'
+      - 'CITATION.cff'
 
 concurrency:
   group: test-${{ github.ref }}
