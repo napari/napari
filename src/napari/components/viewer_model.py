@@ -2111,10 +2111,24 @@ def prune_kwargs(kwargs: Mapping[str, Any], layer_type: str) -> dict[str, Any]:
 @lru_cache(maxsize=1)
 def valid_add_kwargs() -> dict[str, set[str]]:
     """Return a dict where keys are layer types & values are valid kwargs."""
+    # avoid circular import
+    from napari import layers
+
     valid = {}
     for meth in dir(ViewerModel):
         if not meth.startswith('add_') or meth[4:] == 'layer':
             continue
         params = inspect.signature(getattr(ViewerModel, meth)).parameters
         valid[meth[4:]] = set(params) - {'self', 'kwargs'}
+        # deprecated arguments are hidden from the signature, but still accepted
+        layer_class = getattr(layers, meth[4:].capitalize(), None)
+        valid[meth[4:]] |= set(
+            getattr(layer_class.__init__, '_deprecated_constructor_args', ())
+        )
+        valid[meth[4:]] |= {
+            renamed.from_name
+            for renamed in getattr(
+                layer_class.__init__, '_rename_argument', ()
+            )
+        }
     return valid

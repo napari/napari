@@ -98,9 +98,9 @@ viewer.add_vectors(
   coords_displacements_all,
   vector_style='arrow',
   length=1,
-  properties={'disp_norm': lengths_all},
-  edge_colormap='plasma',
-  edge_width=3,
+  features={'disp_norm': lengths_all},
+  style={'color': {'feature': 'disp_norm', 'colormap': 'plasma'}},
+  width=3,
 )
 
 viewer.scene.camera.angles = (0,0,-97)
