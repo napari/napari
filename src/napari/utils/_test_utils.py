@@ -41,7 +41,9 @@ def read_only_mouse_event(*args, **kwargs) -> ReadOnlyWrapper:
 
 
 def _is_param(param: DocstringParam) -> bool:
-    key = param.args[0] if hasattr(param, 'args') else param.key
+    # docstring_parser 1.0 has key instead of args
+    args = getattr(param, 'args', None)
+    key = args[0] if args else getattr(param, 'key', None)
     return key == 'param'
 
 
