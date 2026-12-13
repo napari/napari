@@ -2260,6 +2260,17 @@ def test_to_mask_2d_with_translate():
     np.testing.assert_array_equal(mask, expected_mask)
 
 
+def test_to_mask_translated_points_on_scaled_grid():
+    points = Points([[4, 6]], size=2, translate=(8, 4))
+
+    mask = points.to_mask(
+        shape=(16, 16), data_to_world=CompositeAffine(scale=(2, 2))
+    )
+
+    # The point is at (12, 10) in world coordinates, or (6, 5) on the grid.
+    np.testing.assert_array_equal(np.argwhere(mask), [[6, 5]])
+
+
 def test_to_mask_2d_with_rotate():
     # Make the size just over 2, instead of exactly 2, to ensure that all expected pixels are
     # included, despite floating point imprecision caused by applying the rotation.
