@@ -6,7 +6,7 @@ import inspect
 from dataclasses import dataclass, field
 
 import numpy as np
-from docstring_parser import parse
+from docstring_parser import DocstringParam, parse
 
 from napari.utils._proxies import ReadOnlyWrapper
 
@@ -40,6 +40,11 @@ def read_only_mouse_event(*args, **kwargs) -> ReadOnlyWrapper:
     )
 
 
+def _is_param(param: DocstringParam) -> bool:
+    key = param.args[0] if hasattr(param, 'args') else param.key
+    return key == 'param'
+
+
 def validate_all_params_in_docstring(func) -> None:
     """
     Validate if all the parameters in the function signature are present in the docstring.
@@ -47,7 +52,7 @@ def validate_all_params_in_docstring(func) -> None:
     assert func.__doc__ is not None, f'Function {func} has no docstring'
 
     parsed = parse(func.__doc__)
-    params = [x for x in parsed.params if x.args[0] == 'param']
+    params = [x for x in parsed.params if _is_param(x)]
     # get only parameters from docstring
 
     signature = inspect.signature(func)
@@ -100,13 +105,13 @@ def validate_docstring_parent_class_consistency(
     params = {
         x.arg_name: x
         for x in parsed.params
-        if x.args[0] == 'param' and x.arg_name not in skip
+        if _is_param(x) and x.arg_name not in skip
     }
     for base_klass in klass.__bases__:
         base_parsed = {
             x.arg_name: x
             for x in parse(base_klass.__doc__).params
-            if x.args[0] == 'param'
+            if _is_param(x)
         }
         for name, doc in params.items():
             if name not in base_parsed:
