@@ -1129,17 +1129,37 @@ def test_docstring():
     validate_kwargs_sorted(Image)
 
 
-@pytest.mark.parametrize('shape', [(0, 0), (0, 5), (5, 0), (0, 5, 5)])
-def test_empty_data_raises_clear_error(shape):
-    """Data with a zero-length axis should raise a clear error."""
-    with pytest.raises(ValueError, match='must not be empty'):
-        Image(np.zeros(shape))
+@pytest.mark.parametrize(
+    ('limits', 'expected'), [(None, [10, 34]), ((2, 50), [2, 50])]
+)
+def test_empty_stack_contrast_limits(limits, expected):
+    """Infer limits from the first real slice unless the user supplied them."""
+    layer = Image(np.empty((0, 5, 5)), contrast_limits=limits)
+    layer.data = np.arange(10.0, 35.0).reshape(1, 5, 5)
+    assert layer.contrast_limits == expected
 
 
-def test_set_empty_data_raises_clear_error():
-    """Reject empty data without changing an existing layer."""
-    data = np.random.random((4, 4))
-    layer = Image(data)
-    with pytest.raises(ValueError, match='must not be empty'):
-        layer.data = np.zeros((0, 0))
+def test_adjust_empty_stack_contrast():
+    layer = Image(np.empty((0, 5, 5)))
+    layer.contrast_limits = (2, 50)
+    layer.data = np.arange(10.0, 35.0).reshape(1, 5, 5)
+    assert layer.contrast_limits == [2, 50]
+
+
+def test_reset_empty_stack_contrast():
+    layer = Image(np.empty((0, 5, 5)))
+    layer.reset_contrast_limits(mode='data')
+    assert layer.contrast_limits == [0, 1]
+    layer.data = np.arange(10.0, 35.0).reshape(1, 5, 5)
+    assert layer.contrast_limits == [10, 34]
+
+
+def test_empty_rgb_stack():
+    """The RGB channel axis does not count towards the two image axes."""
+    data = np.empty((0, 5, 5, 3), dtype=np.uint8)
+    layer = Image(data, rgb=True)
+    with pytest.raises(ValueError, match='height and width'):
+        layer.data = np.empty((1, 0, 5, 3), dtype=np.uint8)
+    with pytest.raises(ValueError, match='color channels'):
+        layer.data = np.empty((1, 5, 5, 0), dtype=np.uint8)
     assert layer.data is data

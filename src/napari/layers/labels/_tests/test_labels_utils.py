@@ -62,6 +62,12 @@ def test_get_dtype():
     assert get_dtype(int_layer) is np.dtype(int)
 
 
+def test_get_dtype_empty_stack():
+    """The label controls need the dtype before a first slice exists."""
+    layer = Labels(np.empty((0, 5, 5), dtype=np.uint16))
+    assert get_dtype(layer) == np.dtype(np.uint16)
+
+
 def test_first_nonzero_coordinate():
     data = np.zeros((11, 11, 11))
     data[4:7, 4:7, 4:7] = 1

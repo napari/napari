@@ -21,7 +21,7 @@ from napari.layers.image._image_constants import (
     Interpolation,
     InterpolationStr,
 )
-from napari.layers.image._image_utils import guess_rgb
+from napari.layers.image._image_utils import guess_rgb, validate_image_shape
 from napari.layers.image._slice import _ImageSliceRequest
 from napari.layers.intensity_mixin import IntensityVisualizationMixin
 from napari.layers.utils.layer_utils import calc_data_range
@@ -305,6 +305,7 @@ class Image(IntensityVisualizationMixin, ScalarFieldBase):
         if rgb is None:
             rgb = guess_rgb(data_shape)
 
+        validate_image_shape(data, rgb=rgb)
         self.rgb = rgb
         super().__init__(
             data,
@@ -342,7 +343,7 @@ class Image(IntensityVisualizationMixin, ScalarFieldBase):
 
         # Set contrast limits, colormaps and plane parameters
         if contrast_limits is None:
-            if not isinstance(data, np.ndarray):
+            if not isinstance(data, np.ndarray) or data.size == 0:
                 dtype = normalize_dtype(getattr(data, 'dtype', np.float32))
                 if np.issubdtype(dtype, np.integer):
                     self.contrast_limits_range = get_dtype_limits(dtype)
@@ -467,6 +468,7 @@ class Image(IntensityVisualizationMixin, ScalarFieldBase):
 
     @ScalarFieldBase.data.setter
     def data(self, data: LayerDataProtocol | MultiScaleData) -> None:
+        validate_image_shape(data, rgb=self.rgb)
         ScalarFieldBase.data.fset(self, data)  # pyrefly: ignore [not-callable]
         if self.auto_contrast:
             self.reset_contrast_limits()
@@ -606,6 +608,8 @@ class Image(IntensityVisualizationMixin, ScalarFieldBase):
         input_data: np.ndarray
         if mode == 'data':
             input_data = self.data[-1] if self.multiscale else self.data  # pyrefly: ignore [bad-assignment]
+            if 0 in input_data.shape:
+                return tuple(self._contrast_limits)
         elif mode == 'slice':
             input_data = self._slice.image.raw  # ugh
         else:
@@ -646,7 +650,15 @@ class Image(IntensityVisualizationMixin, ScalarFieldBase):
 
     @IntensityVisualizationMixin.contrast_limits.setter
     def contrast_limits(self, contrast_limits: tuple[float, float]) -> None:
+        previous_limits = self._contrast_limits
         IntensityVisualizationMixin.contrast_limits.fset(self, contrast_limits)  # pyrefly: ignore [not-callable]
+        if (
+            self._should_calc_clims
+            and self._slice.empty
+            and tuple(contrast_limits) != tuple(previous_limits)
+        ):
+            # Respect limits set while waiting for the first slice.
+            self._should_calc_clims = False
         if not np.allclose(
             _coerce_contrast_limits(self.contrast_limits).contrast_limits,  # pyrefly: ignore [bad-argument-type]
             self.contrast_limits,  # pyrefly: ignore [bad-argument-type]
@@ -740,6 +752,8 @@ class _ImageSlicingState(ScalarFieldSlicingState):
         Will be removed as we want to go into multi canvas mode.
         """
         super()._update_slice_response(response)
+        if response.empty:
+            return
         if self.layer.auto_contrast:
             data = response.image.raw
             input_data = data[-1] if self.layer.multiscale else data

@@ -76,22 +76,6 @@ def _make_level_materializer(
     return _materializer
 
 
-def _check_data_not_empty(data) -> None:
-    """Raise a clear error when any data level has a zero-length axis."""
-    if isinstance(data, (MultiScaleData, list, tuple)):
-        data_levels = data
-    else:
-        data_levels = (data,)
-
-    for data_level in data_levels:
-        shape = getattr(data_level, 'shape', None)
-        if shape is not None and 0 in shape:
-            raise ValueError(
-                'Layer data must not be empty: got data with '
-                f'shape {tuple(shape)}, which has a zero-length axis.'
-            )
-
-
 # It is important to contain at least one abstractmethod to properly exclude this class
 # in creating NAMES set inside of napari.layers.__init__
 # Mixin must come before Layer
@@ -262,9 +246,6 @@ class ScalarFieldBase(Layer, ABC):
         if isinstance(data, types.GeneratorType):
             data = list(data)
 
-        if isinstance(data, (MultiScaleData, list, tuple)):
-            _check_data_not_empty(data)
-
         if getattr(data, 'ndim', 2) < 2:
             raise ValueError('Image data must have at least 2 dimensions.')
 
@@ -274,8 +255,6 @@ class ScalarFieldBase(Layer, ABC):
             multiscale, data = guess_multiscale(data)
         elif multiscale and not isinstance(data, MultiScaleData):
             data = MultiScaleData(data)
-
-        _check_data_not_empty(data)
 
         # Determine dimensionality of the data
         if ndim is None:
@@ -414,7 +393,6 @@ class ScalarFieldBase(Layer, ABC):
 
     @data.setter
     def data(self, data: LayerDataProtocol | MultiScaleData) -> None:
-        _check_data_not_empty(data)
         self._data_raw = data
         # note, we don't support changing from/to multiscale after construction
         self._data = MultiScaleData(data) if self.multiscale else data  # pyrefly: ignore [bad-argument-type]
@@ -437,7 +415,7 @@ class ScalarFieldBase(Layer, ABC):
         extent_data : array, shape (2, D)
         """
         shape = self.level_shapes[0]
-        return np.vstack([np.zeros(len(shape)), shape - 1])
+        return np.vstack([np.zeros(len(shape)), np.maximum(shape - 1, 0)])
 
     @property
     def _extent_data_augmented(self) -> np.ndarray:
@@ -453,7 +431,7 @@ class ScalarFieldBase(Layer, ABC):
         extent_data : array, shape (2, D)
         """
         shape = self.level_shapes[self.data_level]
-        return np.vstack([np.zeros(len(shape)), shape - 1])
+        return np.vstack([np.zeros(len(shape)), np.maximum(shape - 1, 0)])
 
     @property
     def _extent_level_data_augmented(self) -> np.ndarray:
@@ -625,7 +603,14 @@ class ScalarFieldBase(Layer, ABC):
     @property
     def downsample_factors(self) -> np.ndarray:
         """list: Downsample factors for each level of the multiscale."""
-        return np.divide(self.level_shapes[0], self.level_shapes)
+        shapes = self.level_shapes
+        # An empty stack axis has no downsampling until slices are added.
+        return np.divide(
+            shapes[0],
+            shapes,
+            out=np.ones_like(shapes, dtype=float),
+            where=shapes != 0,
+        )
 
     @property
     def depiction(self) -> str:

@@ -609,3 +609,51 @@ class TestXarrayMetadataInit:
         np.testing.assert_allclose(layer.scale, [1.0, 1.0, 1.0])
         np.testing.assert_allclose(layer.translate, [15706.0, 100.0, 200.0])
         assert str(layer.units[0]) == 'day'
+
+
+@pytest.mark.parametrize('layer_type', [Image, Labels])
+@pytest.mark.parametrize('ndisplay', [2, 3])
+def test_populate_empty_stack(layer_type, ndisplay):
+    """An empty stack can receive its first slice after layer creation."""
+    empty = np.empty((0, 5, 5), dtype=np.uint16)
+    layer = layer_type(empty)
+    layer._slice_dims(Dims(ndim=3, ndisplay=ndisplay))
+    assert layer._slice.empty
+    np.testing.assert_array_equal(layer.downsample_factors, [[1, 1, 1]])
+    np.testing.assert_array_equal(layer.extent.data[:, 0], [0, 0])
+
+    data = np.arange(25, dtype=np.uint16).reshape(1, 5, 5)
+    layer.data = data
+    assert not layer._slice.empty
+    expected = data[0] if ndisplay == 2 else data
+    np.testing.assert_array_equal(layer._slice.image.raw, expected)
+
+    layer.data = empty
+    assert layer._slice.empty
+    assert not layer.thumbnail[..., :3].any()
+
+
+@pytest.mark.parametrize('layer_type', [Image, Labels])
+@pytest.mark.parametrize('shape', [(0, 0), (0, 5), (5, 0), (2, 0, 5)])
+def test_empty_image_plane(layer_type, shape):
+    """Reject an empty plane before replacing the layer's data."""
+    invalid = np.empty(shape, dtype=np.uint8)
+    with pytest.raises(ValueError, match='height and width'):
+        layer_type(invalid)
+
+    data = np.zeros((5, 5), dtype=np.uint8)
+    layer = layer_type(data)
+    with pytest.raises(ValueError, match='height and width'):
+        layer.data = invalid
+    assert layer.data is data
+    assert layer.data_raw is data
+
+
+@pytest.mark.parametrize('layer_type', [Image, Labels])
+def test_empty_multiscale_level(layer_type):
+    """An empty thumbnail level cannot represent a populated stack."""
+    data = [np.ones((1, 10, 10), dtype=int), np.empty((0, 5, 5), dtype=int)]
+    with pytest.raises(
+        ValueError, match='Multiscale levels must not be empty'
+    ):
+        layer_type(data)

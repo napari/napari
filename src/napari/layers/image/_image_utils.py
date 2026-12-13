@@ -41,6 +41,28 @@ def guess_rgb(shape: tuple[int, ...], min_side_len: int = 30) -> bool:
     )
 
 
+def validate_image_shape(data, *, rgb: bool = False) -> None:
+    """Allow empty stacks, but require non-empty image planes at each level."""
+    levels = (
+        data if isinstance(data, (MultiScaleData, list, tuple)) else (data,)
+    )
+    for level in levels:
+        shape = getattr(level, 'shape', ())
+        if 0 not in shape:
+            continue
+        height_width = shape[-3:-1] if rgb else shape[-2:]
+        if 0 in height_width:
+            raise ValueError(
+                f'Image height and width must be nonzero, got shape {tuple(shape)}.'
+            )
+        if rgb and shape[-1] == 0:
+            raise ValueError('An RGB image must have color channels.')
+        if len(levels) > 1:
+            raise ValueError(
+                f'Multiscale levels must not be empty, got shape {tuple(shape)}.'
+            )
+
+
 def guess_multiscale(
     data: MultiScaleData | list | tuple,
 ) -> tuple[bool, LayerDataProtocol | Sequence[LayerDataProtocol]]:
