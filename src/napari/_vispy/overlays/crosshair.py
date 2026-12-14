@@ -28,7 +28,7 @@ class VispyCrosshairOverlay(ViewerOverlayMixin, VispySceneOverlay):
         self.viewer.dims.events.order.connect(self._on_color_change)
         self.viewer.dims.events.ndisplay.connect(self._on_color_change)
         self.overlay.events.gap.connect(self._on_gap_change)
-        self.overlay.events.width.connect(self._on_width_change)
+        self.overlay.events.thickness.connect(self._on_thickness_change)
 
         self.viewer.cursor.events.position.connect(self._on_position_change)
         self.viewer.dims.events.ndisplay.connect(self._on_position_change)
@@ -74,8 +74,8 @@ class VispyCrosshairOverlay(ViewerOverlayMixin, VispySceneOverlay):
     def _on_gap_change(self) -> None:
         self.node.gap = self.overlay.gap
 
-    def _on_width_change(self) -> None:
-        self.node.width = self.overlay.width
+    def _on_thickness_change(self) -> None:
+        self.node.thickness = self.overlay.thickness
 
     def close(self) -> None:
         disconnect_events(self.viewer.cursor.events, self)
@@ -87,4 +87,4 @@ class VispyCrosshairOverlay(ViewerOverlayMixin, VispySceneOverlay):
         self._on_position_change()
         self._on_color_change()
         self._on_gap_change()
-        self._on_width_change()
+        self._on_thickness_change()
