@@ -2,22 +2,37 @@
 # from napari.utils.events import Event
 # from napari.utils.colormaps import AVAILABLE_COLORMAPS
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 from warnings import warn
 
 import numpy as np
 
 from napari.layers.base import Layer, _LayerSlicingState
+from napari.layers.style_mixin import StyledLayerMixin
 from napari.layers.tracks._track_utils import TrackManager
+from napari.layers.utils.color_encoding import (
+    ColorEncoding,
+    QuantitativeColorEncoding,
+)
+from napari.layers.utils.style_encoding import StyleCollection
 from napari.types import LayerDataType
 from napari.utils.colormaps import AVAILABLE_COLORMAPS, Colormap
 from napari.utils.events import Event
+from napari.utils.events.event import WarningEmitter
+from napari.utils.migrations import deprecated_constructor_arg_by_attr
 
 if TYPE_CHECKING:
     import pandas as pd
 
 
-class Tracks(Layer):
+_COLOR_BY_DEPRECATION_MESSAGE = (
+    '{name} is deprecated since 0.11.0 and will be removed in the future. '
+    'Use layer.style.color instead, e.g. '
+    "layer.style.color = {{'feature': 'track_id', 'colormap': 'turbo'}}."
+)
+
+
+class Tracks(StyledLayerMixin, Layer):
     """Tracks layer.
 
     Parameters
@@ -42,16 +57,14 @@ class Tracks(Layer):
     cache : bool
         Whether slices of out-of-core datasets should be cached upon retrieval.
         Currently, this only applies to dask arrays.
-    color_by : str
-        Track property (from property keys) by which to color vertices.
-    colormap : str
-        Default colormap to use to set vertex colors. Specialized colormaps,
-        relating to specified properties can be passed to the layer via
-        colormaps_dict.
-    colormaps_dict : dict {str: napari.utils.Colormap}
-        Optional dictionary mapping each property to a colormap for that
-        property. This allows each property to be assigned a specific colormap,
-        rather than having a global colormap for everything.
+    color : (N, 4) array
+        Color of each track vertex. Can be set to anything accepted by
+        style.color, or to a feature name to color by. By default it is
+        derived from the track ID feature with the turbo colormap.
+    colorbar : ColorBarOverlay
+        Colorbar of the color encoding.
+    current_color : str
+        Color of the next added element or the selected element(s).
     experimental_clipping_planes : list of dicts, list of ClippingPlane, or ClippingPlaneList
         Each dict defines a clipping plane in 3D in data coordinates.
         Valid dictionary keys are {'position', 'normal', and 'enabled'}.
@@ -94,6 +107,9 @@ class Tracks(Layer):
     shear : 1-D array or n-D array
         Either a vector of upper triangular values, or an nD shear matrix with
         ones along the main diagonal.
+    style : dict, Tracks.Style
+        Encoding of the color of each vertex, by default derived from
+        the track_id feature with the turbo colormap.
     tail_length : float
         Length of the positive (backward in time) tails in units of time.
     tail_width : float
@@ -112,6 +128,14 @@ class Tracks(Layer):
     _max_tracks_thumbnail = 1024
     _slicing_state: '_TracksSlicingState'
 
+    class Style(StyleCollection):
+        color: ColorEncoding = QuantitativeColorEncoding(
+            feature='track_id', colormap='turbo'
+        )
+
+    @deprecated_constructor_arg_by_attr('colormaps_dict')
+    @deprecated_constructor_arg_by_attr('colormap')
+    @deprecated_constructor_arg_by_attr('color_by')
     def __init__(
         self,
         data,
@@ -120,9 +144,6 @@ class Tracks(Layer):
         axis_labels=None,
         blending='additive',
         cache=True,
-        color_by='track_id',
-        colormap='turbo',
-        colormaps_dict=None,
         experimental_clipping_planes=None,
         features=None,
         graph=None,
@@ -136,6 +157,7 @@ class Tracks(Layer):
         rotate=None,
         scale=None,
         shear=None,
+        style=None,
         tail_length: int = 30,
         tail_width: int = 2,
         translate=None,
@@ -176,9 +198,18 @@ class Tracks(Layer):
             display_id=Event,
             display_tail=Event,
             display_graph=Event,
-            color_by=Event,
-            colormap=Event,
+            color_by=WarningEmitter(
+                _COLOR_BY_DEPRECATION_MESSAGE.format(name='color_by'),
+                FutureWarning,
+                type_name='color_by',
+            ),
+            colormap=WarningEmitter(
+                _COLOR_BY_DEPRECATION_MESSAGE.format(name='colormap'),
+                FutureWarning,
+                type_name='colormap',
+            ),
             properties=Event,
+            features=Event,
             rebuild_tracks=Event,
             rebuild_graph=Event,
             hide_completed_tracks=Event,
@@ -187,10 +218,9 @@ class Tracks(Layer):
         # track manager deals with data slicing, graph building and properties
         self._manager = TrackManager(data)
 
-        self._track_colors: np.ndarray | None = None
-        self._colormaps_dict = colormaps_dict or {}  # additional colormaps
-        self._color_by = 'track_id'  # default color by ID
-        self._colormap = colormap
+        # used by the deprecated color_by API to make the color encoding
+        self._colormaps_dict: dict[str, Colormap] = {}
+        self._colormap = 'turbo'
 
         # use this to update shaders when the displayed dims change
         self._current_displayed_dims = None
@@ -210,15 +240,14 @@ class Tracks(Layer):
 
         # set the data, features, and graph
         self.data = data
-        self._color_by = color_by
         if properties is not None:
             self.properties = properties
         else:
             self.features = features
         self.graph = graph or {}
 
-        self.color_by = color_by
-        self.colormap = colormap
+        if style is not None:
+            self.style = style
 
         self.refresh()
 
@@ -261,9 +290,7 @@ class Tracks(Layer):
                 'data': self.data,
                 'properties': self.properties,
                 'graph': self.graph,
-                'color_by': self.color_by,
-                'colormap': self.colormap,
-                'colormaps_dict': self.colormaps_dict,
+                'style': self.style.model_dump(),
                 'tail_width': self.tail_width,
                 'tail_length': self.tail_length,
                 'head_length': self.head_length,
@@ -384,9 +411,8 @@ class Tracks(Layer):
         self._manager.data = data
         self._manager.build_tracks()
 
-        # reset the properties and recolor the tracks
+        # reset the properties, which also recolors the tracks
         self.features = {}
-        self._recolor_tracks()
 
         # reset the graph
         self._manager.graph = {}
@@ -425,6 +451,15 @@ class Tracks(Layer):
         self._manager.features = features
         self._check_color_by_in_features()
         self.events.properties()
+        self.events.features()
+
+    @property
+    def feature_defaults(self) -> 'pd.DataFrame':
+        """Dataframe-like with one row of feature default values.
+
+        See `features` for more details on the type of this property.
+        """
+        return self._manager._feature_table.defaults
 
     @property
     def properties(self) -> dict[str, np.ndarray]:
@@ -440,6 +475,11 @@ class Tracks(Layer):
     def properties_to_color_by(self) -> list[str]:
         """track properties that can be used for coloring etc..."""
         return list(self.properties.keys())
+
+    @property
+    def colorbar(self):
+        """The colorbar associated with this layer's color encoding."""
+        return self._overlays['colorbar']
 
     @property
     def graph(self) -> dict[int, list[int]] | None:
@@ -535,64 +575,93 @@ class Tracks(Layer):
 
     @property
     def color_by(self) -> str:
-        return self._color_by
+        """Deprecated, use style.color.feature instead."""
+        warn(
+            _COLOR_BY_DEPRECATION_MESSAGE.format(name='color_by'),
+            FutureWarning,
+            stacklevel=2,
+        )
+        return self._color_feature or 'track_id'
 
     @color_by.setter
     def color_by(self, color_by: str) -> None:
-        """set the property to color vertices by"""
+        warn(
+            _COLOR_BY_DEPRECATION_MESSAGE.format(name='color_by'),
+            FutureWarning,
+            stacklevel=2,
+        )
         if color_by not in self.properties_to_color_by:
             raise ValueError(f'{color_by} is not a valid property key')
-        self._color_by = color_by
-        self._recolor_tracks()
-        self.events.color_by()
+        self._set_color_by(color_by)
 
     @property
     def colormap(self) -> str:
+        """Deprecated, use style.color.colormap instead."""
+        warn(
+            _COLOR_BY_DEPRECATION_MESSAGE.format(name='colormap'),
+            FutureWarning,
+            stacklevel=2,
+        )
         return self._colormap
 
     @colormap.setter
     def colormap(self, colormap: str) -> None:
-        """set the default colormap"""
+        warn(
+            _COLOR_BY_DEPRECATION_MESSAGE.format(name='colormap'),
+            FutureWarning,
+            stacklevel=2,
+        )
         if colormap not in AVAILABLE_COLORMAPS:
             raise ValueError(f'Colormap {colormap} not available')
         self._colormap = colormap
-        self._recolor_tracks()
-        self.events.colormap()
+        self._set_color_by(self._color_feature or 'track_id')
 
     @property
     def colormaps_dict(self) -> dict[str, Colormap]:
+        """Deprecated, use style.color.colormap instead."""
+        warn(
+            _COLOR_BY_DEPRECATION_MESSAGE.format(name='colormaps_dict'),
+            FutureWarning,
+            stacklevel=2,
+        )
         return self._colormaps_dict
 
     @colormaps_dict.setter
     def colormaps_dict(self, colormaps_dict: dict[str, Colormap]) -> None:
-        # validate the dictionary entries?
+        warn(
+            _COLOR_BY_DEPRECATION_MESSAGE.format(name='colormaps_dict'),
+            FutureWarning,
+            stacklevel=2,
+        )
         self._colormaps_dict = colormaps_dict
+        self._set_color_by(self._color_feature or 'track_id')
 
-    def _recolor_tracks(self) -> None:
-        """recolor the tracks"""
+    @property
+    def _color_feature(self) -> str | None:
+        """The feature that colors are mapped from, if any."""
+        return getattr(cast('Tracks.Style', self.style).color, 'feature', None)
 
-        # this catch prevents a problem coloring the tracks if the data is
-        # updated before the properties are. properties should always contain
-        # a track_id key
-        if self.color_by not in self.properties_to_color_by:
-            self._color_by = 'track_id'
-            self.events.color_by()
-
-        # if we change the coloring, rebuild the vertex colors array
-        vertex_properties = self._manager.vertex_properties(self.color_by)
-
-        def _norm(p):
-            return (p - np.min(p)) / np.max([1e-10, np.ptp(p)])
-
-        if self.color_by in self.colormaps_dict:
-            colormap = self.colormaps_dict[self.color_by]
+    def _set_color_by(self, color_by: str) -> None:
+        """Colors the tracks by a feature, like the deprecated color_by API did."""
+        if color_by in self._colormaps_dict:
+            # these colormaps are applied to the feature values as they are
+            colormap = self._colormaps_dict[color_by]
+            contrast_limits = (0, 1)
         else:
-            # if we don't have a colormap, get one and scale the properties
-            colormap = AVAILABLE_COLORMAPS[self.colormap]
-            vertex_properties = _norm(vertex_properties)
+            colormap = self._colormap
+            contrast_limits = None
+        self.style = {
+            'color': QuantitativeColorEncoding(
+                feature=color_by,
+                colormap=colormap,
+                contrast_limits=contrast_limits,
+            )
+        }
 
-        # actually set the vertex colors
-        self._track_colors = colormap.map(vertex_properties)
+    def _on_style_values_change(self, channel: str) -> None:
+        # the deprecated events still fire, for backward compatibility
+        self.events.color_by()
+        self.events.colormap()
 
     @property
     def track_connex(self) -> np.ndarray | None:
@@ -603,9 +672,9 @@ class Tracks(Layer):
         return self._manager.track_connex
 
     @property
-    def track_colors(self) -> np.ndarray | None:
+    def track_colors(self) -> np.ndarray:
         """Return current vertex colors."""
-        return self._track_colors
+        return self.color
 
     @track_colors.setter
     def track_colors(self, colors: np.ndarray) -> None:
@@ -620,8 +689,7 @@ class Tracks(Layer):
             which may not be the input order. Use `Tracks.data` to find the
             current sorted data.
         """
-        self._track_colors = colors
-        self.events.color_by()
+        self.color = colors
 
     @property
     def graph_connex(self) -> np.ndarray | None:
@@ -652,13 +720,15 @@ class Tracks(Layer):
         return labels, padded_positions
 
     def _check_color_by_in_features(self) -> None:
-        if self._color_by not in self.features.columns:
+        feature = self._color_feature
+        if feature is not None and feature not in self.features.columns:
             warn(
-                f'Previous color_by key {self._color_by!r} not present in features. Falling back to track_id',
+                f'Previous color feature {feature!r} not present in features. Falling back to track_id',
                 UserWarning,
             )
-            self._color_by = 'track_id'
-            self.events.color_by()
+            self.style = {
+                'color': self._update_encoding('color', feature='track_id')
+            }
 
     def _get_layer_slicing_state(
         self, data: LayerDataType, cache: bool

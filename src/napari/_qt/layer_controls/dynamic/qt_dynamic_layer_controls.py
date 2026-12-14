@@ -49,8 +49,6 @@ from napari._qt.layer_controls.dynamic.widgets._surface import (
     QtShadingComboBoxControl,
 )
 from napari._qt.layer_controls.dynamic.widgets._tracks import (
-    QtColormapComboBoxControl,
-    QtColorPropertiesComboBoxControl,
     QtGraphCheckBoxControl,
     QtHeadLengthSliderControl,
     QtHideCompletedTracksCheckBoxControl,
@@ -141,8 +139,6 @@ controls_dict = {
     ),
     Shapes: (QtBorderWidthSliderControl,),
     Tracks: (
-        QtColorPropertiesComboBoxControl,
-        QtColormapComboBoxControl,
         QtGraphCheckBoxControl,
         QtHeadLengthSliderControl,
         QtHideCompletedTracksCheckBoxControl,
