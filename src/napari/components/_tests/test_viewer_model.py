@@ -2,6 +2,7 @@ import time
 
 import numpy as np
 import pytest
+import zarr
 from npe2 import DynamicPlugin
 
 from napari._app_model.actions._file import new_points, new_shapes
@@ -105,6 +106,22 @@ def test_add_volume():
     assert len(viewer.layers) == 1
     assert np.array_equal(viewer.layers[0].data, data)
     assert viewer.dims.ndim == 3
+
+
+@pytest.mark.parametrize('add_layer', ['add_image', 'add_labels'])
+def test_refresh_after_stack_append(add_layer):
+    """A reader can grow an empty stack without reassigning layer.data."""
+    viewer = ViewerModel()
+    stack = zarr.zeros((0, 5, 5), chunks=(1, 5, 5), dtype=np.uint16)
+    layer = getattr(viewer, add_layer)(stack)
+
+    for index in range(3):
+        frame = np.full((1, 5, 5), index + 1, dtype=stack.dtype)
+        stack.append(frame, axis=0)
+        layer.refresh()
+        assert viewer.dims.nsteps[0] == index + 1
+        viewer.dims.set_current_step(0, index)
+        np.testing.assert_array_equal(layer._slice.image.raw, frame[0])
 
 
 def test_add_multiscale():
