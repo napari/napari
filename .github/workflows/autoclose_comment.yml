@@ -56,6 +56,7 @@ jobs:
             To increase the chances of a productive review:
 
             - Make sure you read and follow our [contributing guidelines](https://napari.org/dev/developers/index.html)
+
             and [AI Policy](https://napari.org/stable/developers/contributing/ai.html);
             - Use [the template provided in the PR
             description](https://github.com/napari/napari/blob/main/.github/PULL_REQUEST_TEMPLATE.md?plain=1)
