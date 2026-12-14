@@ -2260,15 +2260,14 @@ def test_to_mask_2d_with_translate():
     np.testing.assert_array_equal(mask, expected_mask)
 
 
-def test_to_mask_translated_points_on_scaled_grid():
-    points = Points([[4, 6]], size=2, translate=(8, 4))
+def test_to_mask_transform_order():
+    points = Points([[4, 6]], size=1, scale=(2, 3), translate=(8, 4))
+    grid = CompositeAffine(scale=(4, 2), translate=(4, 6))
 
-    mask = points.to_mask(
-        shape=(16, 16), data_to_world=CompositeAffine(scale=(2, 2))
-    )
+    mask = points.to_mask(shape=(16, 16), data_to_world=grid)
 
-    # The point is at (12, 10) in world coordinates, or (6, 5) on the grid.
-    np.testing.assert_array_equal(np.argwhere(mask), [[6, 5]])
+    # The point is at (16, 22) in world coordinates, or (3, 8) on the grid.
+    np.testing.assert_array_equal(np.argwhere(mask), [[3, 8]])
 
 
 def test_to_mask_2d_with_rotate():
