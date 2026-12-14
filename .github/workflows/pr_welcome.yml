@@ -66,7 +66,7 @@ jobs:
         if: "${{ steps.first-contribution.outputs.comment-url != '' }}"
         uses: MatteoGabriele/agentscan-action@8112fb79b33fafb8506159df20129a34209ac410  # v2.5.0
         with:
-          mode: silent
+          mode: labels
           scan-pull-requests: true
           scan-issues: true
           allowed-users: "dependabot,napari-bot"
