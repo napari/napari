@@ -1,3 +1,9 @@
+# /// script
+# requires-python = ">=3.14"
+# dependencies = [
+#     "PyGithub",
+# ]
+# ///
 """Close PRs labeled with 'triage:autoclose' more than 14 days ago.
 
 Called from .github/workflows/autoclose_schedule.yml.
