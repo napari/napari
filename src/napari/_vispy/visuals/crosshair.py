@@ -19,7 +19,8 @@ _VERTEX_SHADER = """
 // center, 1 at the far end) and `across` (which edge of the quad, -1 or 1).
 // `outer` is used to output the half-line's extremity far past the screen so
 // the line looks infinite, and `across` to give the line a thickness in
-// screen pixels. The central gap is then discarded in the fragment shader.
+// screen pixels. The central gap is cut out (antialiased) in the fragment
+// shader.
 // Lines are drawn as triangles because GL_LINES widths other than 1 are
 // not supported on all platforms (e.g: macOS core profile, ANGLE).
 
@@ -121,14 +122,11 @@ void main() {
     vec2 center_px = (v_center * 0.5 + 0.5) * $canvas_size;
     float dist_from_center = length(screen_pos - center_px);
 
-    // discard fragments inside the circular gap
-    if (dist_from_center < $gap / 2.0) {
-        discard;
-    }
-
-    // antialias the edges of the line over one physical pixel
+    // antialias the edges of the line and of the circular gap over one
+    // physical pixel; fragments inside the gap get no coverage
     float edge = ($thickness / 2.0 - abs(v_across)) * $pixel_ratio + 0.5;
-    float alpha = clamp(edge, 0.0, 1.0);
+    float gap_edge = (dist_from_center - $gap / 2.0) * $pixel_ratio + 0.5;
+    float alpha = clamp(edge, 0.0, 1.0) * clamp(gap_edge, 0.0, 1.0);
     if (alpha <= 0.0) {
         discard;
     }
