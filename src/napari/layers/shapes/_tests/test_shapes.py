@@ -23,6 +23,11 @@ from napari.utils._test_utils import (
 )
 from napari.utils.colormaps.standardize_color import transform_color
 
+_legacy_color_api = pytest.mark.filterwarnings(
+    'ignore:.*is deprecated since 0.11.0:FutureWarning'
+)
+
+
 SHAPE_DIM_0 = 10
 SHAPE_DIM_1 = 4
 SHAPE_DIM_2 = 2
@@ -69,6 +74,7 @@ def test_update_thumbnail_empty_shapes():
     layer._update_thumbnail()
 
 
+@_legacy_color_api
 def test_empty_shapes_with_features():
     """See the following for the points issues this covers:
     https://github.com/napari/napari/issues/5632
@@ -95,6 +101,11 @@ properties_cycle = ['A', 'B']
 # uses 'B' as current default, while index 0 starts as 'A'.
 default_property = properties_cycle[(SHAPE_DIM_0 + 1) % len(properties_cycle)]
 non_default_property = properties_cycle[SHAPE_DIM_0 % len(properties_cycle)]
+
+
+def _legacy_name(attribute: str) -> str:
+    """Prefix of the deprecated ColorManager attributes of a channel."""
+    return 'edge' if attribute == 'border' else attribute
 
 
 @pytest.mark.parametrize(
@@ -150,7 +161,7 @@ def test_properties(properties):
     assert updated_properties['shape_type'][0] == non_default_property
 
 
-@pytest.mark.parametrize('attribute', ['edge', 'face'])
+@pytest.mark.parametrize('attribute', ['border', 'face'])
 def test_adding_properties(attribute):
     """Test adding properties to an existing layer"""
     np.random.seed(0)
@@ -172,8 +183,8 @@ def test_adding_properties(attribute):
     layer.properties = properties_list
     assert isinstance(layer.properties['shape_type'], np.ndarray)
 
-    # removing a property that was the _*_color_property should give a warning
-    setattr(layer, f'_{attribute}_color_property', 'shape_type')
+    # removing a feature used for the colors should give a warning
+    setattr(layer, f'{attribute}_color', 'shape_type')
     properties_2 = {
         'not_shape_type': _make_cycled_properties(['A', 'B'], SHAPE_DIM_0)
     }
@@ -184,19 +195,19 @@ def test_adding_properties(attribute):
 def test_colormap_scale_change():
     data = 20 * np.random.random(SHAPE_DIMS)
     properties = {'a': np.linspace(0, 1, 10), 'b': np.linspace(0, 100000, 10)}
-    layer = Shapes(data, properties=properties, edge_color='b')
+    layer = Shapes(data, properties=properties, border_color='b')
 
     assert not np.allclose(
-        layer.edge_color[0], layer.edge_color[1], atol=0.001
+        layer.border_color[0], layer.border_color[1], atol=0.001
     )
 
-    layer.edge_color = 'a'
+    layer.border_color = 'a'
 
     # note that VisPy colormaps linearly interpolate by default, so
     # non-rescaled colors are not identical, but they are closer than 24-bit
     # color precision can distinguish!
     assert not np.allclose(
-        layer.edge_color[0], layer.edge_color[1], atol=0.001
+        layer.border_color[0], layer.border_color[1], atol=0.001
     )
 
 
@@ -1287,30 +1298,34 @@ def test_changing_shapes(ten_four_corner, twenty_four_corner):
 
     # setting data with fewer shapes
     smaller_data = ten_four_corner[:5]
-    current_edge_color = layer._data_view.edge_color
-    current_edge_width = layer._data_view.edge_widths
+    current_border_color = layer._data_view.border_color
+    current_border_width = layer._data_view.border_widths
     current_face_color = layer._data_view.face_color
     current_z = layer._data_view.z_indices
 
     layer.data = smaller_data
     assert layer.nshapes == len(smaller_data)
-    assert np.allclose(layer._data_view.edge_color, current_edge_color[:5])
+    assert np.allclose(layer._data_view.border_color, current_border_color[:5])
     assert np.allclose(layer._data_view.face_color, current_face_color[:5])
-    assert np.allclose(layer._data_view.edge_widths, current_edge_width[:5])
+    assert np.allclose(
+        layer._data_view.border_widths, current_border_width[:5]
+    )
     assert np.allclose(layer._data_view.z_indices, current_z[:5])
 
     # setting data with added shapes
-    current_edge_color = layer._data_view.edge_color
-    current_edge_width = layer._data_view.edge_widths
+    current_border_color = layer._data_view.border_color
+    current_border_width = layer._data_view.border_widths
     current_face_color = layer._data_view.face_color
     current_z = layer._data_view.z_indices
 
     bigger_data = twenty_four_corner
     layer.data = bigger_data
     assert layer.nshapes == len(bigger_data)
-    assert np.allclose(layer._data_view.edge_color[:5], current_edge_color)
+    assert np.allclose(layer._data_view.border_color[:5], current_border_color)
     assert np.allclose(layer._data_view.face_color[:5], current_face_color)
-    assert np.allclose(layer._data_view.edge_widths[:5], current_edge_width)
+    assert np.allclose(
+        layer._data_view.border_widths[:5], current_border_width
+    )
     assert np.allclose(layer._data_view.z_indices[:5], current_z)
 
 
@@ -1784,7 +1799,8 @@ def test_blending():
     assert layer.blending == 'opaque'
 
 
-@pytest.mark.parametrize('attribute', ['edge', 'face'])
+@pytest.mark.parametrize('attribute', ['border', 'face'])
+@_legacy_color_api
 def test_switch_color_mode(attribute):
     """Test switching between color modes"""
     np.random.seed(0)
@@ -1799,8 +1815,8 @@ def test_switch_color_mode(attribute):
     initial_color = [1, 0, 0, 1]
     color_cycle = ['red', 'blue']
     color_kwarg = f'{attribute}_color'
-    colormap_kwarg = f'{attribute}_colormap'
-    color_cycle_kwarg = f'{attribute}_color_cycle'
+    colormap_kwarg = f'{_legacy_name(attribute)}_colormap'
+    color_cycle_kwarg = f'{_legacy_name(attribute)}_color_cycle'
     args = {
         color_kwarg: initial_color,
         colormap_kwarg: 'gray',
@@ -1808,45 +1824,40 @@ def test_switch_color_mode(attribute):
     }
     layer = Shapes(data, properties=properties, **args)
 
-    layer_color_mode = getattr(layer, f'{attribute}_color_mode')
+    layer_color_mode = getattr(layer, f'{_legacy_name(attribute)}_color_mode')
     layer_color = getattr(layer, f'{attribute}_color')
     assert layer_color_mode == 'direct'
     np.testing.assert_allclose(
         layer_color, np.repeat([initial_color], SHAPE_DIM_0, axis=0)
     )
 
-    # there should not be an edge_color_property
-    color_property = getattr(layer, f'_{attribute}_color_property')
-    assert color_property == ''
+    # the color is not derived from a feature
+    encoding = getattr(layer.style, f'{attribute}_color')
+    assert not hasattr(encoding, 'feature')
 
-    # transitioning to colormap should raise a warning
-    # because there isn't an edge color property yet and
-    # the first property in shapes.properties is being automatically selected
-    with pytest.warns(
-        UserWarning, match='was not set, setting to: shape_truthiness'
-    ):
-        setattr(layer, f'{attribute}_color_mode', 'colormap')
-    color_property = getattr(layer, f'_{attribute}_color_property')
-    assert color_property == next(iter(properties))
+    # transitioning to colormap automatically selects the first feature
+    setattr(layer, f'{_legacy_name(attribute)}_color_mode', 'colormap')
+    encoding = getattr(layer.style, f'{attribute}_color')
+    assert encoding.feature == next(iter(properties))
     layer_color = getattr(layer, f'{attribute}_color')
     np.testing.assert_allclose(layer_color[-1], [1, 1, 1, 1])
 
     # switch to color cycle
-    setattr(layer, f'{attribute}_color_mode', 'cycle')
+    setattr(layer, f'{_legacy_name(attribute)}_color_mode', 'cycle')
     setattr(layer, f'{attribute}_color', 'shape_type')
     color = getattr(layer, f'{attribute}_color')
     layer_color = transform_color(color_cycle * int(SHAPE_DIM_0 / 2))
     np.testing.assert_allclose(color, layer_color)
 
-    # switch back to direct, edge_colors shouldn't change
-    setattr(layer, f'{attribute}_color_mode', 'direct')
-    new_edge_color = getattr(layer, f'{attribute}_color')
-    np.testing.assert_allclose(new_edge_color, color)
+    # switch back to direct, border_colors shouldn't change
+    setattr(layer, f'{_legacy_name(attribute)}_color_mode', 'direct')
+    new_border_color = getattr(layer, f'{attribute}_color')
+    np.testing.assert_allclose(new_border_color, color)
 
 
-@pytest.mark.parametrize('attribute', ['edge', 'face'])
+@pytest.mark.parametrize('attribute', ['border', 'face'])
 def test_color_direct(attribute: str):
-    """Test setting face/edge color directly."""
+    """Test setting face/border color directly."""
     np.random.seed(0)
     data = 20 * np.random.random(SHAPE_DIMS)
     layer_kwargs = {f'{attribute}_color': 'black'}
@@ -1856,7 +1867,7 @@ def test_color_direct(attribute: str):
     current_color = getattr(layer, f'current_{attribute}_color')
     layer_color = getattr(layer, f'{attribute}_color')
     assert current_color == 'black'
-    assert len(layer.edge_color) == SHAPE_DIM_0
+    assert len(layer.border_color) == SHAPE_DIM_0
     np.testing.assert_allclose(color_array, layer_color)
 
     # With no data selected changing color has no effect
@@ -1865,7 +1876,7 @@ def test_color_direct(attribute: str):
     assert current_color == 'blue'
     np.testing.assert_allclose(color_array, layer_color)
 
-    # Select data and change edge color of selection
+    # Select data and change border color of selection
     selected_data = {0, 1}
     layer.selected_data = {0, 1}
     current_color = getattr(layer, f'current_{attribute}_color')
@@ -1904,7 +1915,7 @@ def test_color_direct(attribute: str):
     np.testing.assert_allclose(color_array, layer_color)
 
 
-@pytest.mark.parametrize('attribute', ['edge', 'face'])
+@pytest.mark.parametrize('attribute', ['border', 'face'])
 def test_single_shape_properties(attribute):
     """Test creating single shape with properties"""
     shape = (4, 2)
@@ -1925,11 +1936,12 @@ color_cycle_rgba = [[1, 0, 0, 1], [0, 0, 1, 1]]
 default_color_str = color_cycle_str[(SHAPE_DIM_0 + 1) % len(color_cycle_str)]
 
 
-@pytest.mark.parametrize('attribute', ['edge', 'face'])
+@pytest.mark.parametrize('attribute', ['border', 'face'])
 @pytest.mark.parametrize(
     'color_cycle',
     [color_cycle_str, color_cycle_rgb, color_cycle_rgba],
 )
+@_legacy_color_api
 def test_color_cycle(attribute, color_cycle):
     """Test setting edge/face color with a color cycle list"""
     np.random.seed(0)
@@ -1937,7 +1949,7 @@ def test_color_cycle(attribute, color_cycle):
     shapes_kwargs = {
         'properties': COMMON_PROPERTIES_ARRAY,
         f'{attribute}_color': 'shape_type',
-        f'{attribute}_color_cycle': color_cycle,
+        f'{_legacy_name(attribute)}_color_cycle': color_cycle,
     }
     layer = Shapes(data, **shapes_kwargs)
 
@@ -1987,7 +1999,9 @@ def test_color_cycle(attribute, color_cycle):
     layer.current_properties = current_properties
     new_shape_2 = np.random.random((1, 4, 2))
     layer.add(new_shape_2)
-    color_cycle_map = getattr(layer, f'{attribute}_color_cycle_map')
+    color_cycle_map = getattr(
+        layer.style, f'{attribute}_color'
+    ).colormap.colormap
 
     assert 'new' in color_cycle_map
     np.testing.assert_allclose(
@@ -1995,7 +2009,8 @@ def test_color_cycle(attribute, color_cycle):
     )
 
 
-@pytest.mark.parametrize('attribute', ['edge', 'face'])
+@pytest.mark.parametrize('attribute', ['border', 'face'])
+@_legacy_color_api
 def test_add_color_cycle_to_empty_layer(attribute):
     """Test adding a shape to an empty layer when edge/face color is a color cycle
 
@@ -2006,14 +2021,14 @@ def test_add_color_cycle_to_empty_layer(attribute):
     shapes_kwargs = {
         'property_choices': default_properties,
         f'{attribute}_color': 'shape_type',
-        f'{attribute}_color_cycle': color_cycle,
+        f'{_legacy_name(attribute)}_color_cycle': color_cycle,
     }
     layer = Shapes(**shapes_kwargs)
 
-    # verify the current_edge_color is correct
+    # verify the current_border_color is correct
     expected_color = transform_color(color_cycle[0])
-    current_color = getattr(layer, f'_current_{attribute}_color')
-    np.testing.assert_allclose(current_color, expected_color)
+    current_color = getattr(layer, f'current_{attribute}_color')
+    np.testing.assert_allclose(transform_color(current_color), expected_color)
 
     # add a shape
     np.random.seed(0)
@@ -2038,11 +2053,12 @@ def test_add_color_cycle_to_empty_layer(attribute):
     np.testing.assert_equal(layer.properties, new_properties)
 
 
-@pytest.mark.parametrize('attribute', ['edge', 'face'])
+@pytest.mark.parametrize('attribute', ['border', 'face'])
+@_legacy_color_api
 def test_adding_value_color_cycle(attribute):
     """Test that adding values to properties used to set a color cycle
     and then calling Shapes.refresh_colors() performs the update and adds the
-    new value to the face/edge_color_cycle_map.
+    new value to the face/border_color_cycle_map.
     """
     np.random.seed(0)
     data = 20 * np.random.random(SHAPE_DIMS)
@@ -2050,7 +2066,7 @@ def test_adding_value_color_cycle(attribute):
     shapes_kwargs = {
         'properties': COMMON_PROPERTIES_ARRAY,
         f'{attribute}_color': 'shape_type',
-        f'{attribute}_color_cycle': color_cycle,
+        f'{_legacy_name(attribute)}_color_cycle': color_cycle,
     }
     layer = Shapes(data, **shapes_kwargs)
 
@@ -2060,7 +2076,9 @@ def test_adding_value_color_cycle(attribute):
     layer.properties['shape_type'] = shape_types
     layer.refresh_colors(update_color_mapping=False)
 
-    color_cycle_map = getattr(layer, f'{attribute}_color_cycle_map')
+    color_cycle_map = getattr(
+        layer.style, f'{attribute}_color'
+    ).colormap.colormap
     color_map_keys = [*color_cycle_map]
     assert 'C' in color_map_keys
 
@@ -2073,7 +2091,8 @@ default_color_colormap_str = color_colormap_cycle[
 ]
 
 
-@pytest.mark.parametrize('attribute', ['edge', 'face'])
+@pytest.mark.parametrize('attribute', ['border', 'face'])
+@_legacy_color_api
 def test_color_colormap(attribute):
     """Test setting edge/face color with a colormap"""
     np.random.seed(0)
@@ -2082,18 +2101,18 @@ def test_color_colormap(attribute):
     shapes_kwargs = {
         'properties': properties,
         f'{attribute}_color': 'shape_type',
-        f'{attribute}_colormap': 'gray',
+        f'{_legacy_name(attribute)}_colormap': 'gray',
     }
     layer = Shapes(data, **shapes_kwargs)
     np.testing.assert_equal(layer.properties, properties)
-    color_mode = getattr(layer, f'{attribute}_color_mode')
+    color_mode = getattr(layer, f'{_legacy_name(attribute)}_color_mode')
     assert color_mode == 'colormap'
     color_array = transform_color(color_colormap_cycle * int(SHAPE_DIM_0 / 2))
     attribute_color = getattr(layer, f'{attribute}_color')
     assert np.array_equal(attribute_color, color_array)
 
     # change the color cycle - face_color should not change
-    setattr(layer, f'{attribute}_color_cycle', ['red', 'blue'])
+    setattr(layer, f'{_legacy_name(attribute)}_color_cycle', ['red', 'blue'])
     attribute_color = getattr(layer, f'{attribute}_color')
     assert np.array_equal(attribute_color, color_array)
 
@@ -2126,44 +2145,42 @@ def test_color_colormap(attribute):
     )
 
     # adjust the clims
-    setattr(layer, f'{attribute}_contrast_limits', (0, 3))
+    setattr(layer, f'{_legacy_name(attribute)}_contrast_limits', (0, 3))
     layer.refresh_colors(update_color_mapping=False)
     attribute_color = getattr(layer, f'{attribute}_color')
     np.testing.assert_allclose(attribute_color[-2], [0.5, 0.5, 0.5, 1])
 
     # change the colormap
     new_colormap = 'viridis'
-    setattr(layer, f'{attribute}_colormap', new_colormap)
-    attribute_colormap = getattr(layer, f'{attribute}_colormap')
+    setattr(layer, f'{_legacy_name(attribute)}_colormap', new_colormap)
+    attribute_colormap = getattr(layer, f'{_legacy_name(attribute)}_colormap')
     assert attribute_colormap.name == new_colormap
 
 
-@pytest.mark.parametrize('attribute', ['edge', 'face'])
+@pytest.mark.parametrize('attribute', ['border', 'face'])
 def test_colormap_without_properties(attribute):
     """Setting the colormode to colormap should raise an exception"""
     np.random.seed(0)
     data = 20 * np.random.random(SHAPE_DIMS)
     layer = Shapes(data)
 
-    with pytest.raises(ValueError, match=r'must be a valid Shapes.properties'):
-        setattr(layer, f'{attribute}_color_mode', 'colormap')
+    with pytest.raises(ValueError, match=r'requires at least one feature'):
+        setattr(layer, f'{_legacy_name(attribute)}_color_mode', 'colormap')
 
 
-@pytest.mark.parametrize('attribute', ['edge', 'face'])
+@pytest.mark.parametrize('attribute', ['border', 'face'])
 def test_colormap_with_categorical_properties(attribute):
     """Setting the colormode to colormap should raise an exception"""
     np.random.seed(0)
     data = 20 * np.random.random(SHAPE_DIMS)
     layer = Shapes(data, properties=COMMON_PROPERTIES_ARRAY)
 
-    with (
-        pytest.warns(UserWarning, match='was not set, setting to: shape_type'),
-        pytest.raises(TypeError, match='selected property must be numeric'),
-    ):
-        setattr(layer, f'{attribute}_color_mode', 'colormap')
+    with pytest.raises(TypeError, match='requires a numeric feature'):
+        setattr(layer, f'{_legacy_name(attribute)}_color_mode', 'colormap')
 
 
-@pytest.mark.parametrize('attribute', ['edge', 'face'])
+@pytest.mark.parametrize('attribute', ['border', 'face'])
+@_legacy_color_api
 def test_add_colormap(attribute):
     """Test  directly adding a vispy Colormap object"""
     np.random.seed(0)
@@ -2172,78 +2189,78 @@ def test_add_colormap(attribute):
         'shape_type': _make_cycled_properties([0, 1.5], SHAPE_DIM_0)
     }
     color_kwarg = f'{attribute}_color'
-    colormap_kwarg = f'{attribute}_colormap'
+    colormap_kwarg = f'{_legacy_name(attribute)}_colormap'
     args = {color_kwarg: 'shape_type', colormap_kwarg: 'viridis'}
     layer = Shapes(data, properties=annotations, **args)
 
-    setattr(layer, f'{attribute}_colormap', 'gray')
-    layer_colormap = getattr(layer, f'{attribute}_colormap')
+    setattr(layer, f'{_legacy_name(attribute)}_colormap', 'gray')
+    layer_colormap = getattr(layer, f'{_legacy_name(attribute)}_colormap')
     assert layer_colormap.name == 'gray'
 
 
-def test_edge_width():
-    """Test setting edge width."""
+def test_border_width():
+    """Test setting border width."""
     np.random.seed(0)
     data = 20 * np.random.random(SHAPE_DIMS)
     layer = Shapes(data)
-    assert layer.current_edge_width == 1
-    assert len(layer.edge_width) == SHAPE_DIM_0
-    assert layer.edge_width == [1] * SHAPE_DIM_0
+    assert layer.current_border_width == 1
+    assert len(layer.border_width) == SHAPE_DIM_0
+    assert layer.border_width == [1] * SHAPE_DIM_0
 
-    # With no data selected changing edge width has no effect
-    layer.current_edge_width = 2
-    assert layer.current_edge_width == 2
-    assert layer.edge_width == [1] * SHAPE_DIM_0
+    # With no data selected changing border width has no effect
+    layer.current_border_width = 2
+    assert layer.current_border_width == 2
+    assert layer.border_width == [1] * SHAPE_DIM_0
 
-    # Select data and change edge color of selection
+    # Select data and change border color of selection
     layer.selected_data = {0, 1}
-    assert layer.current_edge_width == 1
-    layer.current_edge_width = 3
-    assert layer.edge_width == [3] * 2 + [1] * (SHAPE_DIM_0 - 2)
+    assert layer.current_border_width == 1
+    layer.current_border_width = 3
+    assert layer.border_width == [3] * 2 + [1] * (SHAPE_DIM_0 - 2)
 
     # Add new shape and test its width
     new_shape = np.random.random((1, 4, 2))
     layer.selected_data = set()
-    layer.current_edge_width = 4
+    layer.current_border_width = 4
     layer.add(new_shape)
-    assert layer.edge_width == [3] * 2 + [1] * (SHAPE_DIM_0 - 2) + [4]
+    assert layer.border_width == [3] * 2 + [1] * (SHAPE_DIM_0 - 2) + [4]
 
-    # Instantiate with custom edge width
-    layer = Shapes(data, edge_width=5)
-    assert layer.current_edge_width == 5
+    # Instantiate with custom border width
+    layer = Shapes(data, border_width=5)
+    assert layer.current_border_width == 5
 
-    # Instantiate with custom edge width list
+    # Instantiate with custom border width list
     width_list = [2, 3] * 5
-    layer = Shapes(data, edge_width=width_list)
-    assert layer.current_edge_width == 1
-    assert layer.edge_width == width_list
+    layer = Shapes(data, border_width=width_list)
+    assert layer.current_border_width == 1
+    assert layer.border_width == width_list
 
     # Add new shape and test its color
-    layer.current_edge_width = 4
+    layer.current_border_width = 4
     layer.add(new_shape)
-    assert len(layer.edge_width) == SHAPE_DIM_0 + 1
-    assert layer.edge_width == [*width_list, 4]
+    assert len(layer.border_width) == SHAPE_DIM_0 + 1
+    assert layer.border_width == [*width_list, 4]
 
     # Check removing data adjusts colors correctly
     layer.selected_data = {0, 2}
     layer.remove_selected()
     assert len(layer.data) == SHAPE_DIM_0 - 1
-    assert len(layer.edge_width) == SHAPE_DIM_0 - 1
-    assert layer.edge_width == [width_list[1]] + width_list[3:] + [4]
+    assert len(layer.border_width) == SHAPE_DIM_0 - 1
+    assert layer.border_width == [width_list[1]] + width_list[3:] + [4]
 
-    # Test setting edge width with number
-    layer.edge_width = 4
-    assert all(width == 4 for width in layer.edge_width)
+    # Test setting border width with number
+    layer.border_width = 4
+    assert all(width == 4 for width in layer.border_width)
 
-    # Test setting edge width with list
+    # Test setting border width with list
     new_widths = [2] * 5 + [3] * 4
-    layer.edge_width = new_widths
-    assert layer.edge_width == new_widths
+    layer.border_width = new_widths
+    assert layer.border_width == new_widths
 
     # Test setting with incorrect size list throws error
     new_widths = [2, 3]
     with pytest.raises(ValueError, match='does not match number of shapes'):
-        layer.edge_width = new_widths
+        layer.border_width = new_widths
 
 
 def test_z_index():
@@ -2717,9 +2734,9 @@ def test_editing_4d():
     viewer.add_shapes(
         ndim=4,
         name='rois',
-        edge_color='red',
+        border_color='red',
         face_color=np.array([0, 0, 0, 0]),
-        edge_width=1,
+        border_width=1,
     )
 
     viewer.layers['rois'].add(
@@ -2768,6 +2785,58 @@ def test_clean_selection_on_set_data():
     layer.selected_data = {0}
     layer.data = [[[0, 0], (10, 10)]]
     assert layer.selected_data == set()
+
+
+def test_edge_color_is_a_deprecated_alias_of_border_color():
+    data = [np.random.random((4, 2)) for _ in range(SHAPE_DIM_0)]
+    with pytest.warns(FutureWarning, match='edge_color'):
+        layer = Shapes(data, edge_color='green')
+    assert_colors_equal(layer.border_color, ['green'] * SHAPE_DIM_0)
+    with pytest.warns(FutureWarning, match='edge_color'):
+        layer.edge_color = 'blue'
+    assert_colors_equal(layer.border_color, ['blue'] * SHAPE_DIM_0)
+    with pytest.warns(FutureWarning, match='edge_color'):
+        assert_colors_equal(layer.edge_color, ['blue'] * SHAPE_DIM_0)
+    heard = []
+    with pytest.warns(FutureWarning, match='edge_color'):
+        layer.events.edge_color.connect(heard.append)
+    layer.border_color = 'red'
+    assert heard
+
+
+def test_edge_width_is_a_deprecated_alias_of_border_width():
+    data = [np.random.random((4, 2)) for _ in range(SHAPE_DIM_0)]
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer = Shapes(data, edge_width=3)
+    assert layer.border_width == [3] * SHAPE_DIM_0
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer.edge_width = 2
+    assert layer.border_width == [2] * SHAPE_DIM_0
+    with pytest.warns(FutureWarning, match='edge_width'):
+        assert layer.edge_width == [2] * SHAPE_DIM_0
+    heard = []
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer.events.edge_width.connect(heard.append)
+    layer.current_border_width = 4
+    assert heard
+    with pytest.warns(FutureWarning, match='current_edge_width'):
+        layer.current_edge_width = 5
+    assert layer.current_border_width == 5
+
+
+def test_colorbar_overlays():
+    layer = Shapes()
+    assert layer.border_colorbar is layer._overlays['border_colorbar']
+    assert layer.face_colorbar is layer._overlays['face_colorbar']
+
+
+def test_add_kwargs_accept_the_deprecated_names():
+    data = [np.random.random((4, 2)) for _ in range(2)]
+    layer = Shapes()
+    with pytest.warns(FutureWarning, match='edge_width'):
+        layer.add_rectangles(data, edge_width=2, edge_color='red')
+    assert layer.border_width == [2, 2]
+    assert_colors_equal(layer.border_color, ['red', 'red'])
 
 
 def test_docstring():

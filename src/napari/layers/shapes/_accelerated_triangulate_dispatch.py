@@ -40,7 +40,7 @@ normalize_vertices_and_edges = (
 
 ALWAYS_NUMBA = ('remove_path_duplicates', 'create_box_from_bounding')
 SWAPPABLE_NUMBA = (
-    'generate_2D_edge_meshes',
+    'generate_2D_border_meshes',
     'is_convex',
     'normalize_vertices_and_edges',
     'reconstruct_polygons_from_edges',
@@ -53,8 +53,8 @@ if _accelerated_triangulate_numba is not None:
     create_box_from_bounding = (
         _accelerated_triangulate_numba.create_box_from_bounding
     )
-    generate_2D_edge_meshes = (
-        _accelerated_triangulate_numba.generate_2D_edge_meshes
+    generate_2D_border_meshes = (
+        _accelerated_triangulate_numba.generate_2D_border_meshes
     )
     is_convex = _accelerated_triangulate_numba.is_convex
     normalize_vertices_and_edges = (
@@ -71,8 +71,8 @@ else:
     create_box_from_bounding = (
         _accelerated_triangulate_python.create_box_from_bounding_py
     )
-    generate_2D_edge_meshes = (
-        _accelerated_triangulate_python.generate_2D_edge_meshes_py
+    generate_2D_border_meshes = (
+        _accelerated_triangulate_python.generate_2D_border_meshes_py
     )
     is_convex = _accelerated_triangulate_python.is_convex_py
     reconstruct_polygons_from_edges = (
@@ -149,8 +149,12 @@ def warmup_numba_cache() -> None:
         )
 
         if not USE_NUMBA_FOR_EDGE_TRIANGULATION:
-            _accelerated_triangulate_numba.generate_2D_edge_meshes(data, True)
-            _accelerated_triangulate_numba.generate_2D_edge_meshes(data, False)
+            _accelerated_triangulate_numba.generate_2D_border_meshes(
+                data, True
+            )
+            _accelerated_triangulate_numba.generate_2D_border_meshes(
+                data, False
+            )
             _accelerated_triangulate_numba.remove_path_duplicates(data, False)
             _accelerated_triangulate_numba.is_convex(data)
             v, e = _accelerated_triangulate_numba.normalize_vertices_and_edges(

@@ -168,7 +168,7 @@ def shape_lists(draw):
         shape_list.add(
             build_shape(draw, ndim, dims_order, ndisplay, z_index),
             face_color=np.array(draw(color)),
-            edge_color=np.array(draw(color)),
+            border_color=np.array(draw(color)),
         )
     return shape_list
 
@@ -241,7 +241,9 @@ def test_to_colors_matches_dense_rasterization(
         shape = shape_list.shapes[ind]
         mask = reference_to_mask(shape, (30, 40), zoom_factor, offset)
         is_path = isinstance(shape, (Path, Line))
-        colors = shape_list._edge_color if is_path else shape_list._face_color
+        colors = (
+            shape_list._border_color if is_path else shape_list._face_color
+        )
         expected[mask, :] = colors[ind]
     npt.assert_array_equal(
         shape_list.to_colors((30, 40), zoom_factor, offset), expected

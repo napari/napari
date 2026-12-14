@@ -354,10 +354,10 @@ viewer.add_shapes(
     shapes,
     shape_type=shape_types,
     name='shapes',
-    edge_color=shape_colors,
+    border_color=shape_colors,
     face_color=shape_colors,
     opacity=0.6,
-    edge_width=4,
+    border_width=4,
     scale=LAYER_SCALE,
     units=LAYER_UNITS,
     axis_labels=AXIS_LABELS
