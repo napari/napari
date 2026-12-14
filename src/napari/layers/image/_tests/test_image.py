@@ -1169,11 +1169,14 @@ def test_adjust_empty_stack_contrast():
     assert layer.contrast_limits == [2, 50]
 
 
-def test_reset_empty_stack_contrast():
-    layer = Image(np.empty((0, 5, 5)))
-    layer.reset_contrast_limits(mode='data')
-    assert layer.contrast_limits == [0, 1]
-    layer.data = np.arange(10.0, 35.0).reshape(1, 5, 5)
+@pytest.mark.parametrize('mode', ['slice', 'data'])
+@pytest.mark.parametrize('dtype', [np.float32, np.uint16])
+def test_reset_empty_stack_contrast(mode, dtype):
+    layer = Image(np.empty((0, 5, 5), dtype=dtype))
+    initial_limits = layer.contrast_limits
+    layer.reset_contrast_limits(mode=mode)
+    assert layer.contrast_limits == initial_limits
+    layer.data = np.arange(10, 35, dtype=dtype).reshape(1, 5, 5)
     assert layer.contrast_limits == [10, 34]
 
 

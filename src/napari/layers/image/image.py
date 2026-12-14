@@ -593,14 +593,15 @@ class Image(IntensityVisualizationMixin, ScalarFieldBase):
         input_data: np.ndarray
         if mode == 'data':
             input_data = self.data[-1] if self.multiscale else self.data  # pyrefly: ignore [bad-assignment]
-            if 0 in input_data.shape:
-                return tuple(self._contrast_limits)
         elif mode == 'slice':
             input_data = self._slice.image.raw  # ugh
         else:
             raise ValueError(
                 f"mode must be either 'data' or 'slice', got {mode!r}"
             )
+        if 0 in self.data.shape:
+            # The placeholder slice has no real intensity values yet.
+            return tuple(self._contrast_limits)
         return calc_data_range(
             cast(LayerDataProtocol, input_data),
             rgb=self.rgb,

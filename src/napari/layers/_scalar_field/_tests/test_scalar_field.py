@@ -9,6 +9,7 @@ import xarray as xr
 
 from napari.components import Dims
 from napari.layers import Image, Labels
+from napari.layers._multiscale_data import MultiScaleData
 from napari.layers._scalar_field._slice import _ThumbnailPlaneCache
 from napari.layers._scalar_field.scalar_field import ScalarFieldBase
 from napari.settings import get_settings
@@ -922,10 +923,26 @@ def test_empty_image_plane(layer_type, shape):
 
 
 @pytest.mark.parametrize('layer_type', [Image, Labels])
+def test_populate_empty_multiscale_stack(layer_type):
+    """Every level can start with the same empty stack axis."""
+    sizes = (10, 5)
+    empty = MultiScaleData(
+        [np.empty((0, n, n), dtype=np.uint16) for n in sizes]
+    )
+    layer = layer_type(empty, multiscale=True)
+    assert layer._slice.empty
+
+    data = [np.full((1, n, n), 7, dtype=np.uint16) for n in sizes]
+    layer.data = data
+    assert not layer._slice.empty
+    np.testing.assert_array_equal(
+        layer._slice.image.raw, data[layer.data_level][0]
+    )
+
+
+@pytest.mark.parametrize('layer_type', [Image, Labels])
 def test_empty_multiscale_level(layer_type):
     """An empty thumbnail level cannot represent a populated stack."""
     data = [np.ones((1, 10, 10), dtype=int), np.empty((0, 5, 5), dtype=int)]
-    with pytest.raises(
-        ValueError, match='Multiscale levels must not be empty'
-    ):
+    with pytest.raises(ValueError, match='same zero-length axes'):
         layer_type(data)

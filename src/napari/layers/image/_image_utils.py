@@ -13,6 +13,8 @@ from napari.layers._multiscale_data import MultiScaleData
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from napari.types import ArrayLike
+
 
 def guess_rgb(shape: tuple[int, ...], min_side_len: int = 30) -> bool:
     """Guess if the passed shape comes from rgb data.
@@ -41,26 +43,32 @@ def guess_rgb(shape: tuple[int, ...], min_side_len: int = 30) -> bool:
     )
 
 
-def validate_image_shape(data, *, rgb: bool = False) -> None:
+def validate_image_shape(
+    data: ArrayLike | Sequence[ArrayLike] | LayerDataProtocol | MultiScaleData,
+    *,
+    rgb: bool = False,
+) -> None:
     """Allow empty stacks, but require non-empty image planes at each level."""
     levels = (
         data if isinstance(data, (MultiScaleData, list, tuple)) else (data,)
     )
+    empty_axes = None
     for level in levels:
         shape = getattr(level, 'shape', ())
-        if 0 not in shape:
-            continue
         height_width = shape[-3:-1] if rgb else shape[-2:]
         if 0 in height_width:
             raise ValueError(
                 f'Image height and width must be nonzero, got shape {tuple(shape)}.'
             )
-        if rgb and shape[-1] == 0:
+        if rgb and shape and shape[-1] == 0:
             raise ValueError('An RGB image must have color channels.')
         if len(levels) > 1:
-            raise ValueError(
-                f'Multiscale levels must not be empty, got shape {tuple(shape)}.'
-            )
+            axes = tuple(i for i, size in enumerate(shape) if size == 0)
+            if empty_axes is not None and axes != empty_axes:
+                raise ValueError(
+                    'Multiscale levels must have the same zero-length axes.'
+                )
+            empty_axes = axes
 
 
 def guess_multiscale(
