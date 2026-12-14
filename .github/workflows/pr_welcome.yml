@@ -41,7 +41,6 @@ jobs:
             for real-time discussion.
 
 
-            Some of our CI tests can be flaky: don't be discouraged by failures.
             For details on testing, writing docs, and our review process, please
             see [the contributing
             guide](https://napari.org/dev/developers/index.html).
