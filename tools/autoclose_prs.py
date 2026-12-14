@@ -60,3 +60,4 @@ for pr in prs:
     print(f'Closing PR #{pr.number} with comment')
     pr.create_comment(message)
     pr.edit(state='closed')
+    pr.remove_from_labels(label)
