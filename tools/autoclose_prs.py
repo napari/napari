@@ -49,11 +49,10 @@ print(f'Found {len(prs)} PRs to autoclose: {pr_numbers}')
 message = (
     'Thank you for your interest in contributing to napari, but we cannot '
     'accept your contribution as this pull request does not currently meet our '
-    'development standards.\n\n'
+    'development requirements.\n\n'
     'Following our review policy, we are closing this PR after allowing two '
     'weeks time for improvements.\n\n'
-    'Thank you for your understanding. If you think your PR has been closed '
-    'by mistake, please comment below.'
+    'Thank you for your understanding.'
 )
 
 for pr in prs:
