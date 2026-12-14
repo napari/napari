@@ -98,7 +98,7 @@ def _layer_list_model(model: QAbstractItemModel | None) -> QtLayerListModel:
 
 def _guess_theme(option: QStyleOptionViewItem) -> Literal['dark', 'light']:
     """Guess the theme (``'dark'`` or ``'light'``) from the palette."""
-    palette: QPalette = option.palette  # pyrefly: ignore[bad-assignment]
+    palette: QPalette = option.palette
     bg = palette.color(QPalette.ColorRole.Window).red()
     return 'dark' if bg < 128 else 'light'
 
@@ -147,7 +147,7 @@ class LayerDelegate(QStyledItemDelegate):
         # PySide6 stubs type the QStyleOption fields with ``# type:`` comments,
         # which pyrefly does not read, hence we need ignores on them .
         # update the icon based on layer type
-        option.textElideMode = Qt.TextElideMode.ElideMiddle  # pyrefly: ignore[bad-assignment]
+        option.textElideMode = Qt.TextElideMode.ElideMiddle
         self.get_layer_icon(option, index)
         # paint the standard itemView (includes name, icon, and vis. checkbox)
         super().paint(painter, option, index)
@@ -176,11 +176,11 @@ class LayerDelegate(QStyledItemDelegate):
             icon = QColoredSVGIcon.from_resources(icon_name)
         except ValueError:
             return
-        option.icon = icon.colored(theme=_guess_theme(option))  # pyrefly: ignore[bad-assignment]
-        option.decorationSize = QSize(18, 18)  # pyrefly: ignore[bad-assignment]
+        option.icon = icon.colored(theme=_guess_theme(option))
+        option.decorationSize = QSize(18, 18)
         # put icon on the right
-        option.decorationPosition = QStyleOptionViewItem.Position.Right  # pyrefly: ignore[bad-assignment]
-        option.features |= QStyleOptionViewItem.ViewItemFeature.HasDecoration  # pyrefly: ignore[bad-assignment, unsupported-operation]
+        option.decorationPosition = QStyleOptionViewItem.Position.Right
+        option.features |= QStyleOptionViewItem.ViewItemFeature.HasDecoration
 
     def _paint_loading(
         self,
@@ -192,7 +192,7 @@ class LayerDelegate(QStyledItemDelegate):
         loaded = index.data(LoadedRole)
         if not loaded:
             self._load_movie.start()
-            rect: QRect = option.rect  # pyrefly: ignore[bad-assignment]
+            rect: QRect = option.rect
             load_rect = rect.translated(4, 8)
             h = index.data(Qt.ItemDataRole.SizeHintRole).height() - 16
             load_rect.setWidth(h)
@@ -220,7 +220,7 @@ class LayerDelegate(QStyledItemDelegate):
             if all_loaded:
                 self._load_movie.setPaused(True)
 
-            rect: QRect = option.rect  # pyrefly: ignore[bad-assignment]
+            rect: QRect = option.rect
             thumb_rect = rect.translated(-2, 2)
             h = index.data(Qt.ItemDataRole.SizeHintRole).height() - 4
             thumb_rect.setWidth(h)
@@ -247,7 +247,7 @@ class LayerDelegate(QStyledItemDelegate):
 
     def _lock_icon_rect(self, option: QStyleOptionViewItem) -> QRect:
         """Return the QRect for the lock icon."""
-        rect: QRect = option.rect  # pyrefly: ignore[bad-assignment]
+        rect: QRect = option.rect
         icon_size = 16
         type_icon_reserved = 28
         x = rect.right() - type_icon_reserved - icon_size - 2
@@ -284,7 +284,7 @@ class LayerDelegate(QStyledItemDelegate):
         """
         if not isinstance(event, QMouseEvent):
             return super().editorEvent(event, model, option, index)
-        widget: QWidget = option.widget  # pyrefly: ignore[bad-assignment]
+        widget: QWidget = option.widget
         if (
             event.type() == QMouseEvent.Type.MouseButtonRelease
             and event.button() == Qt.MouseButton.RightButton
