@@ -67,7 +67,7 @@ contourpy==1.4.0
     # via matplotlib
 coverage==7.18.0
     # via napari (pyproject.toml)
-cuda-bindings==13.5.0
+cuda-bindings==13.5.1
     # via torch
 cuda-pathfinder==1.9.1
     # via cuda-bindings
@@ -83,7 +83,7 @@ dask==2026.11.0
     #   trackastra
 debugpy==1.8.22
     # via ipykernel
-distlib==0.4.4
+distlib==0.4.5
     # via virtualenv
 distributed==2026.11.0
     # via dask
@@ -99,7 +99,7 @@ executing==2.3.0
     # via stack-data
 fastremap==1.21.0
     # via trackastra
-filelock==4.3.3
+filelock==4.5.3
     # via
     #   gdown
     #   python-discovery
@@ -148,13 +148,13 @@ heapdict==1.0.1
     # via cachey
 hsluv==5.0.5
     # via vispy
-hypothesis==6.170.32
+hypothesis==6.173.3
     # via napari (pyproject.toml)
-idna==3.21
+idna==3.22
     # via
     #   requests
     #   yarl
-ilpy==0.6.1
+ilpy==0.7.0
     # via
     #   motile
     #   structsvm
@@ -186,7 +186,7 @@ ipython-pygments-lexers==1.2.0
     # via
     #   ipython
     #   qtconsole
-jedi==0.20.1
+jedi==0.20.2
     # via ipython
 jinja2==3.1.6
     # via
@@ -273,17 +273,17 @@ multidict==7.2.1
     #   yarl
 napari-console==0.1.5
     # via napari (pyproject.toml)
-napari-metadata==0.5.0
+napari-metadata==0.5.1
     # via napari (pyproject.toml)
 napari-plugin-engine==0.2.1
     # via napari (pyproject.toml)
 napari-plugin-manager==0.1.12
     # via napari (pyproject.toml)
-napari-resources==1.0.1
+napari-resources==1.0.2
     # via napari (pyproject.toml)
 napari-svg==0.2.1
     # via napari (pyproject.toml)
-narwhals==2.30.0
+narwhals==2.31.0
     # via scikit-learn
 nest-asyncio2==1.7.4
     # via ipykernel
@@ -385,7 +385,7 @@ nvidia-cusparselt-cu13==0.8.1
     # via torch
 nvidia-nccl-cu13==2.30.7
     # via torch
-nvidia-nvjitlink==13.5.37
+nvidia-nvjitlink==13.5.79
     # via
     #   cuda-toolkit
     #   nvidia-cufft
@@ -426,7 +426,7 @@ pandas==3.1.2
     #   nilearn
     #   trackastra
     #   xarray
-parso==0.8.7
+parso==0.8.8
     # via jedi
 partd==1.4.2
     # via dask
@@ -446,9 +446,9 @@ pint==0.26.2
     # via
     #   napari (pyproject.toml)
     #   napari-metadata
-pip==26.3
+pip==26.3.1
     # via napari-plugin-manager
-platformdirs==4.14.9
+platformdirs==4.14.10
     # via
     #   napari (pyproject.toml)
     #   jupyter-core
@@ -522,7 +522,7 @@ pygments==2.21.0
     #   superqt
 pyogrio==0.13.0
     # via geopandas
-pyopengl==3.1.10
+pyopengl==4.0.0
     # via
     #   -r resources/constraints/version_denylist.txt
     #   napari (pyproject.toml)
@@ -571,7 +571,7 @@ python-dateutil==4.0.0
     #   jupyter-client
     #   matplotlib
     #   pandas
-python-discovery==1.9.10
+python-discovery==1.9.12
     # via virtualenv
 python-dotenv==1.2.4
     # via pydantic-settings
@@ -631,7 +631,7 @@ scikit-image==0.26.0
     # via
     #   napari (pyproject.toml)
     #   trackastra
-scikit-learn==1.9.1
+scikit-learn==1.10.0
     # via
     #   glasbey
     #   nilearn
@@ -655,7 +655,7 @@ sortedcontainers==2.4.0
     # via
     #   distributed
     #   hypothesis
-soupsieve==4.1.4
+soupsieve==4.1.5
     # via beautifulsoup4
 stack-data==0.6.3
     # via ipython
@@ -677,7 +677,7 @@ tensorstore==0.1.87
     #   napari (pyproject.toml)
 threadpoolctl==3.8.0
     # via scikit-learn
-tifffile==2026.11.26
+tifffile==2026.12.12
     # via
     #   napari (pyproject.toml)
     #   napari (pyproject.toml:gallery)
@@ -757,7 +757,7 @@ urllib3==2.8.0
     # via
     #   gdown
     #   requests
-virtualenv==21.16.0
+virtualenv==21.17.5
     # via napari (pyproject.toml)
 vispy==0.17.0
     # via
