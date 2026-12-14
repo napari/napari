@@ -483,6 +483,9 @@ class _ScalarFieldSliceRequest:
 
     def _slice_out_of_bounds(self) -> bool:
         """Check if the data slice is out of bounds for any dimension."""
+        # The stack axis may be displayed in 3D or after reordering axes.
+        if 0 in self.level_shapes[self.data_level]:
+            return True
         for d in self.slice_input.not_displayed:
             pt = self.data_slice.point[d]
             max_idx = self.level_shapes[0][d] - 1

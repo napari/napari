@@ -241,6 +241,7 @@ class ScalarFieldBase(Layer, ABC):
         if ndim is None:
             ndim = len(data.shape)
         self._data = data
+        self._data_shape = tuple(self.data.shape)
 
         # Xarray metadata inference is a no-op if data is not xarray-like
         # and is only done for args that are None, so explicitly provided
@@ -376,11 +377,21 @@ class ScalarFieldBase(Layer, ABC):
         self._data_raw = data
         # note, we don't support changing from/to multiscale after construction
         self._data = MultiScaleData(data) if self.multiscale else data  # pyrefly: ignore [bad-argument-type]
+        self._data_shape = tuple(self.data.shape)
         self._reset_data_level()
         self._slicing_state._reset_thumbnail_plane_cache()
         self._update_dims()
         self.events.data(value=self.data)
         self._reset_editable()
+
+    def _clear_extent(self) -> None:
+        super()._clear_extent()
+        # An in-place resize (e.g. Zarr append) bypasses the data setter.
+        # Notify the viewer once the old extent has been invalidated.
+        shape = tuple(self.data.shape)
+        if shape != self._data_shape:
+            self._data_shape = shape
+            self.events.data(value=self.data)
 
     def _get_ndim(self) -> int:
         """Determine number of dimensions of the layer."""
@@ -395,7 +406,7 @@ class ScalarFieldBase(Layer, ABC):
         extent_data : array, shape (2, D)
         """
         shape = self.level_shapes[0]
-        return np.vstack([np.zeros(len(shape)), shape - 1])
+        return np.vstack([np.zeros(len(shape)), np.maximum(shape - 1, 0)])
 
     @property
     def _extent_data_augmented(self) -> np.ndarray:
@@ -411,7 +422,7 @@ class ScalarFieldBase(Layer, ABC):
         extent_data : array, shape (2, D)
         """
         shape = self.level_shapes[self.data_level]
-        return np.vstack([np.zeros(len(shape)), shape - 1])
+        return np.vstack([np.zeros(len(shape)), np.maximum(shape - 1, 0)])
 
     @property
     def _extent_level_data_augmented(self) -> np.ndarray:
@@ -564,7 +575,14 @@ class ScalarFieldBase(Layer, ABC):
     @property
     def downsample_factors(self) -> np.ndarray:
         """list: Downsample factors for each level of the multiscale."""
-        return np.divide(self.level_shapes[0], self.level_shapes)
+        shapes = self.level_shapes
+        # An empty stack axis has no downsampling until slices are added.
+        return np.divide(
+            shapes[0],
+            shapes,
+            out=np.ones_like(shapes, dtype=float),
+            where=shapes != 0,
+        )
 
     @property
     def depiction(self) -> str:

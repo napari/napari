@@ -1150,3 +1150,42 @@ def test_contrast_outside_range():
 def test_docstring():
     validate_all_params_in_docstring(Image)
     validate_kwargs_sorted(Image)
+
+
+@pytest.mark.parametrize(
+    ('limits', 'expected'), [(None, [10, 34]), ((2, 50), [2, 50])]
+)
+def test_empty_stack_contrast_limits(limits, expected):
+    """Infer limits from the first real slice unless the user supplied them."""
+    layer = Image(np.empty((0, 5, 5)), contrast_limits=limits)
+    layer.data = np.arange(10.0, 35.0).reshape(1, 5, 5)
+    assert layer.contrast_limits == expected
+
+
+def test_adjust_empty_stack_contrast():
+    layer = Image(np.empty((0, 5, 5)))
+    layer.contrast_limits = (2, 50)
+    layer.data = np.arange(10.0, 35.0).reshape(1, 5, 5)
+    assert layer.contrast_limits == [2, 50]
+
+
+@pytest.mark.parametrize('mode', ['slice', 'data'])
+@pytest.mark.parametrize('dtype', [np.float32, np.uint16])
+def test_reset_empty_stack_contrast(mode, dtype):
+    layer = Image(np.empty((0, 5, 5), dtype=dtype))
+    initial_limits = layer.contrast_limits
+    layer.reset_contrast_limits(mode=mode)
+    assert layer.contrast_limits == initial_limits
+    layer.data = np.arange(10, 35, dtype=dtype).reshape(1, 5, 5)
+    assert layer.contrast_limits == [10, 34]
+
+
+def test_empty_rgb_stack():
+    """The RGB channel axis does not count towards the two image axes."""
+    data = np.empty((0, 5, 5, 3), dtype=np.uint8)
+    layer = Image(data, rgb=True)
+    with pytest.raises(ValueError, match='height and width'):
+        layer.data = np.empty((1, 0, 5, 3), dtype=np.uint8)
+    with pytest.raises(ValueError, match='color channels'):
+        layer.data = np.empty((1, 5, 5, 0), dtype=np.uint8)
+    assert layer.data is data

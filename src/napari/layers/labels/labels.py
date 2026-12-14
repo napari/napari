@@ -28,7 +28,10 @@ from napari.layers.base._base_mouse_bindings import (
     highlight_box_handles,
     transform_with_box,
 )
-from napari.layers.image._image_utils import guess_multiscale
+from napari.layers.image._image_utils import (
+    guess_multiscale,
+    validate_image_shape,
+)
 from napari.layers.labels._labels_constants import (
     IsoCategoricalGradientMode,
     LabelColorMode,
@@ -744,6 +747,7 @@ class Labels(ScalarFieldBase):
 
     def _ensure_int_labels(self, data):
         """Ensure data is integer by converting from bool if required, raising an error otherwise."""
+        validate_image_shape(data)
         looks_multiscale, data = guess_multiscale(data)
         if not looks_multiscale:
             data = [data]
@@ -1065,6 +1069,10 @@ class Labels(ScalarFieldBase):
         if not self._slicing_state.loaded or self._slice.empty:
             # ASYNC_TODO: Do not compute the thumbnail until we are loaded.
             # Is there a nicer way to prevent this from getting called?
+            if 0 in self.data.shape:
+                self.thumbnail = np.zeros(
+                    self._thumbnail_shape, dtype=np.uint8
+                )
             return
 
         image = self._slice.thumbnail.raw
