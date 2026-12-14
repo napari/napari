@@ -54,7 +54,7 @@ def test_crosshair_follows_model(crosshair_overlay):
     overlay.gap = 35
     assert node.gap == 35
 
-    assert node.thickness == 1
+    assert node.thickness == 2
     overlay.thickness = 4.5
     assert node.thickness == 4.5
 

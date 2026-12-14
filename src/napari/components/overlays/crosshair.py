@@ -36,5 +36,5 @@ class CrosshairOverlay(SceneOverlay):
         Field(default=None, union_mode='left_to_right')
     )
     gap: PositiveInt = 20
-    thickness: PositiveFloat = 1.0
+    thickness: PositiveFloat = 2.0
     opacity: float = 0.7

@@ -148,7 +148,7 @@ class CrosshairVisual(Visual):
         self.position = np.array((0, 0, 0))
         self.color = np.array((1, 1, 1, 1))
         self.gap = 20
-        self.thickness = 1
+        self.thickness = 2
 
     @property
     def position(self) -> np.ndarray:

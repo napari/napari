@@ -537,7 +537,7 @@ def test_crosshair_drawn_at_cursor(make_napari_viewer):
     rows = [wide[:, c].sum() for c in (2, centre_col - crosshair.gap - 5, -3)]
     assert min(rows) >= 20
     assert max(rows) - min(rows) <= 1
-    assert rows[0] >= thin + 15
+    assert rows[0] >= thin + 10
 
 
 @skip_on_win_ci

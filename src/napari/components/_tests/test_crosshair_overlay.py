@@ -10,7 +10,7 @@ def test_crosshair_overlay_defaults():
     crosshair = CrosshairOverlay()
     assert not crosshair.visible
     assert crosshair.gap == 20
-    assert crosshair.thickness == 1
+    assert crosshair.thickness == 2
     assert crosshair.opacity == pytest.approx(0.7)
     assert crosshair.color is None
 
