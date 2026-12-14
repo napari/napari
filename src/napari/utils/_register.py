@@ -1,9 +1,22 @@
+from __future__ import annotations
+
 import os
 import sys
 from inspect import Parameter, getdoc, signature
+from typing import TYPE_CHECKING, Concatenate, ParamSpec, TypeVar, cast
 
 from napari.utils.migrations import rename_argument
 from napari.utils.misc import camel_to_snake
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from napari.components import ViewerModel
+    from napari.layers import Layer
+
+P = ParamSpec('P')
+L = TypeVar('L', bound='Layer')
+
 
 tmpl_path = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), 'add_layer.py_tmpl'
@@ -14,21 +27,39 @@ with open(tmpl_path) as f:
     template = f.read()
 
 
-def create_func(cls, name=None, doc=None):
+def get_add_method_name(cls: Callable[P, L], name: str | None = None) -> str:
     """
-    Creates a function (such as `add_<layer>`) to add a layer to the viewer
+    Get the name of the method used to add a layer to the viewer.
+
+    If the class name starts with an underscore, the generated function is
+    private too: ``_PrivateClass`` -> ``_add_private_class``. If ``name`` is
+    given, its own leading underscore decides this instead.
+    """
+    if name is None:
+        is_private = cls.__name__.startswith('_')
+        name = camel_to_snake(cls.__name__.lstrip('_'))
+    else:
+        is_private = name.startswith('_')
+        name = name.lstrip('_')
+
+    if 'layer' in name:
+        raise ValueError(f"name {name} should not include 'layer'")
+
+    prefix = '_add_' if is_private else 'add_'
+    return prefix + name
+
+
+def create_add_method(
+    cls: Callable[P, L], name: str | None = None, doc: str | None = None
+) -> Callable[Concatenate[ViewerModel, P], L]:
+    """
+    Creates a method (such as `add_<layer>`) to add a layer to the viewer
 
     The functionality is inherited from the corresponding `<layer>` class.
     """
     cls_name = cls.__name__
 
-    if name is None:
-        name = camel_to_snake(cls_name)
-
-    if 'layer' in name:
-        raise ValueError(f"name {name} should not include 'layer'")
-
-    name = 'add_' + name
+    name = get_add_method_name(cls, name)
 
     if doc is None:
         # While the original class may have Attributes in its docstring, the
@@ -79,10 +110,10 @@ def create_func(cls, name=None, doc=None):
     execdict = {cls_name: cls, 'napari': sys.modules.get('napari')}
     code = compile(src, filename=tmpl_path, mode='exec')
     exec(code, execdict)
-    func = execdict[name]
+    func = cast('Callable[Concatenate[ViewerModel, P], L]', execdict[name])
 
     func.__doc__ = doc
-    func.__signature__ = sig.replace(  # pyrefly: ignore [missing-attribute]
+    func.__signature__ = sig.replace(  # pyrefly: ignore[missing-attribute]
         parameters=[
             Parameter('self', Parameter.POSITIONAL_OR_KEYWORD),
             *list(sig.parameters.values()),

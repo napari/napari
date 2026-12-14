@@ -4,10 +4,13 @@ import inspect
 import warnings
 from collections import UserDict
 from functools import wraps
-from typing import TYPE_CHECKING, Any, NamedTuple, Self
+from typing import TYPE_CHECKING, Any, NamedTuple, ParamSpec, Self, TypeVar
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+P = ParamSpec('P')
+R = TypeVar('R')
 
 _UNSET = object()
 
@@ -194,7 +197,7 @@ class _RenamedAttribute(NamedTuple):
 
 def rename_argument(
     from_name: str, to_name: str, version: str, since_version: str = ''
-) -> Callable:
+) -> Callable[[Callable[P, R]], Callable[P, R]]:
     """
     This is decorator for simple rename function argument
     without break backward compatibility.
@@ -208,14 +211,23 @@ def rename_argument(
     version : str
         version when old argument will be removed
     since_version : str
-        version when new argument was added
+        Version in which the old argument name was deprecated.
+
+    Returns
+    -------
+    function
+        a wrapper function that will handle the rename and issue a warning when the old argument is used.
     """
 
-    def _wrapper(func):
-        if not hasattr(func, '_rename_argument'):
-            func._rename_argument = []
+    def _wrapper(func: Callable[P, R]) -> Callable[P, R]:
+        renamed_arguments: list[_RenamedAttribute] | None = getattr(
+            func, '_rename_argument', None
+        )
+        if renamed_arguments is None:
+            renamed_arguments = []
+            setattr(func, '_rename_argument', renamed_arguments)  # noqa: B010
 
-        func._rename_argument.append(
+        renamed_arguments.append(
             _RenamedAttribute(
                 from_name=from_name,
                 to_name=to_name,
@@ -225,7 +237,7 @@ def rename_argument(
         )
 
         @wraps(func)
-        def _update_from_dict(*args, **kwargs):
+        def _update_from_dict(*args: P.args, **kwargs: P.kwargs) -> R:
             if from_name in kwargs:
                 if to_name in kwargs:
                     raise ValueError(
@@ -236,7 +248,6 @@ def rename_argument(
                     category=FutureWarning,
                     stacklevel=2,
                 )
-                kwargs = kwargs.copy()
                 kwargs[to_name] = kwargs.pop(from_name)
             return func(*args, **kwargs)
 
@@ -245,11 +256,15 @@ def rename_argument(
     return _wrapper
 
 
-def _add_deprecated_property(func):
+def _add_deprecated_property(
+    func: Callable[P, Callable[[type], type]],
+) -> Callable[P, Callable[[type], type]]:
     """To be used as a decorator for add_deprecated_property to support legacy positional arguments."""
+    # legacy calls are rebuilt as kwargs that cannot match `P` statically
+    legacy_func: Callable[..., Callable[[type], type]] = func
 
     @wraps(func)
-    def _func(*args, **kwargs):
+    def _func(*args: Any, **kwargs: Any) -> Callable[[type], type] | type:
         if args or 'obj' in kwargs:
             if args:
                 warnings.warn(
@@ -280,8 +295,8 @@ def _add_deprecated_property(func):
             )
             for name, value in zip(legacy_names, args, strict=False):
                 kwargs[name] = value
-            return func(**kwargs)(obj)
-        return func(**kwargs)
+            return legacy_func(**kwargs)(obj)
+        return legacy_func(**kwargs)
 
     return _func
 
@@ -341,7 +356,9 @@ def add_deprecated_property(
     return _func
 
 
-def deprecated_constructor_arg_by_attr(name: str) -> Callable:
+def deprecated_constructor_arg_by_attr(
+    name: str,
+) -> Callable[[Callable[P, R]], Callable[P, R]]:
     """
     Decorator to deprecate a constructor argument and remove it from the signature.
 
@@ -356,16 +373,25 @@ def deprecated_constructor_arg_by_attr(name: str) -> Callable:
     Returns
     -------
     function
-        decorated function
+        a decorator function that will handle the deprecation and remove the argument from
+        the arguments passed by name if provided.
     """
 
-    def wrapper(func):
-        if not hasattr(func, '_deprecated_constructor_args'):
-            func._deprecated_constructor_args = []
-        func._deprecated_constructor_args.append(name)
+    def wrapper(func: Callable[P, R]) -> Callable[P, R]:
+        deprecated_constructor_args: list[str] | None = getattr(
+            func, '_deprecated_constructor_args', None
+        )
+        if deprecated_constructor_args is None:
+            deprecated_constructor_args = []
+            setattr(  # noqa: B010
+                func,
+                '_deprecated_constructor_args',
+                deprecated_constructor_args,
+            )
+        deprecated_constructor_args.append(name)
 
         @wraps(func)
-        def _wrapper(*args, **kwargs):
+        def _wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
             value = _UNSET
             if name in kwargs:
                 value = kwargs.pop(name)
@@ -404,19 +430,19 @@ def deprecated_class_name(
     prealloc_signature = inspect.signature(new_class.__new__)
 
     class _OldClass(new_class):
-        def __new__(cls, *args, **kwargs) -> Self:
+        def __new__(cls, *args: Any, **kwargs: Any) -> Self:
             warnings.warn(msg, FutureWarning, stacklevel=2)
             if super().__new__ is object.__new__:
                 return super().__new__(cls)
             return super().__new__(cls, *args, **kwargs)
 
-        def __init_subclass__(cls, **kwargs) -> None:
+        def __init_subclass__(cls, **kwargs: Any) -> None:
             warnings.warn(msg, FutureWarning, stacklevel=2)
 
     _OldClass.__module__ = new_class.__module__
     _OldClass.__name__ = previous_name
     _OldClass.__qualname__ = previous_name
-    _OldClass.__new__.__signature__ = prealloc_signature  # pyrefly: ignore [missing-attribute]
+    _OldClass.__new__.__signature__ = prealloc_signature  # pyrefly: ignore[missing-attribute]
 
     return _OldClass
 
@@ -441,7 +467,7 @@ class _DeprecatingDict(UserDict[str, Any]):
     # Maps from a deprecated key to its renamed key and deprecation information.
     _renamed: dict[str, _RenamedAttribute]
 
-    def __init__(self, *args, **kwargs) -> None:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         self._renamed = {}
         super().__init__(*args, **kwargs)
 
@@ -449,9 +475,9 @@ class _DeprecatingDict(UserDict[str, Any]):
         key = self._maybe_rename_key(key)
         return self.data.__getitem__(key)
 
-    def __setitem__(self, key: str, value: Any) -> None:  # pyrefly: ignore [bad-override-param-name]
+    def __setitem__(self, key: str, item: Any) -> None:
         key = self._maybe_rename_key(key)
-        return self.data.__setitem__(key, value)
+        return self.data.__setitem__(key, item)
 
     def __delitem__(self, key: str) -> None:
         key = self._maybe_rename_key(key)
