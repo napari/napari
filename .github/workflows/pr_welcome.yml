@@ -2,7 +2,8 @@
 name: PR Greetings
 
 on:
-  pull_request_target:
+  # read about pull_request_target and safety: https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
     types: opened
   issues:
     types: opened
