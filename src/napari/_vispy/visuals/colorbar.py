@@ -142,9 +142,10 @@ class ColorBar(Node):
         row_height = y_size / n_rows
         self.labels.font_size = font_size
         text_height = self.labels.get_line_height()
-        # shift everything down by half the text height, so labels taller
-        # than the rows do not spill off the top
-        centers = (np.arange(n_rows) + 0.5) * row_height + text_height / 2
+        # shift everything down by half the font size, like the gradient
+        # colorbar does, so labels taller than the rows do not spill off
+        # the top and both modes align
+        centers = (np.arange(n_rows) + 0.5) * row_height + font_size / 2
 
         # a swatch spanning the row width and height, per color
         n_colors = len(colors)

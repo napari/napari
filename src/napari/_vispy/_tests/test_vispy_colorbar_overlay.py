@@ -105,7 +105,8 @@ def test_colorbar_overlay_shows_the_encoding():
     width, _ = node.labels.get_width_height()
     line_height = node.labels.get_line_height()
     assert vispy_overlay.x_size == pytest.approx(size[0] + margin + width)
-    assert vispy_overlay.y_size == pytest.approx(size[1] + line_height)
+    # padding above and below the content matches the gradient colorbar
+    assert vispy_overlay.y_size == pytest.approx(size[1] + line_height / 2)
 
     # new features update the legend
     layer.features = {'kind': ['c', 'c', 'c', 'c']}

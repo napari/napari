@@ -378,10 +378,12 @@ class VispyColorBarOverlay(LayerOverlayMixin, VispyCanvasOverlay):
             foreground_color=self._color,
         )
 
-        # the swatches span the overlay size, the labels extend to the right
+        # the swatches span the overlay size and the labels extend to the right
         if labels:
             self.x_size = self.overlay.size[0] + labels_width
-            self.y_size = self.overlay.size[1] + text_height
+            # half the line height of padding above the first label to
+            # keep this aligned to the gradient colorbars
+            self.y_size = self.overlay.size[1] + text_height / 2
         else:
             self.x_size = self.y_size = 0
         self._on_position_change()
