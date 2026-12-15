@@ -107,7 +107,10 @@ class EventedDict(TypedMutableMapping[_K, _T]):
                 self._connect_child_emitters(value)
         else:
             self.events.changing(key=key)
+            self._disconnect_child_emitters(old)
             super().__setitem__(key, value)
+            if self.events.callbacks:
+                self._connect_child_emitters(value)
             self.events.changed(key=key, old_value=old, value=value)
 
     def __delitem__(self, key: _K) -> None:

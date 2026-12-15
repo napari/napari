@@ -122,3 +122,21 @@ def test_callback_presence():
     root.events.disconnect(mock)
     assert len(root.events.callbacks) == 0
     assert len(e_obj.events.test.callbacks) == 0
+
+
+def test_child_events_after_replace():
+    """Replacing a value re-wires child events to the new value only."""
+    old, new = E(), E()
+    root = EventedDict()
+    mock = Mock()
+    root.events.connect(mock)
+    root['A'] = old
+    root['A'] = new
+    mock.reset_mock()
+
+    old.events.test(value='old')
+    mock.assert_not_called()
+
+    new.events.test(value='new')
+    mock.assert_called_once()
+    assert mock.call_args.args[0].key == 'A'
