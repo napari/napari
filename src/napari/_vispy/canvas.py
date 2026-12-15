@@ -898,7 +898,9 @@ class VispyCanvas:
         # finish() ensures complete GPU synchronization before proceeding
         with contextlib.suppress(AttributeError, GLError):
             # need to suppress the error because of implementation details of vispy
-            self._scene_canvas.context.finish()
+            if self.native.isValid():
+                self._scene_canvas.set_current()
+                self._scene_canvas.context.finish()
 
         self._update_scenegraph()
 
