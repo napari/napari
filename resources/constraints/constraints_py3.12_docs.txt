@@ -104,6 +104,8 @@ cloudpickle==3.1.3
     #   dask
     #   distributed
     #   joblib
+cmap==0.8.0
+    # via superqt
 colorama==0.4.6
     # via sphinx-autobuild
 colorspacious==1.1.2
@@ -486,6 +488,7 @@ numpy==2.5.5
     #   bioio-imageio
     #   bioio-ome-tiff
     #   bioio-tifffile
+    #   cmap
     #   colorspacious
     #   contourpy
     #   dask

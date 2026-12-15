@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from napari._qt.layer_controls.dynamic.widgets.qt_style_controls import (
+    QtStyleControl,
+)
 from napari._qt.layer_controls.qt_layer_controls_base import QtLayerControls
 from napari._qt.layer_controls.widgets._tracks import (
-    QtColormapComboBoxControl,
-    QtColorPropertiesComboBoxControl,
     QtGraphCheckBoxControl,
     QtHeadLengthSliderControl,
     QtHideCompletedTracksCheckBoxControl,
@@ -30,16 +31,14 @@ class QtTracksControls(QtLayerControls):
 
     Attributes
     ----------
-    _color_properties_combobox_control : napari._qt.layer_controls.widgets._tracks.QtColorPropertiesComboBoxControl
-        Widget that wraps a comboBox controlling the layer color properties.
-    _colormap_combobox_control : napari._qt.layer_controls.widgets._tracks.QtColormapComboBoxControl
-        Widget that wraps a comboBox controlling current colormap of the layer.
     _graph_checkbox_control : napari._qt.layer_controls.widgets._tracks.QtGraphCheckBoxControl
         Checkbox controlling if graph of the layer should be shown.
     _head_length_slider_control : napari._qt.layer_controls.widgets._tracks.QtHeadLengthSliderControl
         Widget that wraps a slider controlling head length of the layer.
     _id_checkbox_control : napari._qt.layer_controls.widgets._tracks.QtIdCheckBoxControl
         Widget that wraps a checkbox controlling if id of the layer should be shown.
+    _style_control : napari._qt.layer_controls.dynamic.widgets.qt_style_controls.QtStyleControl
+        Widget that wraps the widgets controlling the color encoding of the tracks.
     _tail_display_checkbox_control : napari._qt.layer_controls.widgets._tracks.QtTailDisplayCheckBoxControl
         Widget that wraps a checkbox controlling if tails of the layer should be shown.
     _tail_length_slider_control : napari._qt.layer_controls.widgets._tracks.QtTailLengthSliderControl
@@ -58,14 +57,8 @@ class QtTracksControls(QtLayerControls):
     def __init__(self, layer: Tracks) -> None:
         super().__init__(layer)
         # Setup widgets controls
-        self._color_properties_combobox_control = (
-            QtColorPropertiesComboBoxControl(self, layer)
-        )
-        self._add_widget_controls(self._color_properties_combobox_control)
-        self._colormap_combobox_control = QtColormapComboBoxControl(
-            self, layer
-        )
-        self._add_widget_controls(self._colormap_combobox_control)
+        self._style_control = QtStyleControl(layers=[layer], parent=self)
+        self._add_widget_controls(self._style_control)
         self._tail_width_slider_control = QtTailWidthSliderControl(self, layer)
         self._add_widget_controls(self._tail_width_slider_control)
         self._tail_length_slider_control = QtTailLengthSliderControl(
