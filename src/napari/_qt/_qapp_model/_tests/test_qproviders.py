@@ -6,22 +6,24 @@ from typing import TYPE_CHECKING
 
 import pytest
 from app_model.types import Action
+from qtpy.QtCore import QEvent, QPointF, Qt
+from qtpy.QtGui import QMouseEvent
+from qtpy.QtWidgets import QApplication
 
 from napari._app_model._app import get_app_model
 from napari._qt._qapp_model.injection._qproviders import (
     _provide_active_layer,
     _provide_active_layer_list,
-    _provide_qt_viewer_or_raise,
     _provide_selected_layers,
     _provide_viewer,
     _provide_viewer_or_raise,
     _provide_window_or_raise,
 )
 from napari._qt.qt_main_window import Window
-from napari._qt.qt_viewer import QtViewer
 from napari.components import LayerList
 from napari.layers import Shapes
 from napari.utils._proxies import PublicOnlyProxy
+from napari.utils.mouse_event import MouseEvent
 from napari.viewer import Viewer
 
 if TYPE_CHECKING:
@@ -77,20 +79,6 @@ def test_provide_viewer_or_raise(make_napari_viewer):
 
     viewer = _provide_viewer_or_raise(public_proxy=True)
     assert isinstance(viewer, PublicOnlyProxy)
-
-
-def test_provide_qt_viewer_or_raise(make_napari_viewer):
-    """Check `_provide_qt_viewer_or_raise` raises or returns `QtViewer`."""
-    # raises when no QtViewer
-    with pytest.raises(
-        RuntimeError, match=r'No current `QtViewer` found. test'
-    ):
-        _provide_qt_viewer_or_raise(msg='test')
-
-    # create QtViewer
-    make_napari_viewer()
-    viewer = _provide_qt_viewer_or_raise()
-    assert isinstance(viewer, QtViewer)
 
 
 def test_provide_window_or_raise(make_napari_viewer):
@@ -162,3 +150,39 @@ def test_provide_selected_layers(
     assert len(selected_layers) == 2
     assert s1 in selected_layers
     assert s3 in selected_layers
+
+
+def test_provide_last_mouse_event_in_callback(make_napari_viewer):
+    viewer: Viewer = make_napari_viewer()
+
+    canvas = viewer.window._qt_viewer.canvas.native
+    # the hover state comes from the canvas itself: a mouse move over the
+    # canvas is what fires the status update
+    QApplication.sendEvent(
+        canvas,
+        QMouseEvent(
+            QEvent.Type.MouseMove,
+            QPointF(10, 10),
+            QPointF(10, 10),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        ),
+    )
+
+    event = None
+
+    def do_stuff_with_mouse(mouse_event: MouseEvent) -> None:
+        nonlocal event
+        event = mouse_event
+
+    action = Action(
+        id='some.command.do_stuff_with_mouse',
+        title='do some stuff with the mouse event',
+        callback=do_stuff_with_mouse,
+    )
+    app = get_app_model()
+    app.register_action(action)
+    app.commands.execute_command('some.command.do_stuff_with_mouse')
+    assert isinstance(event, MouseEvent)
+    assert event.canvas_position == (10, 10)
