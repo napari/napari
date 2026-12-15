@@ -39,7 +39,7 @@ from napari.utils.interactions import (
 from napari.utils.notifications import show_warning
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Generator, Iterable, Iterator
 
     import numpy.typing as npt
     from qtpy.QtCore import QEvent, Qt, pyqtBoundSignal
@@ -433,7 +433,21 @@ class VispyCanvas:
 
     def delete(self) -> None:
         """Schedules the native widget for deletion"""
+        self._closing = True
         self.native.deleteLater()
+
+    @contextlib.contextmanager
+    def _hold_draw(self) -> Generator[None, None, None]:
+        """Keep the scene from drawing during a group of slice updates."""
+        try:
+            with self.events.draw.blocker():
+                yield
+        finally:
+            if not self._closing:
+                # A nested Qt loop can consume a pending paint while the draw
+                # event is blocked. Schedule another directly with Qt, since
+                # VisPy still considers the original update pending.
+                self.native.update()
 
     def _on_interactive(self) -> None:
         """Link interactive attributes of view and viewer."""

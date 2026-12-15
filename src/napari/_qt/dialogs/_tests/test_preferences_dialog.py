@@ -20,6 +20,7 @@ from napari._vendor.qt_json_builder.qt_jsonschema_form.widgets import (
     FontSizeSchemaWidget,
     HighlightPreviewWidget,
     HorizontalObjectSchemaWidget,
+    SpinSchemaWidget,
 )
 from napari.settings import NapariSettings, get_plugin_settings, get_settings
 from napari.settings._constants import BrushSizeOnMouseModifiers, LabelDTypes
@@ -151,6 +152,21 @@ def test_dask_widget(qtbot, pref):
     settings.application.dask.enabled = def_dask_enabled
     assert dask_widget.state['enabled'] == def_dask_enabled
     assert dask_widget.widgets['enabled'].state == def_dask_enabled
+
+
+def test_async_slicing_workers_widget(pref):
+    workers = next(
+        widget
+        for widget in pref.findChildren(SpinSchemaWidget)
+        if widget.schema.get('title') == 'Asynchronous slicing workers'
+    )
+    assert workers.minimum() == 0
+    assert workers.state == 0
+
+    workers.state = 3
+    assert get_settings().experimental.async_slicing_workers == 3
+    get_settings().experimental.async_slicing_workers = 0
+    assert workers.state == 0
 
 
 def test_font_size_widget(qtbot, pref):
