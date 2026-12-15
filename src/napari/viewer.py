@@ -153,6 +153,59 @@ class Viewer(ViewerModel):
         """
         self.window._qt_viewer._wait_until_slices_applied(timeout=timeout)
 
+    def wait_until_idle(self, timeout: float = 5.0) -> None:
+        """Process GUI events until this viewer's view and slices settle.
+
+        Use this in a script after changing the view or scheduling a GUI
+        update. Each pass runs ready Qt callbacks, checks which tiles the
+        view needs and applies any requested slices. The wait ends after a
+        pass with no new slice requests, view size changes or notifications
+        from this viewer's dimensions, camera, grid or layers.
+
+        .. versionadded:: 0.11.0
+
+        Parameters
+        ----------
+        timeout : float
+            Total time to wait in seconds. Must be finite and positive.
+            A callback already running can exceed this limit.
+
+        Raises
+        ------
+        TimeoutError
+            If the viewer does not settle within the timeout.
+        RuntimeError
+            If the viewer closes, the call is outside the Qt thread, or
+            another idle wait, slice update or capture is in progress.
+        ValueError
+            If the timeout is not finite and positive.
+
+        Notes
+        -----
+        Call from a top-level script. Timers, user input and callbacks in
+        other windows can run and change the selected plane. A callback
+        that only schedules another callback can leave work pending.
+        Continuous updates to this viewer can cause a timeout.
+
+        Tiles are chosen for the current layout. Showing a hidden window
+        can change that layout. Read errors are reported separately and
+        may leave the previous slice visible.
+
+        To load the selected plane without running timers, use
+        :meth:`wait_for_slices`. Screenshots and exports already wait for
+        the slices they need.
+
+        Examples
+        --------
+        Load the multiscale tiles needed after zooming in.
+
+        >>> viewer.scene.camera.zoom *= 2
+        >>> viewer.wait_until_idle()
+        """
+        if not hasattr(self.window, '_qt_window'):
+            raise RuntimeError('Cannot wait for a closed viewer')
+        self.window._qt_viewer._wait_until_idle(timeout)
+
     def update_console(
         self, variables: dict[str, Any] | str | list[str] | tuple[str, ...]
     ) -> None:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import sys
 import traceback
 import warnings
@@ -174,6 +175,7 @@ class QtViewer(QSplitter):
     """
 
     _instances: ClassVar[WeakSet[QtViewer]] = WeakSet()
+    _waiting_for_idle: ClassVar[bool] = False
 
     # emitted from any thread when a future is done, handled on the main thread
     _future_ready = Signal(Future)
@@ -186,7 +188,6 @@ class QtViewer(QSplitter):
         tips: Sequence[str] | None = None,
     ) -> None:
         super().__init__()
-        self._instances.add(self)
         self._closed = False
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
@@ -251,6 +252,7 @@ class QtViewer(QSplitter):
 
         self._pending_slices: deque[Event] = deque()
         self._applying_slices = False
+        self._instances.add(self)
         self._presented_slice_ids: weakref.WeakKeyDictionary[Layer, int] = (
             weakref.WeakKeyDictionary()
         )
@@ -773,14 +775,8 @@ class QtViewer(QSplitter):
             QCoreApplication.sendPostedEvents(self, _SliceEvent.event_type)
             self._check_open()
 
-            # The framebuffer draw event runs after Vispy renders. Check the
-            # viewport here, once the layers have the current displayed axes.
-            if (
-                update_view
-                and slicer.submission_count == submitted
-                and not self._welcome_widget.isVisible()
-            ):
-                self.canvas.on_draw(None)
+            if update_view and slicer.submission_count == submitted:
+                self._update_view()
 
             # A callback can start a read that finishes before we get here,
             # leaving a queued response even if no futures remain.
@@ -790,6 +786,109 @@ class QtViewer(QSplitter):
                 timeout = deadline - monotonic()
                 if timeout <= 0:
                     raise TimeoutError('Slicing did not settle in time.')
+
+    def _update_view(self) -> None:
+        # The framebuffer draw event runs after Vispy renders. Check the
+        # viewport here, once the layers have the current displayed axes.
+        if not self._welcome_widget.isVisible():
+            self.canvas.on_draw(None)
+
+    @contextlib.contextmanager
+    def _observe_view(self) -> Generator[Callable[[], tuple]]:
+        """Track activity during a wait, including changes that revert."""
+        viewer = self.viewer
+        generation = 0
+
+        def changed() -> None:
+            nonlocal generation
+            generation += 1
+
+        def revision() -> tuple:
+            return (
+                generation,
+                viewer._layer_slicer.submission_count,
+                tuple(self.canvas.size),
+                tuple(self.canvas._current_viewbox_size),
+            )
+
+        with contextlib.ExitStack() as stack:
+            for events in (
+                viewer.dims.events,
+                viewer.scene.camera.events,
+                viewer.canvas.grid.events,
+                viewer.layers.events,  # also forwards individual layer events
+            ):
+                events.connect(changed)
+                stack.callback(events.disconnect, changed)
+            yield revision
+
+    @contextlib.contextmanager
+    def _idle_wait(self) -> Generator[None]:
+        """Prevent dispatching Qt events inside an unfinished viewer update."""
+        self._check_open()
+        self._check_can_wait()
+        if QtViewer._waiting_for_idle:
+            raise RuntimeError(
+                'Cannot wait recursively for a viewer to settle'
+            )
+
+        # Qt can dispatch callbacks for any window on this thread.
+        for window in self._instances:
+            if not window._is_open:
+                continue
+            if window is not self:
+                window._check_can_wait()
+            if window.viewer._slicing_deferred:
+                raise RuntimeError('Cannot wait while slicing is deferred')
+            if any(layer._updating_slice for layer in window.viewer.layers):
+                raise RuntimeError('Cannot wait while updating a layer slice')
+
+        QtViewer._waiting_for_idle = True
+        try:
+            yield
+        finally:
+            QtViewer._waiting_for_idle = False
+
+    def _wait_until_idle(self, timeout: float) -> None:
+        """Run Qt passes until this viewer settles, under one deadline."""
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError('timeout must be finite and positive')
+        deadline = monotonic() + timeout
+
+        def remaining() -> float:
+            self._check_open()
+            left = deadline - monotonic()
+            if left <= 0:
+                raise TimeoutError('Viewer did not settle in time.')
+            return left
+
+        slicer = self.viewer._layer_slicer
+        with self._idle_wait(), self._observe_view() as revision:
+            # A completed read can still have a response queued in Qt.
+            self._settle_slices(remaining())
+            settled = slicer.submission_count
+            while True:
+                remaining()
+                before = revision()
+                QCoreApplication.processEvents()
+                remaining()
+
+                # Finish this view before running more Qt callbacks.
+                # A tile callback can pan even with synchronous slicing.
+                while True:
+                    if settled != slicer.submission_count:
+                        self._settle_slices(remaining())
+                        settled = slicer.submission_count
+                        remaining()
+                    before_draw = revision()
+                    self._update_view()
+                    remaining()
+                    after = revision()
+                    if after == before_draw:
+                        break
+
+                if after == before:
+                    return
 
     def _on_active_change(self) -> None:
         """When active layer changes change keymap handler."""

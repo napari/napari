@@ -311,7 +311,10 @@ def test_wait_for_slices_applies_slice_without_running_timer(
 
 
 @pytest.mark.usefixtures('_enable_async')
-def test_close_during_slice_delivery(make_napari_viewer):
+@pytest.mark.parametrize(
+    'wait', [Viewer.wait_for_slices, Viewer.wait_until_idle]
+)
+def test_close_during_slice_delivery(make_napari_viewer, wait):
     viewer = make_napari_viewer()
     image = viewer.add_image(np.zeros((5, 8, 8)))
     viewer.add_image(np.zeros((5, 8, 8)))
@@ -324,11 +327,14 @@ def test_close_during_slice_delivery(make_napari_viewer):
     image.events.loaded.connect(close)
     viewer.dims.set_current_step(0, 4)
     with pytest.raises(RuntimeError, match='closed'):
-        viewer.wait_for_slices(timeout=5)
+        wait(viewer, timeout=5)
 
 
 @pytest.mark.usefixtures('_enable_async')
-def test_wait_for_slices_delivers_failure(make_napari_viewer, monkeypatch):
+@pytest.mark.parametrize(
+    'wait', [Viewer.wait_for_slices, Viewer.wait_until_idle]
+)
+def test_wait_delivers_failure(make_napari_viewer, monkeypatch, wait):
     viewer = make_napari_viewer()
     image = Image(np.zeros((3, 4, 5)))
     setup_viewer_for_async_slicing(viewer, image)
@@ -359,7 +365,7 @@ def test_wait_for_slices_delivers_failure(make_napari_viewer, monkeypatch):
         lambda *args: errors.append(str(args[1])),
     )
     viewer.dims.set_current_step(0, 2)
-    viewer.wait_for_slices(timeout=5)
+    wait(viewer, timeout=5)
 
     assert image.loaded
     assert errors == ['read failed']
