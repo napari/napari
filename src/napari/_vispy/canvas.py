@@ -568,10 +568,9 @@ class VispyCanvas:
 
     def _on_mouse_leave(self, event: VispyEvent | None = None) -> None:
         """Called by qt whenever the mouse leaves the canvas, so we can do somethign about it."""
-        # TODO: should we actually just send a NapariMouseEvent with pos = None?
-        #       This way, mousemaproviders would be able to handle it either as a normal mouse_move
-        #       event, or as a separate mouse_leave event type.
-        #       And/Or maybe make vispy_overlays into a mousemapprovider?
+        # For now, we opted to go for an internal callback. If it turns out that other users
+        # want to react to the mouse leaving the canvas, we can add `mouse_leave` event
+        # callbacks
         for vispy_overlays in self._viewer_overlay_to_visual.values():
             for vispy_overlay in vispy_overlays:
                 vispy_overlay._on_mouse_leave()
