@@ -2310,8 +2310,8 @@ class Points(Layer):
             data_to_world = self._data_to_world
         mask = np.zeros(shape, dtype=bool)
         mask_world_to_data = data_to_world.inverse
-        points_data_to_mask_data = self._data_to_world.compose(
-            mask_world_to_data
+        points_data_to_mask_data = mask_world_to_data.compose(
+            self._data_to_world
         )
         points_in_mask_data_coords = np.atleast_2d(
             points_data_to_mask_data(self.data)
