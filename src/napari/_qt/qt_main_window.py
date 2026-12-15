@@ -23,6 +23,7 @@ from typing import (
 )
 from weakref import WeakValueDictionary
 
+from qtpy.compat import isalive
 from qtpy.QtCore import (
     QEvent,
     QEventLoop,
@@ -303,6 +304,7 @@ class _QtMainWindow(QMainWindow):
         res = super().event(e)
 
         if e.type() == QEvent.Type.Close and e.isAccepted():
+            self._qt_viewer._closed = True
             # when we close the MainWindow, remove it from the instance list
             with contextlib.suppress(ValueError):
                 _QtMainWindow._instances.remove(self)
@@ -1905,8 +1907,11 @@ class Window:
         # if we still have one.
         if hasattr(self, '_qt_window'):
             self._teardown()
-            self._qt_viewer.close()
-            self._qt_window.close()
+            # A native close may already have deleted the widgets.
+            if isalive(self._qt_viewer):
+                self._qt_viewer.close()
+            if isalive(self._qt_window):
+                self._qt_window.close()
             del self._qt_window
 
     def _open_preferences_dialog(self) -> PreferencesDialog:

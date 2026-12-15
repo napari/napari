@@ -19,6 +19,7 @@ from typing import (
 from weakref import WeakSet, ref
 
 import numpy as np
+from qtpy.compat import isalive
 from qtpy.QtCore import (
     QCoreApplication,
     QEvent,
@@ -186,6 +187,7 @@ class QtViewer(QSplitter):
     ) -> None:
         super().__init__()
         self._instances.add(self)
+        self._closed = False
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
         QCoreApplication.setAttribute(
@@ -673,7 +675,8 @@ class QtViewer(QSplitter):
 
     def _can_apply_slice(self, layer: Layer, request_id: int) -> bool:
         return (
-            layer in self.layer_to_visual
+            self._is_open
+            and layer in self.layer_to_visual
             and layer.visible
             and not self.viewer._layer_slicer._is_outdated(layer, request_id)
         )
@@ -719,6 +722,15 @@ class QtViewer(QSplitter):
         if self._can_apply_slice(layer, request_id):
             layer._refresh_sync(thumbnail=True, highlight=True)
 
+    @property
+    def _is_open(self) -> bool:
+        # An accepted close can precede Qt's deferred deletion.
+        return not self._closed and bool(isalive(self))
+
+    def _check_open(self) -> None:
+        if not self._is_open:
+            raise RuntimeError('Cannot wait for a closed viewer')
+
     def _check_can_wait(self) -> None:
         if QThread.currentThread() != self.thread():
             raise RuntimeError(
@@ -759,6 +771,7 @@ class QtViewer(QSplitter):
             slicer.wait_until_idle(timeout=timeout)
             # Each worker posts its response before its future completes.
             QCoreApplication.sendPostedEvents(self, _SliceEvent.event_type)
+            self._check_open()
 
             # The framebuffer draw event runs after Vispy renders. Check the
             # viewport here, once the layers have the current displayed axes.
@@ -1555,6 +1568,7 @@ class QtViewer(QSplitter):
         event : qtpy.QtCore.QCloseEvent
             Event from the Qt context.
         """
+        self._closed = True
         if self._layers is not None:
             # do not create layerlist if it does not exist yet.
             self.layers.close()
