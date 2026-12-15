@@ -251,7 +251,7 @@ def test_histogram_widget_responds_to_viewer_theme_toggle(
 
     qtbot.waitUntil(
         lambda: np.allclose(
-            widget.canvas.bgcolor.rgba[:3],
+            widget.canvas._background_color[:3],
             np.array(expected.canvas.as_rgb_tuple()) / 255,
         )
     )
