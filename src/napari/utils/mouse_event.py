@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from enum import StrEnum, auto
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Literal, TypeAlias
 
 import numpy as np
@@ -42,7 +43,8 @@ class MouseEvent(BaseModel):
         Tuple of modifier keys held during this event.
     delta : tuple[float, float]
         The amount of scrolling in horizontal and vertical direction. One
-        "tick" corresponds to a delta of 1.0.
+        "tick" corresponds to a delta of 1.0. Already multiplied by -1
+        for inverted scroll directions.
     press_event : MouseEvent | None
         The press event that was generated at the start of the current drag,
         if any.
@@ -124,6 +126,22 @@ class MouseEvent(BaseModel):
     )
     def modifiers(self) -> list[Key]:
         return _appmodel_to_vispy_mods(self.modifier_keys)
+
+    @property
+    @deprecated(
+        (
+            'event.native is deprecated and will be removed soon. If you needed it for '
+            '`event.native.inverted()`, that is no longer needed, as `event.delta` is now '
+            'multiplied by -1 accordingly; `event.native.inverted` now always returns False. '
+            'Replace `event.native.globalPos()` with `QCursor.pos().'
+        ),
+        category=FutureWarning,
+        stacklevel=2,
+    )
+    def native(self) -> SimpleNamespace:
+        # canvas position is not really correct, but it's temporary and we can avoid
+        # grabbing qt stuff in here without fully breaking potential users
+        return SimpleNamespace(inverted=False, globalPos=self.canvas_position)
 
     @property
     def is_dragging(self) -> bool:
