@@ -352,6 +352,102 @@ def test_async_slice_response_applied_on_main_thread(
 
 
 @pytest.mark.usefixtures('_enable_async')
+def test_async_slice_started_step_applied_before_newer_step(
+    make_napari_viewer, qtbot, rng, monkeypatch
+):
+    viewer = make_napari_viewer()
+    data = GatedData(rng.random((3, 4, 5)))
+    image = Image(data)
+    setup_viewer_for_async_slicing(viewer, image)
+    with viewer._layer_slicer.force_sync():
+        viewer.dims.set_current_step(0, 0)
+    data.read_started.clear()
+
+    applied_z = []
+    update_slice_response = image._slicing_state._update_slice_response
+
+    def record_applied_z(response):
+        applied_z.append(response.slice_input.world_slice.point[0])
+        update_slice_response(response)
+
+    monkeypatch.setattr(
+        image._slicing_state, '_update_slice_response', record_applied_z
+    )
+
+    with data.lock:
+        viewer.dims.current_step = (1, 0, 0)
+        assert data.read_started.wait(5)
+        viewer.dims.current_step = (2, 0, 0)
+
+    qtbot.waitUntil(lambda: image.loaded)
+    assert applied_z == [1, 2]
+
+
+@pytest.mark.usefixtures('_enable_async')
+def test_async_slice_groups_hold_scene_draw_during_nested_events(
+    make_napari_viewer, qtbot, monkeypatch
+):
+    viewer = make_napari_viewer(show=True)
+    canvas = viewer.window._qt_viewer.canvas
+    qtbot.waitUntil(canvas.native.isValid)
+
+    volume = np.broadcast_to(np.arange(3)[:, None, None], (3, 4, 5)).copy()
+    fast = Image(volume, contrast_limits=(0, 2))
+    slow_data = GatedData(volume)
+    slow = Image(slow_data, contrast_limits=(0, 2))
+    visuals = [
+        setup_viewer_for_async_slicing(viewer, layer) for layer in (fast, slow)
+    ]
+    viewer.dims.set_current_step(0, 0)
+    qtbot.waitUntil(lambda: fast.loaded and slow.loaded)
+    slow_data.read_started.clear()
+
+    def displayed_planes():
+        return tuple(int(visual.node._data[0, 0]) for visual in visuals)
+
+    drawn = []
+    scene_canvas = canvas._scene_canvas
+    draw_scene = scene_canvas._draw_scene
+
+    def record_scene_draw(*args, **kwargs):
+        drawn.append(displayed_planes())
+        draw_scene(*args, **kwargs)
+
+    monkeypatch.setattr(scene_canvas, '_draw_scene', record_scene_draw)
+    canvas.native.grabFramebuffer()
+    assert drawn[-1] == (0, 0)
+
+    completed = []
+    slow.events.set_data.connect(lambda: completed.append(displayed_planes()))
+    during_callback = []
+
+    def deliver_next_group_while_applying_first():
+        fast.events.set_data.disconnect(
+            deliver_next_group_while_applying_first
+        )
+        during_callback.append(displayed_planes())
+        viewer.dims.set_current_step(0, 2)
+        viewer._layer_slicer.wait_until_idle(timeout=5)
+        QCoreApplication.processEvents()
+        canvas.native.grabFramebuffer()
+        during_callback.append(displayed_planes())
+
+    fast.events.set_data.connect(deliver_next_group_while_applying_first)
+    with slow_data.lock:
+        viewer.dims.set_current_step(0, 1)
+        assert slow_data.read_started.wait(5)
+        QCoreApplication.processEvents()
+        assert displayed_planes() == (0, 0)
+        assert not completed
+
+    qtbot.waitUntil(lambda: (2, 2) in drawn)
+
+    assert during_callback == [(1, 0), (1, 0)]
+    assert completed == [(1, 1), (2, 2)]
+    assert all(first == second for first, second in drawn)
+
+
+@pytest.mark.usefixtures('_enable_async')
 def test_async_slice_failure_updates_loaded_on_main_thread(
     make_napari_viewer, qtbot, rng, monkeypatch
 ):

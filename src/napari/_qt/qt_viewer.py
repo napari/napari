@@ -658,14 +658,15 @@ class QtViewer(QSplitter):
 
         self._applying_slices = True
         try:
-            while self._pending_slices:
-                event = self._pending_slices.popleft()
-                if event.type == 'ready':
-                    self._apply_slice_group(event.value)
-                elif (layer := event.layer()) is not None:
-                    layer._slicing_state._update_loaded_slice_id(
-                        event.request_id
-                    )
+            with self.canvas._hold_draw():
+                while self._pending_slices:
+                    event = self._pending_slices.popleft()
+                    if event.type == 'ready':
+                        self._apply_slice_group(event.value)
+                    elif (layer := event.layer()) is not None:
+                        layer._slicing_state._update_loaded_slice_id(
+                            event.request_id
+                        )
         finally:
             self._applying_slices = False
 
