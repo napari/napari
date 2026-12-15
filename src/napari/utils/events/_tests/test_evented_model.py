@@ -1,5 +1,6 @@
 import inspect
 import operator
+import warnings
 from contextlib import nullcontext
 from enum import auto
 from functools import wraps
@@ -1005,6 +1006,65 @@ def test_renamed_property_assignment_emits_once():
     target_callback.assert_called_once()
     alias_callback.assert_called_once()
     assert alias_callback.call_args.args[0].value == 2
+
+
+def test_deprecated_property_internal_reads_do_not_warn():
+    class Model(EventedModel):
+        a: int = 1
+
+        @property
+        @deprecated('Model.b is deprecated', category=FutureWarning)
+        def b(self):
+            return self.a * 2
+
+        @b.setter
+        @deprecated('Model.b is deprecated', category=FutureWarning)
+        def b(self, value):
+            self.a = value // 2
+
+    model = Model()
+    with pytest.warns(FutureWarning, match='Model.b is deprecated'):
+        model.events.b.connect(Mock())
+
+    def get_warnings(operation):
+        with warnings.catch_warnings():
+            warnings.simplefilter('always')
+            with warnings.catch_warnings(record=True) as record:
+                operation()
+        return [str(w.message) for w in record]
+
+    # reads of the current value done internally by the event machinery
+    # must not emit the warning
+    for operation in (
+        lambda: setattr(model, 'a', 10),
+        lambda: model.update({'a': 3}),
+    ):
+        assert get_warnings(operation) == []
+
+    # user-visible access emits the warning exactly once
+    for operation in (
+        lambda: setattr(model, 'b', 10),
+        lambda: model.b,
+    ):
+        assert get_warnings(operation) == ['Model.b is deprecated']
+
+    assert model.a == 5
+
+
+def test_renamed_property_emitter_warning_points_at_caller():
+    """Connecting to a renamed event must attribute the warning to the caller."""
+
+    class Model(EventedModel):
+        value: int = 1
+        old_value = RenamedProperty(new_name='value', since_version='0.1.0')
+
+    model = Model()
+    with pytest.warns(
+        FutureWarning, match='Model.events.old_value is deprecated'
+    ) as record:
+        model.events.old_value.connect(Mock())
+
+    assert record[0].filename == __file__
 
 
 def test_renamed_property_nested():

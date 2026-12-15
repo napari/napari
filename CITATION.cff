@@ -205,6 +205,10 @@ authors:
   family-names: Becht
   affiliation: Netherlands Forensic Institute
   alias: job-b
+- given-names: Samy
+  family-names: Benaissa
+  affiliation: Université d'Évry Paris-Saclay
+  alias: Samy-Le-S
 - given-names: Lundy
   family-names: Bernard
   alias: lundybernard

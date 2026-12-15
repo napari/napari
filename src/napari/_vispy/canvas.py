@@ -565,11 +565,14 @@ class VispyCanvas:
             canvas_position, grid_coords
         )
 
+        scroll_direction = -1 if event.native.inverted() else 1
+        delta = np.array(event.delta) * scroll_direction
+
         napari_event = MouseEvent(
             type=MouseEventType(event.type),
             button=event.button,
             buttons=event.buttons,
-            delta=event.delta,
+            delta=tuple(delta),
             modifier_keys=_vispy_to_appmodel_mods(event.modifiers),
             press_event=self._drag_press_event,
             view_direction=np.array(view_direction),
