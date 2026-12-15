@@ -116,6 +116,9 @@ invalid_colors = [
     (34, 342, 2334, 4343, 32, 0.1, -1),
     np.array([[1, 1, 1, 1, 1]]),
     np.array([[[0, 1, 1, 1]]]),
+    # unsupported types of values used to return None
+    [True, False],
+    [True, False, True],
     ColorArray(['r', 'r']),
     Color('red'),
     (REDARR, GREENARR),
