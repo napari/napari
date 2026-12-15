@@ -882,3 +882,33 @@ def test_dependent_warning_emitter():
     assert mock.call_count == 4
     b.events.aa.disconnect(mock)
     assert not b.a.events.a.callbacks
+
+
+def test_equal_objects_are_distinct_callbacks():
+    """Callback owners are compared by identity, not with ``==``."""
+
+    class AlwaysEqual:
+        def __init__(self):
+            self.calls = 0
+
+        def __eq__(self, other):
+            return isinstance(other, AlwaysEqual)
+
+        __hash__ = None
+
+        def callback(self):
+            self.calls += 1
+
+    first, second = AlwaysEqual(), AlwaysEqual()
+    emitter = EventEmitter(type_name='test')
+    emitter.connect(first.callback)
+    emitter.connect(second.callback)
+    emitter.connect(second.callback)  # already connected, ignored
+    assert len(emitter.callbacks) == 2
+
+    emitter()
+    assert (first.calls, second.calls) == (1, 1)
+
+    emitter.disconnect(second.callback)
+    emitter()
+    assert (first.calls, second.calls) == (2, 1)

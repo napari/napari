@@ -826,11 +826,6 @@ class Window:
         theme.events.current.connect(self._update_theme_no_event)
         theme.events.icon.connect(self._update_theme_no_event)
         theme.events.font_size.connect(self._update_theme_no_event)
-        theme.events.canvas.connect(
-            lambda _: self._qt_viewer.canvas._set_theme_change(
-                get_settings().appearance.theme
-            )
-        )
         # connect console-specific attributes only if QtConsole
         # is present. The `console` is called which might slow
         # things down a little.
@@ -851,11 +846,6 @@ class Window:
         theme.events.current.disconnect(self._update_theme_no_event)
         theme.events.icon.disconnect(self._update_theme_no_event)
         theme.events.font_size.disconnect(self._update_theme_no_event)
-        theme.events.canvas.disconnect(
-            lambda _: self._qt_viewer.canvas._set_theme_change(
-                get_settings().appearance.theme
-            )
-        )
         # disconnect console-specific attributes only if QtConsole
         # is present and they were previously connected
         if self._qt_viewer._console:

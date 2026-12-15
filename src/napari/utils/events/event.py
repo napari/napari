@@ -466,7 +466,7 @@ class EventEmitter:
 
         callback, pass_event = self._normalize_cb(callback)
 
-        if callback in callbacks:
+        if self._callback_index(callback) is not None:
             return None
 
         # deal with the ref
@@ -565,8 +565,8 @@ class EventEmitter:
             self._callback_pass_event = []
         elif isinstance(callback, Callable | tuple):
             callback, _pass_event = self._normalize_cb(callback)
-            if callback in self._callbacks:
-                idx = self._callbacks.index(callback)
+            idx = self._callback_index(callback)
+            if idx is not None:
                 self._callbacks.pop(idx)
                 self._callback_refs.pop(idx)
                 self._callback_pass_event.pop(idx)
@@ -587,6 +587,24 @@ class EventEmitter:
                 self._callbacks.pop(idx)
                 self._callback_refs.pop(idx)
                 self._callback_pass_event.pop(idx)
+
+    def _callback_index(self, callback: Callback | CallbackRef) -> int | None:
+        """Return the index of a normalized callback, or None if not connected.
+
+        Objects holding a callback method are compared by identity. Weak
+        references compare their referents with ``==``, so two distinct but
+        equal ``EventedModel`` instances would be mistaken for each other.
+        """
+        for idx, connected in enumerate(self._callbacks):
+            if isinstance(callback, tuple) and isinstance(connected, tuple):
+                if (
+                    connected[0]() is callback[0]()
+                    and connected[1:] == callback[1:]
+                ):
+                    return idx
+            elif connected == callback:
+                return idx
+        return None
 
     @staticmethod
     def _get_proper_name(callback):
