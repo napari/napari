@@ -1,5 +1,6 @@
 # The tests in this module for the new style of async slicing in napari:
 # https://napari.org/dev/naps/4-async-slicing.html
+import sys
 import threading
 from functools import partial
 
@@ -18,7 +19,21 @@ from napari._vispy.layers.vectors import (
     generate_vector_meshes_2D,
 )
 from napari.layers import Image, Layer, Points, Vectors
+from napari.settings import get_settings
 from napari.utils.events import Event, EventEmitter
+from napari.utils.notifications import notification_manager
+
+
+class GatedData(LockableData):
+    """Signal when an array read reaches the lock."""
+
+    def __init__(self, data: np.ndarray) -> None:
+        super().__init__(data)
+        self.read_started = threading.Event()
+
+    def __getitem__(self, key):
+        self.read_started.set()
+        return super().__getitem__(key)
 
 
 @pytest.fixture
@@ -166,11 +181,13 @@ def test_async_first_multiscale_slice_is_coarse_and_centered(
     submitted = []
     submit = viewer._layer_slicer.submit
 
-    def record(*, layers, dims, force=False):
+    def record(*, layers, dims, force=False, view_update=False):
         submitted.append(
             (dims.current_step, [layer.data_level for layer in layers])
         )
-        return submit(layers=layers, dims=dims, force=force)
+        return submit(
+            layers=layers, dims=dims, force=force, view_update=view_update
+        )
 
     monkeypatch.setattr(viewer._layer_slicer, 'submit', record)
 
@@ -247,6 +264,30 @@ def test_async_slice_image_loaded(make_napari_viewer, qtbot, rng):
 
 
 @pytest.mark.usefixtures('_enable_async')
+def test_refresh_keeps_plane_selected_by_unloaded_callback(
+    make_napari_viewer, qtbot
+):
+    viewer = make_napari_viewer()
+    data = np.arange(5 * 6 * 7).reshape(5, 6, 7)
+    image = Image(data)
+    visual = setup_viewer_for_async_slicing(viewer, image)
+
+    def select_plane():
+        if not image.loaded:
+            viewer.dims.set_current_step(0, 3)
+
+    image.events.loaded.connect(select_plane)
+    # The callback replaces the pending refresh before the worker starts.
+    assert viewer.dims.current_step[0] == 2
+    image.refresh()
+    qtbot.waitUntil(lambda: image.loaded)
+
+    assert viewer.dims.current_step[0] == 3
+    assert image.loaded
+    np.testing.assert_array_equal(visual.node._data, data[3])
+
+
+@pytest.mark.usefixtures('_enable_async')
 def test_async_slice_vectors_on_current_step_change(make_napari_viewer, qtbot):
     viewer = make_napari_viewer()
     data = np.array(
@@ -308,6 +349,258 @@ def test_async_slice_response_applied_on_main_thread(
     qtbot.waitUntil(lambda: bool(update_threads))
     assert threading.main_thread() not in ready_threads
     assert set(update_threads) == {threading.main_thread()}
+
+
+@pytest.mark.usefixtures('_enable_async')
+def test_async_slice_failure_updates_loaded_on_main_thread(
+    make_napari_viewer, qtbot, rng, monkeypatch
+):
+    viewer = make_napari_viewer()
+    image = Image(rng.random((3, 4, 5)))
+    setup_viewer_for_async_slicing(viewer, image)
+    sibling = Image(rng.random((3, 4, 5)))
+    sibling_visual = setup_viewer_for_async_slicing(viewer, sibling)
+
+    errors = []
+    loaded_threads = []
+    make_request = image._slicing_state._make_slice_request
+
+    def record_error(exctype, error, traceback):
+        errors.append(error)
+
+    def update_loaded():
+        if image.loaded:
+            loaded_threads.append(threading.current_thread())
+
+    def failing_request(dims):
+        def read():
+            raise RuntimeError('failed to read slice')
+
+        read.id = make_request(dims).id
+        return read
+
+    monkeypatch.setattr(notification_manager, 'receive_error', record_error)
+    monkeypatch.setattr(
+        image._slicing_state, '_make_slice_request', failing_request
+    )
+    image.events.loaded.connect(update_loaded)
+
+    viewer.dims.set_current_step(0, 2)
+    assert not image.loaded
+    qtbot.waitUntil(lambda: image.loaded and bool(errors))
+    wait_until_vispy_image_data_equal(qtbot, sibling_visual, sibling.data[2])
+
+    assert len(errors) == 1
+    assert str(errors[0]) == 'failed to read slice'
+    assert loaded_threads == [threading.main_thread()]
+
+
+@pytest.mark.usefixtures('_enable_async')
+def test_async_slice_listener_error_does_not_strand_sibling(
+    make_napari_viewer, qtbot, monkeypatch
+):
+    viewer = make_napari_viewer()
+    volume = np.arange(60, dtype=np.float32).reshape(3, 4, 5)
+    with viewer._layer_slicer.force_sync():
+        first = viewer.add_image(volume, contrast_limits=(0, 60))
+        sibling = viewer.add_image(volume, contrast_limits=(0, 60))
+        viewer.dims.set_current_step(0, 0)
+    sibling_visual = viewer.window._qt_viewer.layer_to_visual[sibling]
+    errors = []
+
+    def broken_listener():
+        raise ValueError('set_data listener failed')
+
+    first.events.set_data.connect(broken_listener)
+    monkeypatch.setattr(
+        notification_manager,
+        'receive_error',
+        lambda *args: errors.append(str(args[1])),
+    )
+    with monkeypatch.context() as patch:
+        # VisPy's event handler saves callback exceptions for interactive use.
+        # Restore those globals so the traceback does not retain this viewer.
+        for attr in ('last_type', 'last_value', 'last_traceback'):
+            patch.setattr(sys, attr, None, raising=False)
+        try:
+            viewer.dims.set_current_step(0, 2)
+            wait_until_vispy_image_data_equal(qtbot, sibling_visual, volume[2])
+        finally:
+            first.events.set_data.disconnect(broken_listener)
+
+    assert first.loaded
+    assert sibling.loaded
+    assert errors == ['set_data listener failed']
+
+
+@pytest.mark.usefixtures('_enable_async')
+@pytest.mark.parametrize(
+    'view_change',
+    [
+        'force_sync',
+        'remove_readd',
+        'reorder',
+        'toggle_async',
+        'auxiliary_refresh',
+    ],
+)
+def test_async_slice_pending_during_view_change(
+    make_napari_viewer, qtbot, view_change
+):
+    viewer = make_napari_viewer()
+    volume = np.arange(60, dtype=np.float32).reshape(3, 4, 5)
+    data = GatedData(volume)
+    image = Image(data, contrast_limits=(0, 60))
+    visual = setup_viewer_for_async_slicing(viewer, image)
+    slicer = viewer._layer_slicer
+    with slicer.force_sync():
+        viewer.dims.set_current_step(0, 0)
+    data.read_started.clear()
+
+    presented = []
+    image.events.set_data.connect(
+        lambda: presented.append(image._slice.image.raw.copy())
+    )
+    with data.lock:
+        viewer.dims.set_current_step(0, 2)
+        assert data.read_started.wait(5)
+
+        if view_change == 'reorder':
+            viewer.dims.order = (1, 0, 2)
+            expected = volume[:, viewer.dims.current_step[1], :]
+        elif view_change == 'remove_readd':
+            viewer.layers.remove(image)
+            with slicer.force_sync():
+                viewer.add_layer(image)
+            visual = viewer.window._qt_viewer.layer_to_visual[image]
+            expected = volume[viewer.dims.current_step[0]]
+        elif view_change == 'toggle_async':
+            data.read_started.clear()
+            get_settings().experimental.async_ = False
+            assert not data.read_started.is_set()
+            assert not image.loaded
+            expected = volume[2]
+        elif view_change == 'auxiliary_refresh':
+            image.refresh(data_displayed=False)
+            assert not image.loaded
+            expected = volume[2]
+        else:
+            with slicer.force_sync():
+                viewer.dims.set_current_step(0, 0)
+            expected = volume[0]
+        completes_asynchronously = view_change in {
+            'reorder',
+            'toggle_async',
+            'auxiliary_refresh',
+        }
+        if not completes_asynchronously:
+            presented.clear()
+
+    slicer.wait_until_idle(timeout=5)
+    QCoreApplication.processEvents()
+    if completes_asynchronously:
+        assert len(presented) == 1
+        np.testing.assert_array_equal(presented[0], expected)
+    else:
+        assert not presented
+    assert image.loaded
+    wait_until_vispy_image_data_equal(qtbot, visual, expected)
+
+
+@pytest.mark.usefixtures('_enable_async')
+def test_queued_slice_does_not_follow_layer_to_another_viewer(
+    make_napari_viewer,
+):
+    first = make_napari_viewer()
+    second = make_napari_viewer()
+    volume = np.arange(60, dtype=np.float32).reshape(3, 4, 5)
+    image = Image(volume, contrast_limits=(0, 60))
+    setup_viewer_for_async_slicing(first, image)
+    first.dims.set_current_step(0, 2)
+    first._layer_slicer.wait_until_idle(timeout=5)
+    assert not image.loaded
+
+    first.layers.remove(image)
+    visual = setup_viewer_for_async_slicing(second, image)
+    with second._layer_slicer.force_sync():
+        second.dims.set_current_step(0, 0)
+    QCoreApplication.processEvents()
+
+    assert image.loaded
+    np.testing.assert_array_equal(visual.node._data, volume[0])
+
+
+@pytest.mark.usefixtures('_enable_async')
+def test_disabling_async_preserves_queued_data_replacement(
+    make_napari_viewer, qtbot
+):
+    viewer = make_napari_viewer()
+    image = Image(np.zeros((3, 4, 5)), contrast_limits=(0, 1))
+    visual = setup_viewer_for_async_slicing(viewer, image)
+
+    image.data = np.ones_like(image.data)
+    viewer._layer_slicer.wait_until_idle(timeout=5)
+    assert not image.loaded
+
+    get_settings().experimental.async_ = False
+
+    wait_until_vispy_image_data_equal(qtbot, visual, image.data[0])
+    assert image.loaded
+
+
+@pytest.mark.usefixtures('_enable_async')
+def test_disabling_async_from_loaded_callback_finishes_presentation(
+    make_napari_viewer, qtbot
+):
+    viewer = make_napari_viewer()
+    volume = np.arange(60, dtype=np.float32).reshape(3, 4, 5)
+    with viewer._layer_slicer.force_sync():
+        first = viewer.add_image(volume, contrast_limits=(0, 60))
+        second = viewer.add_image(volume, contrast_limits=(0, 60))
+        viewer.dims.set_current_step(0, 0)
+    visuals = viewer.window._qt_viewer.layer_to_visual
+
+    def disable_async():
+        if first.loaded:
+            get_settings().experimental.async_ = False
+
+    first.events.loaded.connect(disable_async)
+    viewer.dims.set_current_step(0, 2)
+
+    wait_until_vispy_image_data_equal(qtbot, visuals[first], volume[2])
+    wait_until_vispy_image_data_equal(qtbot, visuals[second], volume[2])
+    assert not get_settings().experimental.async_
+
+
+@pytest.mark.usefixtures('_enable_async')
+def test_async_slice_revalidates_after_loaded_callback(
+    make_napari_viewer, qtbot
+):
+    viewer = make_napari_viewer()
+    volume = np.arange(60, dtype=np.float32).reshape(3, 4, 5)
+    image = Image(volume, contrast_limits=(0, 60))
+    visual = setup_viewer_for_async_slicing(viewer, image)
+    slicer = viewer._layer_slicer
+    with slicer.force_sync():
+        viewer.dims.set_current_step(0, 0)
+
+    presented = []
+    image.events.set_data.connect(
+        lambda: presented.append(image._slice.image.raw.copy())
+    )
+
+    def replace_in_loaded_callback():
+        if image.loaded:
+            image.events.loaded.disconnect(replace_in_loaded_callback)
+            with slicer.force_sync():
+                viewer.dims.set_current_step(0, 0)
+
+    image.events.loaded.connect(replace_in_loaded_callback)
+    viewer.dims.set_current_step(0, 2)
+    qtbot.waitUntil(lambda: image.loaded)
+    assert len(presented) == 1
+    np.testing.assert_array_equal(presented[0], volume[0])
+    wait_until_vispy_image_data_equal(qtbot, visual, volume[0])
 
 
 def test_callback_emitting_signal_of_deleted_qobject_is_disconnected(qapp):

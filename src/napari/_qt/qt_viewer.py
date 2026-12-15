@@ -6,6 +6,7 @@ import sys
 import traceback
 import warnings
 import weakref
+from collections import deque
 from concurrent.futures import Future
 from pathlib import Path
 from typing import (
@@ -17,7 +18,15 @@ from typing import (
 from weakref import WeakSet, ref
 
 import numpy as np
-from qtpy.QtCore import QCoreApplication, QObject, Qt, QUrl, Signal
+from qtpy.QtCore import (
+    QCoreApplication,
+    QEvent,
+    QObject,
+    Qt,
+    QThread,
+    QUrl,
+    Signal,
+)
 from qtpy.QtGui import (
     QGuiApplication,
     QImage,
@@ -116,6 +125,16 @@ def _npe2_decode_selected_filter(
     return None
 
 
+class _SliceEvent(QEvent):
+    """Deliver a slice result or failure to its viewer on the Qt thread."""
+
+    event_type = QEvent.Type(QEvent.registerEventType())
+
+    def __init__(self, result: Event) -> None:
+        super().__init__(self.event_type)
+        self.result = result
+
+
 class QtViewer(QSplitter):
     """Qt view for the napari Viewer model.
 
@@ -153,8 +172,6 @@ class QtViewer(QSplitter):
     """
 
     _instances: ClassVar[WeakSet[QtViewer]] = WeakSet()
-    # Slice responses, passed from the slicing thread to the main thread.
-    _slice_ready = Signal(object)
 
     # emitted from any thread when a future is done, handled on the main thread
     _future_ready = Signal(Future)
@@ -228,8 +245,14 @@ class QtViewer(QSplitter):
         self.setOrientation(Qt.Orientation.Vertical)
         self.addWidget(main_widget)
 
-        self._slice_ready.connect(self._on_slice_ready)
-        self.viewer._layer_slicer.events.ready.connect(self._emit_slice_ready)
+        self._pending_slices: deque[Event] = deque()
+        self._applying_slices = False
+        self._presented_slice_ids: weakref.WeakKeyDictionary[Layer, int] = (
+            weakref.WeakKeyDictionary()
+        )
+        slicer = self.viewer._layer_slicer
+        slicer.events.ready.connect(self._deliver_slice)
+        slicer.events.failed.connect(self._deliver_slice)
 
         self._on_active_change()
         self.viewer.layers.events.inserted.connect(self._update_camera_depth)
@@ -613,45 +636,86 @@ class QtViewer(QSplitter):
             self.dockConsole.setWidget(console)
             console.setParent(self.dockConsole)
 
-    def _emit_slice_ready(self, event: Event) -> None:
-        """Callback connected to `viewer._layer_slicer.events.ready`.
+    def _deliver_slice(self, event: Event) -> None:
+        """Queue worker results before completion. Cancellations can be local."""
+        if QThread.currentThread() == self.thread():
+            self._apply_slices(event)
+        else:
+            QCoreApplication.postEvent(self, _SliceEvent(event))
+        event.handled = True
 
-        Pass the slice response data to the main thread via a Qt signal.
-        Do not use ensure_main_theard on Qt object because it creates
-        temporary objects that result in deadlocks on CI.
-        """
-        self._slice_ready.emit(event.value)
+    def customEvent(self, event: QEvent) -> None:
+        if isinstance(event, _SliceEvent):
+            self._apply_slices(event.result)
+        else:
+            super().customEvent(event)
 
-    def _on_slice_ready(
+    def _apply_slices(self, result: Event) -> None:
+        """Finish the current batch before applying nested Qt deliveries."""
+        self._pending_slices.append(result)
+        if self._applying_slices:
+            return
+
+        self._applying_slices = True
+        try:
+            while self._pending_slices:
+                event = self._pending_slices.popleft()
+                if event.type == 'ready':
+                    self._apply_slice_group(event.value)
+                elif (layer := event.layer()) is not None:
+                    layer._slicing_state._update_loaded_slice_id(
+                        event.request_id
+                    )
+        finally:
+            self._applying_slices = False
+
+    def _can_apply_slice(self, layer: Layer, request_id: int) -> bool:
+        return (
+            layer in self.layer_to_visual
+            and layer.visible
+            and not self.viewer._layer_slicer._is_outdated(layer, request_id)
+        )
+
+    def _apply_slice_group(
         self, responses: dict[weakref.ReferenceType[Layer], Any]
     ) -> None:
-        """Provide updates on the main thread using the slice response data.
-
-        This only gets triggered on the async slicing path.
-        """
-        logging.getLogger('napari').debug(
-            'QtViewer._on_slice_ready: %s', responses
-        )
         for weak_layer, response in responses.items():
-            if layer := weak_layer():
-                # Update the layer slice state to temporarily support behavior
-                # that depends on it.
-                layer._slicing_state._update_slice_response(response)  # pyrefly: ignore [missing-attribute]
-                # Update the layer's loaded state before everything else,
-                # because they may rely on its updated value.
-                layer._slicing_state._update_loaded_slice_id(
-                    response.request_id
-                )
-                # The rest of `Layer.refresh` after `set_view_slice`, where
-                # `set_data` notifies the corresponding vispy layer of the new
-                # slice.
-                layer.events.set_data()
-                layer._refresh_sync(
-                    data_displayed=False,
-                    thumbnail=True,
-                    highlight=True,
-                    extent=False,  # already updated via Layer.refresh()
-                )
+            layer = weak_layer()
+            if layer is None:
+                continue
+            try:
+                self._apply_layer_slice(layer, response)
+            except Exception as error:  # noqa: BLE001 - continue presenting the group
+                self.viewer._layer_slicer._report_error(error)
+
+    def _apply_layer_slice(self, layer: Layer, response: Any) -> None:
+        """Apply a valid response in presentation order on the main thread.
+
+        A completed slice can be shown while a newer request is pending.
+        Callbacks can invalidate the response, so recheck it before updating
+        the visual or refreshing the layer.
+        """
+        state = layer._slicing_state
+        request_id = response.request_id
+        last_presented = self._presented_slice_ids.get(layer, -1)
+        if request_id <= last_presented or not self._can_apply_slice(
+            layer, request_id
+        ):
+            # This may be the last request for a hidden or removed layer.
+            state._update_loaded_slice_id(request_id)
+            return
+
+        self._presented_slice_ids[layer] = request_id
+        try:
+            state._update_slice_response(response)  # pyrefly: ignore [missing-attribute]
+        finally:
+            state._update_loaded_slice_id(request_id)
+        # Transform or loaded callbacks may have invalidated this slice.
+        if not self._can_apply_slice(layer, request_id):
+            return
+        layer.events.set_data()
+        if self._can_apply_slice(layer, request_id):
+            layer._refresh_sync(thumbnail=True, highlight=True)
 
     def _on_active_change(self) -> None:
         """When active layer changes change keymap handler."""
