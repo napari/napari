@@ -122,9 +122,8 @@ viewer.add_points(
     cells[['Y_centroid', 'X_centroid']].values,
     name='cell_types',
     features=feature,
-    face_color='cell_type',
+    style={'face_color': {'feature': 'cell_type', 'colormap': color_cycle}},
     size=25,
-    face_color_cycle=color_cycle
 )
 
 if __name__ == '__main__':

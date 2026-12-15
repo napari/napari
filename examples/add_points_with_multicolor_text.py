@@ -36,6 +36,10 @@ text = {
 # create a points layer where the face_color is set by the good_point feature
 # and the border_color is set via a color map (grayscale) on the confidence
 # feature
+style = {
+    'face_color': {'feature': 'good_point', 'colormap': color_cycle},
+    'border_color': {'feature': 'confidence', 'colormap': 'gray'},
+}
 points_layer = viewer.add_points(
     points,
     features=features,
@@ -43,14 +47,8 @@ points_layer = viewer.add_points(
     size=20,
     border_width=7,
     border_width_is_relative=False,
-    border_color='confidence',
-    border_colormap='gray',
-    face_color='good_point',
-    face_color_cycle=color_cycle,
+    style=style,
 )
-
-# set the border_color mode to colormap
-points_layer.border_color_mode = 'colormap'
 
 if __name__ == '__main__':
     napari.run()
