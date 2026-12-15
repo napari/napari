@@ -4,7 +4,7 @@ import warnings
 from collections.abc import Callable
 from enum import StrEnum, auto
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Literal, TypeAlias
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 import numpy as np
 from app_model.types import KeyMod
@@ -163,7 +163,7 @@ class _NapariMouseEvent:
         cls,
         event: VispyMouseEvent,
         position: Vector3D,
-        **kwargs,
+        **kwargs: Any,
     ) -> MouseEvent:
         public_attrs = {
             k: v
@@ -184,7 +184,7 @@ class _NapariMouseEvent:
         )
 
 
-def __getattr__(name) -> type[_NapariMouseEvent] | None:
+def __getattr__(name: str) -> type[_NapariMouseEvent] | None:
     if name == 'NapariMouseEvent':
         warnings.warn(
             'NapariMouseEvent is deprecated and will be removed soon. Use MouseEvent instead.',
