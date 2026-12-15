@@ -224,51 +224,24 @@ class VispyBaseLayer(ABC, Generic[_L]):
         translate = transform.translate[::-1] * units_scale
         matrix = transform.linear_matrix[::-1, ::-1].T * units_scale
 
-        # The following accounts for the offset between samples at different
-        # resolutions of 3D multi-scale array-like layers (e.g. images).
-        # The 2D case is handled differently because that has more complex support
-        # (multiple levels, partial field-of-view) that also currently interacts
-        # with how pixels are centered (see further below).
-        if (
-            self._array_like
-            and self.layer._slice_input.ndisplay == 3
-            and self.layer.multiscale
-            and hasattr(self.layer, 'downsample_factors')
-        ):
-            # Use the rendered level's downsample factor: 3D shows the
-            # lowest level by default, but locked_data_level (and 3D
-            # sub-volume tiles) can select any level. The data-space
-            # offset is mapped to world units with the layer scale.
-            layer_scale = np.asarray(self.layer.scale)[dims_displayed][::-1]
-            data_level: int = getattr(self.layer, 'data_level', 0)
-            # grab the downscale factors for this level
-            level_factors = self.layer.downsample_factors[data_level]
-            # keep only the displayed factors, then invert to match VisPy
-            # axis ordering
-            displayed_downsample = level_factors[dims_displayed][::-1]
-            # finally, adjust translate by half a pixel per downscale level
-            translate += (displayed_downsample - 1) / 2 * layer_scale
+        child_offset = np.zeros(len(dims_displayed))
+        if self._array_like and self.layer.multiscale:
+            # The applied tile transform gives the downsampling and tile origin,
+            # even if the camera has already requested different geometry.
+            tile_to_data = self.layer._transforms[0]
+            downsample = tile_to_data.scale[dims_displayed][::-1]
+            tile_origin = tile_to_data.translate[dims_displayed][::-1]
+            # Overlays stay at the full data extent when the texture is cropped.
+            child_offset = -tile_origin / downsample
+            if self.layer._slice_input.ndisplay == 3:
+                # Align the centers of voxels across pyramid resolutions.
+                layer_scale = np.asarray(self.layer.scale)[dims_displayed]
+                translate += (downsample - 1) / 2 * layer_scale[::-1]
 
         # Embed in the top left corner of a 4x4 affine matrix
         affine_matrix = np.eye(4)
         affine_matrix[: matrix.shape[0], : matrix.shape[1]] = matrix
         affine_matrix[-1, : len(translate)] = translate
-
-        child_offset = np.zeros(len(dims_displayed))
-
-        if (
-            self._array_like
-            and self.layer._slice_input.ndisplay == 3
-            and self.layer.multiscale
-        ):
-            # In 3D, sub-volume tiles have nonzero corner_pixels[0].
-            # The volume node transform positions the tile correctly,
-            # but child nodes (bounding box overlay) should not inherit
-            # this offset — undo it so overlays stay at the full data
-            # extent.
-            cp0 = self.layer.corner_pixels[0][dims_displayed][::-1]
-            if np.any(cp0 != 0):
-                child_offset = -cp0.astype(float)
 
         if self._array_like and self.layer._slice_input.ndisplay == 2:
             # Perform pixel offset to shift origin from top left corner
@@ -284,20 +257,7 @@ class VispyBaseLayer(ABC, Generic[_L]):
             affine_offset = np.eye(4)
             affine_offset[-1, : len(offset)] = offset[::-1] * units_scale
             affine_matrix = affine_matrix @ affine_offset
-            if self.layer.multiscale:
-                # For performance reasons, when displaying multiscale images,
-                # only the part of the data that is visible on the canvas is
-                # sent as a texture to the GPU. This means that the texture
-                # gets an additional transform, to position the texture
-                # correctly offset from the origin of the full data. However,
-                # child nodes, which include overlays such as bounding boxes,
-                # should *not* receive this offset, so we undo it here:
-                child_offset = (
-                    np.ones(offset_matrix.shape[1]) / 2
-                    - self.layer.corner_pixels[0][dims_displayed][::-1]
-                )
-            else:
-                child_offset = np.full(offset_matrix.shape[1], 1 / 2)
+            child_offset += 0.5
         self._master_transform.matrix = affine_matrix
 
         child_matrix = np.eye(4)
