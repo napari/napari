@@ -179,6 +179,7 @@ class VispyCanvas:
         self.max_texture_sizes = None
         self._last_theme_color = None
         self._drag_press_event = None
+        self._last_event = None
 
         self._font_info = FontInfo(face=font_family, font_manager=font_manager)
         self.viewer = viewer
@@ -479,6 +480,10 @@ class VispyCanvas:
 
         return None, None
 
+    @property
+    def last_event(self) -> MouseEvent | None:
+        return self._last_event
+
     def _process_mouse_event(
         self, mouse_callbacks: Callable, event: VispyMouseEvent
     ) -> None:
@@ -560,11 +565,14 @@ class VispyCanvas:
             canvas_position, grid_coords
         )
 
+        scroll_direction = -1 if event.native.inverted() else 1
+        delta = np.array(event.delta) * scroll_direction
+
         napari_event = MouseEvent(
             type=MouseEventType(event.type),
             button=event.button,
             buttons=event.buttons,
-            delta=event.delta,
+            delta=tuple(delta),
             modifier_keys=_vispy_to_appmodel_mods(event.modifiers),
             press_event=self._drag_press_event,
             view_direction=np.array(view_direction),
@@ -599,7 +607,7 @@ class VispyCanvas:
 
         event.handled = napari_event.handled
 
-    def _on_mouse_leave(self, event: MouseEvent | None = None) -> None:
+    def _on_mouse_leave(self, event: VispyEvent | None = None) -> None:
         """Called by qt whenever the mouse leaves the canvas, so we can do somethign about it."""
         # TODO: should we actually just send a NapariMouseEvent with pos = None?
         #       This way, mousemaproviders would be able to handle it either as a normal mouse_move
