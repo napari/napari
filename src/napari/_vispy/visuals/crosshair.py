@@ -18,7 +18,7 @@ _VERTEX_SHADER = """
 // `axis` (0, 1 or 2), `side` (which half-line, -1 or 1), `outer` (0 at the
 // center, 1 at the far end) and `across` (which edge of the quad, -1 or 1).
 // `outer` is used to output the half-line's extremity far past the screen so
-// the line looks infinite, and `across` to give the line a thickness in
+// the line looks infinite, and `across` to give the line a width in
 // screen pixels. The central gap is cut out (antialiased) in the fragment
 // shader.
 // Lines are drawn as triangles because GL_LINES widths other than 1 are
@@ -90,8 +90,8 @@ void main()
     // can be antialiased in the fragment shader.
     vec2 axis_px = normalize(axis_dir * $canvas_size);
     vec2 normal_px = vec2(-axis_px.y, axis_px.x);
-    float half_thickness = $thickness / 2.0 + 1.0 / $pixel_ratio;
-    v_across = across * half_thickness;
+    float half_width = $width / 2.0 + 1.0 / $pixel_ratio;
+    v_across = across * half_width;
     // ndc span 2 units over the canvas size
     pos += normal_px * v_across * 2.0 / $canvas_size;
 
@@ -124,7 +124,7 @@ void main() {
 
     // antialias the edges of the line and of the circular gap over one
     // physical pixel; fragments inside the gap get no coverage
-    float edge = ($thickness / 2.0 - abs(v_across)) * $pixel_ratio + 0.5;
+    float edge = ($width / 2.0 - abs(v_across)) * $pixel_ratio + 0.5;
     float gap_edge = (dist_from_center - $gap / 2.0) * $pixel_ratio + 0.5;
     float alpha = clamp(edge, 0.0, 1.0) * clamp(gap_edge, 0.0, 1.0);
     if (alpha <= 0.0) {
@@ -140,7 +140,7 @@ class CrosshairVisual(Visual):
 
     Displays an "infinite" 3D crosshair around a central point, with
     a circular gap around the center defined in screen pixels. Lines
-    are drawn as screen-aligned quads, so their thickness (in screen pixels)
+    are drawn as screen-aligned quads, so their width (in screen pixels)
     is consistent across platforms.
     """
 
@@ -156,7 +156,7 @@ class CrosshairVisual(Visual):
         self.position = np.array((0, 0, 0))
         self.color = np.array((1, 1, 1, 1))
         self.gap = 20
-        self.thickness = 2
+        self.width = 2
 
     @property
     def position(self) -> np.ndarray:
@@ -194,15 +194,15 @@ class CrosshairVisual(Visual):
         self.update()
 
     @property
-    def thickness(self) -> float:
-        """Thickness of the lines, in screen pixels."""
-        return self._thickness
+    def width(self) -> float:
+        """Width of the lines, in screen pixels."""
+        return self._width
 
-    @thickness.setter
-    def thickness(self, value: float) -> None:
-        self._thickness = float(value)
-        self.shared_program.vert['thickness'] = self._thickness
-        self.shared_program.frag['thickness'] = self._thickness
+    @width.setter
+    def width(self, value: float) -> None:
+        self._width = float(value)
+        self.shared_program.vert['width'] = self._width
+        self.shared_program.frag['width'] = self._width
         self.update()
 
     def _prepare_transforms(self, view: VisualView | None = None) -> None:

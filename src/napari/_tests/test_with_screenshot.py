@@ -526,9 +526,9 @@ def test_crosshair_drawn_at_cursor(make_napari_viewer):
     moved = red_pixels()
     assert int(np.argmax(moved.sum(axis=0))) != col
 
-    # thicker lines cover more rows at the left edge (horizontal line only)
+    # wider lines cover more rows at the left edge (horizontal line only)
     thin = moved[:, :5].any(axis=1).sum()
-    crosshair.thickness = 20
+    crosshair.width = 20
     wide = red_pixels()
     # the horizontal line is as thick (at least 20 screen pixels, more
     # on a scaled display) next to the gap as at both canvas edges. A

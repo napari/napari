@@ -18,8 +18,8 @@ class CrosshairOverlay(SceneOverlay):
         overlay.
     gap : int
         Diameter of the gap in the center of the crosshair, in canvas pixels.
-    thickness : float
-        Thickness of the crosshair lines, in canvas pixels.
+    width : float
+        Width (thickness) of the crosshair lines, in canvas pixels.
     visible : bool
         If the overlay is visible or not.
     opacity : float
@@ -36,5 +36,5 @@ class CrosshairOverlay(SceneOverlay):
         Field(default=None, union_mode='left_to_right')
     )
     gap: PositiveInt = 20
-    thickness: PositiveFloat = 2.0
+    width: PositiveFloat = 2.0
     opacity: float = 0.7
