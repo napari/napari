@@ -227,6 +227,9 @@ def test_two_image_layers_independent_histograms(qtbot, make_napari_viewer):
     assert button_a.isChecked()
     assert not controls_b._contrast_limits_control.histogram_button.isChecked()
 
+    # stop the histogram thread
+    controls_a._contrast_limits_control.disconnect_widget_controls()
+
 
 def test_histogram_popup_and_inline_coexistence(qtbot, make_napari_viewer):
     """Opening the histogram popup while inline histogram is showing should work.
@@ -266,3 +269,6 @@ def test_histogram_popup_and_inline_coexistence(qtbot, make_napari_viewer):
     qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
     assert control.histogram.isHidden()
     assert not button.isChecked()
+
+    # stop the histogram thread
+    control.disconnect_widget_controls()
