@@ -261,8 +261,7 @@ class VispyCanvas:
         self.viewer.cursor.events.style.connect(self._on_cursor)
         self.viewer.cursor.events.size.connect(self._on_cursor)
 
-        self.viewer.events.theme.connect(self._on_bgcolor_change)
-        self.viewer.canvas.events.background_color_override.connect(
+        self.viewer.canvas.events.background_color.connect(
             self._on_bgcolor_change
         )
 
