@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import weakref
+from collections import deque
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -20,6 +21,7 @@ from typing import (
 )
 
 from napari.layers import Layer
+from napari.layers.utils._slice_input import _SliceInput, _ThickNDSlice
 from napari.settings import get_settings
 from napari.utils.events.event import EmitterGroup, Event
 
@@ -87,15 +89,14 @@ class _SliceTask:
 
 @dataclass(eq=False)
 class _SliceGroup:
+    view: _SliceInput
     tasks: dict[weakref.ReferenceType[Layer], _SliceTask]
+    view_update: bool
+    unread: int = 0
 
 
 class _LayerSlicer:
     """Schedule synchronous and asynchronous layer slicing for a viewer.
-
-    Capture a batch before notifying loaded observers. Newer requests
-    replace waiting reads for the same layers. A single worker reads each
-    batch in order and emits the successful results together.
 
     Events may be emitted from the main thread or a worker. Consumers that
     update GUI state must hand off to the main thread, as QtViewer does.
@@ -114,14 +115,18 @@ class _LayerSlicer:
 
     def __init__(self) -> None:
         self.events = EmitterGroup(source=self, ready=Event, failed=Event)
+        self._max_reads = 1
         self._executor: Executor = ThreadPoolExecutor(max_workers=1)
         self._force_sync = not get_settings().experimental.async_
         # Protects scheduler state. Loaded observers run outside this lock;
         # _submitting keeps dispatch paused while they run and may resubmit.
         self._lock = Condition()
         self._waiting: list[_SliceGroup] = []
-        self._active: _SliceGroup | None = None
+        self._active: set[_SliceGroup] = set()
+        self._busy_layers: set[weakref.ReferenceType[Layer]] = set()
+        self._queued: deque[tuple[_SliceGroup, _SliceTask]] = deque()
         self._unfinished: set[Future[dict]] = set()
+        self._reads = 0
         self._submitting = 0
         self._submission_count = 0
         self._shutdown = False
@@ -226,9 +231,16 @@ class _LayerSlicer:
         sync_layers: Iterable[Layer]
         if self._force_sync:
             sync_layers = layers
+            view = None
         else:
             # Loaded observers may change the live dims and submit again.
             dims = dims.model_copy()
+            view = _SliceInput(
+                ndisplay=dims.ndisplay,
+                order=dims.order,
+                world_slice=_ThickNDSlice.from_dims(dims),
+                world_units=dims.units,
+            )
             sync_layers = []
             for layer in layers:
                 state = layer._slicing_state
@@ -254,9 +266,21 @@ class _LayerSlicer:
                 task.future.add_done_callback(
                     partial(self._on_task_done, task.layer, task.request.id)
                 )
-            replaced = self._remove_waiting(tasks) if tasks else []
-            if tasks:
-                self._waiting.append(_SliceGroup(tasks))
+            if view_update:
+                replaced = [
+                    task
+                    for waiting in self._waiting
+                    for task in waiting.tasks.values()
+                ]
+                self._waiting = []
+                if tasks:
+                    assert view is not None
+                    self._waiting.append(_SliceGroup(view, tasks, True))
+            elif tasks:
+                assert view is not None
+                replaced = self._queue(_SliceGroup(view, tasks, False))
+            else:
+                replaced = []
 
         try:
             # Publish built-in layers' pending state before the first observer
@@ -299,16 +323,32 @@ class _LayerSlicer:
 
         return [task.future for task in pending.values()]
 
-    def _remove_waiting(
-        self, layers: Iterable[weakref.ReferenceType[Layer]]
-    ) -> list[_SliceTask]:
-        """Detach superseded reads under the lock. Cancel outside it."""
-        cancelled = []
-        for group in self._waiting:
-            for weak_layer in group.tasks.keys() & layers:
-                cancelled.append(group.tasks.pop(weak_layer))
-        self._waiting = [group for group in self._waiting if group.tasks]
-        return cancelled
+    def _queue(self, group: _SliceGroup) -> list[_SliceTask]:
+        """Install the replacement before cancelling any future. Hold the lock."""
+        replaced = []
+        waiting = []
+        position = None
+        incoming = set(group.tasks)
+        for other in self._waiting:
+            overlaps = not other.tasks.keys().isdisjoint(incoming)
+            if group.view == other.view and (overlaps or other.view_update):
+                if position is None:
+                    position = len(waiting)
+                group.view_update |= other.view_update
+                for layer, task in other.tasks.items():
+                    if layer in incoming:
+                        replaced.append(task)
+                    else:
+                        group.tasks[layer] = task
+            else:
+                if overlaps and not other.view_update:
+                    for layer in other.tasks.keys() & incoming:
+                        replaced.append(other.tasks.pop(layer))
+                if other.tasks:
+                    waiting.append(other)
+        waiting.insert(len(waiting) if position is None else position, group)
+        self._waiting = waiting
+        return replaced
 
     def invalidate(self, layers: Iterable[Layer]) -> None:
         """Discard outstanding responses for the given layers.
@@ -323,7 +363,11 @@ class _LayerSlicer:
                 if (request_id := self._latest.get(layer)) is not None:
                     self._discard_through[layer] = request_id
                     weak_layers.add(weakref.ref(layer))
-            cancelled = self._remove_waiting(weak_layers)
+            cancelled = []
+            for group in self._waiting:
+                for weak_layer in group.tasks.keys() & weak_layers:
+                    cancelled.append(group.tasks.pop(weak_layer))
+            self._waiting = [group for group in self._waiting if group.tasks]
         for task in cancelled:
             self._cancel_pending(task)
         self._dispatch()
@@ -344,35 +388,55 @@ class _LayerSlicer:
                 or layer._slicing_state._is_for_outdated_data(request_id)
             )
 
+    def _start_group(self) -> bool:
+        """Start the oldest eligible group. Hold the lock."""
+        if any(group.view_update for group in self._active):
+            # In particular, a newly visible layer may not yet be a member
+            # of the active view update. Its new plane must not pass it.
+            return False
+        for index, group in enumerate(self._waiting):
+            if group.tasks.keys().isdisjoint(self._busy_layers):
+                del self._waiting[index]
+                self._active.add(group)
+                self._busy_layers.update(group.tasks)
+                group.unread = len(group.tasks)
+                self._queued.extend(
+                    (group, task) for task in group.tasks.values()
+                )
+                return True
+            if group.view_update:
+                break
+        return False
+
     def _dispatch(self) -> None:
-        """Run the next batch once all loaded observers have returned."""
+        """Start reads while slots are free. The thread pool never runs inline."""
         while True:
+            finished = []
             with self._lock:
-                if (
-                    self._submitting
-                    or self._shutdown
-                    or self._active
-                    or not self._waiting
+                while (
+                    self._reads < self._max_reads
+                    and not self._submitting
+                    and not self._shutdown
                 ):
-                    return
-                group = self._active = self._waiting.pop(0)
-                try:
-                    self._executor.submit(self._read_group, group)
-                except Exception as error:  # noqa: BLE001 - delivered via the futures
-                    for task in group.tasks.values():
+                    if not self._queued and not self._start_group():
+                        break
+                    group, task = self._queued.popleft()
+                    try:
+                        self._executor.submit(self._read, group, task)
+                    except Exception as error:  # noqa: BLE001 - delivered via the future
                         if task.future.set_running_or_notify_cancel():
                             task.error = error
-                else:
-                    return
-            self._emit(group)
+                        group.unread -= 1
+                        if not group.unread:
+                            finished.append(group)
+                    else:
+                        self._reads += 1
+            if not finished:
+                return
+            for group in finished:
+                self._emit(group)
 
-    def _read_group(self, group: _SliceGroup) -> None:
-        for task in group.tasks.values():
-            self._read(task)
-        self._emit(group)
-        self._dispatch()
-
-    def _read(self, task: _SliceTask) -> None:
+    def _read(self, group: _SliceGroup, task: _SliceTask) -> None:
         layer = task.layer()
         with self._lock:
             skip = (
@@ -388,6 +452,13 @@ class _LayerSlicer:
                 task.response = task.request()
             except BaseException as error:  # noqa: BLE001 - delivered via the future
                 task.error = error
+        with self._lock:
+            self._reads -= 1
+            group.unread -= 1
+            done = not group.unread
+        if done:
+            self._emit(group)
+        self._dispatch()
 
     def _emit(self, group: _SliceGroup) -> None:
         responses = {
@@ -420,9 +491,14 @@ class _LayerSlicer:
                     else:
                         task.future.set_result({task.layer: task.response})
             finally:
-                with self._lock:
-                    self._active = None
-                    self._lock.notify_all()
+                self._release_group(group)
+
+    def _release_group(self, group: _SliceGroup) -> None:
+        """Release the group's layers after emission and future settlement."""
+        with self._lock:
+            self._active.remove(group)
+            self._busy_layers.difference_update(group.tasks)
+            self._lock.notify_all()
 
     def _on_task_done(
         self,
@@ -493,8 +569,17 @@ class _LayerSlicer:
                 for task in group.tasks.values()
             ]
             self._waiting.clear()
+            finished = []
+            for group, task in self._queued:
+                cancelled.append(task)
+                group.unread -= 1
+                if not group.unread:
+                    finished.append(group)
+            self._queued.clear()
         for task in cancelled:
             self._cancel_pending(task)
+        for group in finished:
+            self._emit(group)
         self._executor.shutdown(wait=True)
         self.events.disconnect()
         self.events.ready.disconnect()

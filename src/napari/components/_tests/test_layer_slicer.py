@@ -627,6 +627,48 @@ def test_group_emits_after_both_reads(layer_slicer):
     assert groups == [{first: 1, second: 1}]
 
 
+def test_reload_updates_its_waiting_view_group(layer_slicer):
+    first, second, newly_visible = (FakeAsyncLayer() for _ in range(3))
+    groups = _record_ready(layer_slicer)
+    dims = Dims(ndim=3)
+
+    with first.lock:
+        [reading] = layer_slicer.submit(layers=[first], dims=dims)
+        _wait_until_running(reading)
+        superseded, other = layer_slicer.submit(
+            layers=[first, second], dims=dims, view_update=True
+        )
+        [replacement] = layer_slicer.submit(layers=[first], dims=dims)
+        layer_slicer.submit(layers=[newly_visible], dims=dims)
+        assert superseded.cancelled()
+        assert not other.done()
+        assert not replacement.done()
+
+    layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+    assert groups == [{first: 1}, {first: 3, second: 1, newly_visible: 1}]
+
+
+def test_view_submit_replaces_whole_waiting_view(layer_slicer):
+    first, second = FakeAsyncLayer(), FakeAsyncLayer()
+    groups = _record_ready(layer_slicer)
+    dims = Dims(ndim=3)
+
+    with first.lock:
+        [reading] = layer_slicer.submit(layers=[first], dims=dims)
+        _wait_until_running(reading)
+        waiting = layer_slicer.submit(
+            layers=[first, second], dims=dims, view_update=True
+        )
+        second.visible = False
+        layer_slicer.submit(
+            layers=[first, second], dims=dims, view_update=True
+        )
+        assert all(future.cancelled() for future in waiting)
+
+    layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
+    assert groups == [{first: 1}, {first: 3}]
+
+
 def test_loaded_observer_replaces_the_whole_waiting_group(layer_slicer):
     first, second = FakeAsyncLayer(), FakeAsyncLayer()
     groups = _record_ready(layer_slicer)
@@ -666,7 +708,7 @@ def test_loaded_observer_reveals_hidden_peer(layer_slicer):
     layer_slicer.submit(layers=[visible, hidden], dims=dims, view_update=True)
     layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
 
-    assert groups == [{visible: 1}, {hidden: 1}]
+    assert groups == [{visible: 1, hidden: 1}]
     assert hidden.slice_count == 0
 
 
@@ -706,11 +748,14 @@ def test_invalidated_queued_read_does_not_hold_group(layer_slicer):
 
 def test_executor_rejection_does_not_strand_group(layer_slicer, monkeypatch):
     first, second = FakeAsyncLayer(), FakeAsyncLayer()
+    executor_submit = layer_slicer._executor.submit
 
-    def reject_batch(fn, group):
-        raise RuntimeError('executor rejected read')
+    def reject_first(fn, group, task):
+        if task.layer() is first:
+            raise RuntimeError('executor rejected read')
+        return executor_submit(fn, group, task)
 
-    monkeypatch.setattr(layer_slicer._executor, 'submit', reject_batch)
+    monkeypatch.setattr(layer_slicer._executor, 'submit', reject_first)
     monkeypatch.setattr(
         notification_manager, 'receive_error', lambda *args: None
     )
@@ -719,9 +764,7 @@ def test_executor_rejection_does_not_strand_group(layer_slicer, monkeypatch):
     with pytest.raises(RuntimeError, match='executor rejected read'):
         _wait_for_result(failed)
     assert first.loaded
-    with pytest.raises(RuntimeError, match='executor rejected read'):
-        _wait_for_result(sibling)
-    assert second.loaded
+    assert _wait_for_response(sibling)[second].id == 1
     layer_slicer.wait_until_idle(timeout=DEFAULT_TIMEOUT_SECS)
 
 
