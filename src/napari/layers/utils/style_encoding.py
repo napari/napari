@@ -1,5 +1,6 @@
 import warnings
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from typing import (
     Any,
     Generic,
@@ -11,9 +12,9 @@ from typing import (
 )
 
 import numpy as np
-from pydantic import ConfigDict
+from pydantic import ConfigDict, model_validator
 
-from napari.utils.events import EventedModel
+from napari.utils.events import EmitterGroup, EventedModel
 
 IndicesType = Union[range, list[int], np.ndarray]
 
@@ -28,9 +29,10 @@ StyleArray = TypeVar('StyleArray', bound=np.ndarray)
 class StyleEncoding(Protocol[StyleValue, StyleArray]):  # pyrefly: ignore[variance-mismatch]
     """Encodes generic style values, like colors and strings, from layer features.
 
-    The public API of any StyleEncoding is just __call__, such that it can
+    The public API of any StyleEncoding is __call__, such that it can
     be called to generate style values from layer features. That call should
     be stateless, in that the values returned only depend on the given features.
+    It also has events, which are emitted when it changes in place.
 
     A StyleEncoding also has a private API that provides access to and mutation
     of previously generated and cached style values. This currently needs to be
@@ -57,6 +59,10 @@ class StyleEncoding(Protocol[StyleValue, StyleArray]):  # pyrefly: ignore[varian
         KeyError, ValueError
             If generating values from the given features fails.
         """
+
+    @property
+    def events(self) -> EmitterGroup:
+        """The events emitted when this changes in place."""
 
     @property
     def _values(self) -> StyleValue | StyleArray:
@@ -107,8 +113,163 @@ class StyleEncoding(Protocol[StyleValue, StyleArray]):  # pyrefly: ignore[varian
         """
 
 
+class StyleCollection(EventedModel):
+    """Base class for mapping channels to encodings.
+
+    Extend this class with an attribute named after each visual channel
+    containing the encoding for that channel.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> class Style(StyleCollection):
+    >>>     edge_color: ColorEncoding
+    >>>     face_color: ColorEncoding
+    >>> style = Style(
+    >>>     edge_color={
+    >>>         'feature': 'confidence',
+    >>>         'colormap': 'gray',
+    >>>         'contrast_limits': (0, 1),
+    >>>     },
+    >>>     face_color={
+    >>>         'feature': 'good_point',
+    >>>         'colormap': {False: 'green', True: 'blue'},
+    >>>     },
+    >>> )
+    >>> features = pd.DataFrame({
+    >>>     'confidence': [1, 0.5, 0],
+    >>>     'good_point': [True, False, False],
+    >>> })
+    >>> style(features)
+    {
+        'edge_color': array([[1, 1, 1, 1], [0.5, 0.5, 0.5, 1], [0, 0, 0, 1]]),
+        'face_color': array([[0, 1, 0, 1], [0, 0, 1, 1]]),
+    }
+
+    Events of encodings are reemitted as an event of its channel, so listeners
+    only need to connect to the whole collection.
+    """
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        for channel, encoding in zip(
+            self._channels, self._encodings, strict=True
+        ):
+            encoding.events.connect(self._on_encoding_change)
+            getattr(self.events, channel).connect(self._on_channel_change)
+
+    def _on_channel_change(self, event: Any) -> None:
+        # connecting is a no-op if the encoding is already connected
+        event.value.events.connect(self._on_encoding_change)
+
+    def _on_encoding_change(self, event: Any) -> None:
+        # replaced encodings stay connected, so only forward from current ones
+        for channel, encoding in zip(
+            self._channels, self._encodings, strict=True
+        ):
+            if event.source is encoding:
+                getattr(self.events, channel)(value=encoding)
+                self.events(type_name=channel, value=encoding)
+
+    def __call__(
+        self, features: Any
+    ) -> dict[str, Union[StyleValue, StyleArray]]:
+        """Apply all encodings with the given features to generate style values.
+
+        Parameters
+        ----------
+        features : Dataframe-like
+            The layer features table from which to derive the output values.
+
+        Returns
+        -------
+        dict[str, Union[StyleValue, StyleArray]]
+            Maps from channel/field name to either a single style value
+            (e.g. from a constant encoding) or an array of encoded values the
+            same length as the given features.
+
+        Raises
+        ------
+        KeyError, ValueError
+            If generating values from the given features fails.
+        """
+        return {
+            channel: encoding(features)
+            for channel, encoding in zip(
+                self._channels, self._encodings, strict=True
+            )
+        }
+
+    @property
+    def _channels(self) -> tuple[str, ...]:
+        """Channel names in this style collection.
+
+        Example: ('face_color', 'edge_color', 'size').
+        """
+        return tuple(self.__class__.model_fields)
+
+    @property
+    def _encodings(self) -> tuple[StyleEncoding, ...]:
+        """Encodings in this style collection, one per visual channel.
+
+        The order matches the order of `_channels`.
+        """
+        return tuple(
+            getattr(self, channel_name) for channel_name in self._channels
+        )
+
+    def _apply(self, features: Any) -> None:
+        for encoding in self._encodings:
+            encoding._apply(features)
+
+    def _clear(self) -> None:
+        for encoding in self._encodings:
+            encoding._clear()
+
+    def _refresh(self, features: Any) -> None:
+        self._clear()
+        self._apply(features)
+
+    def _delete(self, indices: IndicesType) -> None:
+        for encoding in self._encodings:
+            encoding._delete(indices)
+
+    def _copy(
+        self, indices: IndicesType
+    ) -> dict[str, Union[StyleValue, StyleArray]]:
+        return {
+            channel: _get_style_values(encoding, indices)
+            for channel, encoding in zip(
+                self._channels, self._encodings, strict=True
+            )
+        }
+
+    def _paste(self, **elements: Mapping[str, StyleEncoding]) -> None:
+        for channel, values in elements.items():
+            getattr(self, channel)._append(values)
+
+
 class _StyleEncodingModel(EventedModel):
     model_config = ConfigDict(extra='forbid')
+
+    @model_validator(mode='before')
+    @classmethod
+    def _check_legacy_encoding_type(cls, values: Any) -> Any:
+        # the encoding type used to be the class name (e.g. 'ConstantColorEncoding')
+        if (
+            isinstance(values, dict)
+            and values.get('encoding_type') == cls.__name__
+        ):
+            # str, as it may be an enum
+            encoding_type = str(cls.model_fields['encoding_type'].default)
+            warnings.warn(
+                f'encoding_type {cls.__name__!r} is deprecated since 0.11.0 '
+                f'and will be removed in the future. Use {encoding_type!r} instead.',
+                FutureWarning,
+                stacklevel=2,
+            )
+            values = {**values, 'encoding_type': encoding_type}
+        return values
 
 
 # The following classes provide generic implementations of common ways
@@ -196,13 +357,21 @@ class _ManualStyleEncoding(
         return self.array
 
     def _apply(self, features: Any) -> None:
-        self.array = self(features)
+        self._update_array(self(features))
 
     def _append(self, array: StyleArray) -> None:
-        self.array = np.append(self.array, array, axis=0)
+        self._update_array(np.append(self.array, array, axis=0))
 
     def _delete(self, indices: IndicesType) -> None:
-        self.array = np.delete(self.array, indices, axis=0)
+        self._update_array(np.delete(self.array, indices, axis=0))
+
+    def _update_array(self, array: StyleArray) -> None:
+        # This should only called when the edited from a layer, which already fires
+        # events itself. By bypassing this we skip event comparisons which are expensive.
+        # Direct use of the setters still compares and fires events.
+        # TODO: might be good to get a smarter lazy event connection for this kind of case
+        #       directly in EventedModel, which currently does not quite cover this
+        self._super_setattr_('array', array)
 
     def _clear(self) -> None:
         pass
@@ -282,6 +451,21 @@ def _get_style_values(
     if values.ndim == value_ndim:
         return values
     return cast(StyleArray | StyleValue, values[indices])
+
+
+def _get_current_style_value(
+    encoding: StyleEncoding[StyleValue, StyleArray],
+    feature_defaults: Any,
+) -> StyleValue:
+    """Returns the style value that the next added element would get."""
+    # the type parameters are lost when narrowing, so cast them back
+    if isinstance(encoding, _ConstantStyleEncoding):
+        return cast('StyleValue', encoding.constant)
+    if isinstance(encoding, _ManualStyleEncoding):
+        return cast('StyleValue', encoding.default)
+    if isinstance(encoding, _DerivedStyleEncoding):
+        return encoding._call_safely(feature_defaults)[0]
+    return encoding(feature_defaults)[0]
 
 
 def _empty_array_like(value: StyleValue) -> StyleArray:
