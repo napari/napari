@@ -4,6 +4,8 @@ This module tests our "pytest plugin" made available in
 because it requires qt, and should be omitted from headless tests.
 """
 
+import os
+
 import pytest
 
 pytest_plugins = 'pytester'
@@ -11,7 +13,7 @@ pytest_plugins = 'pytester'
 
 @pytest.mark.filterwarnings('ignore:`type` argument to addoption()::')
 @pytest.mark.filterwarnings('ignore:The TerminalReporter.writer::')
-def test_make_napari_viewer(pytester_pretty):
+def test_make_napari_viewer(pytester_pretty, monkeypatch):
     """Make sure that our make_napari_viewer plugin works."""
 
     # create a temporary pytest test file
@@ -25,6 +27,13 @@ def test_make_napari_viewer(pytester_pretty):
 
     """
     )
+    # pytest-pystack keeps its monitor process in module globals, so an
+    # inner session that loads it stops the outer session's monitor at
+    # sessionfinish; the outer queue then fills its pipe and blocks
+    # interpreter exit. Older pytest-pretty runpytest() takes no arguments.
+    addopts = os.environ.get('PYTEST_ADDOPTS', '')
+    monkeypatch.setenv('PYTEST_ADDOPTS', f'{addopts} -p no:pystack'.strip())
+
     # run all tests with pytest
     result = pytester_pretty.runpytest()
 
