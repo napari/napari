@@ -5,6 +5,7 @@ import numpy.testing as npt
 import pint
 import pytest
 
+from napari.components.dims import Dims
 from napari.layers.base import LayerLock
 from napari.layers.base._test_util_sample_layer import SampleLayer
 
@@ -330,3 +331,19 @@ def test_loaded_event():
     layer._slicing_state._set_unloaded_slice_id(1)
     layer._slicing_state._update_loaded_slice_id(1)
     assert mock.call_count == 2
+
+
+def test_synchronous_slice_update_spans_nested_refresh():
+    layer = SampleLayer(np.empty((10, 10)))
+    updating = []
+
+    def refresh_again():
+        updating.append(layer._updating_slice)
+        layer.refresh(data_displayed=False)
+        updating.append(layer._updating_slice)
+
+    layer.events.set_data.connect(refresh_again)
+    layer._slice_dims(Dims(), force=True)
+
+    assert updating == [True, True]
+    assert not layer._updating_slice

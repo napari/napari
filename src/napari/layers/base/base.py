@@ -612,6 +612,7 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
         self._mode = self._modeclass('pan_zoom')
         self._projection_mode = self._projectionclass(str(projection_mode))
         self._refresh_blocked = False
+        self._updating_slice = False
         self._ndim = ndim
 
         # Create a transform chain consisting of four transforms:
@@ -1470,6 +1471,16 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
     def _set_view_slice(self):
         raise NotImplementedError
 
+    @contextmanager
+    def _slice_update(self) -> Generator[None, None, None]:
+        """Mark synchronous slice callbacks that must finish before a GUI wait."""
+        previous = self._updating_slice
+        self._updating_slice = True
+        try:
+            yield
+        finally:
+            self._updating_slice = previous
+
     def _slice_dims(
         self,
         dims: Dims,
@@ -1493,17 +1504,18 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
             dims,
             force,
         )
-        state = self._slicing_state
-        previous_request = state._last_slice_id
-        changed = state.set_slice_input_from_dims(dims, force)
-        state._update_loaded_slice_id(previous_request)
-        if force or changed:
-            self._refresh_sync(
-                data_displayed=True,
-                thumbnail=True,
-                highlight=True,
-                extent=True,
-            )
+        with self._slice_update():
+            state = self._slicing_state
+            previous_request = state._last_slice_id
+            changed = state.set_slice_input_from_dims(dims, force)
+            state._update_loaded_slice_id(previous_request)
+            if force or changed:
+                self._refresh_sync(
+                    data_displayed=True,
+                    thumbnail=True,
+                    highlight=True,
+                    extent=True,
+                )
 
     def _world_to_layer_dims(
         self,
@@ -1735,8 +1747,10 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
             self._refresh_sync(extent=extent, force=True)
             # Qt refreshes the display and thumbnail after applying the response.
             self.events.reload(layer=self)
+            return
+
         # Otherwise, slice immediately on the calling thread.
-        else:
+        with self._slice_update():
             if self.visible:
                 state = self._slicing_state
                 previous_request = state._last_slice_id
