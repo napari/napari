@@ -20,6 +20,7 @@ from qtpy.QtWidgets import (
 )
 
 from napari._pydantic_util import get_inner_type
+from napari.utils.events import EventedModel
 
 if TYPE_CHECKING:
     from qtpy.QtGui import QCloseEvent, QKeyEvent, QResizeEvent
@@ -50,10 +51,11 @@ class PreferencesDialog(QDialog):
 
         self._settings = get_settings()
         self._plugin_settings = get_plugin_settings()
+        self._page_settings: list[tuple[str, EventedModel] | None] = []
         self._stack = QStackedWidget(self)
         self._list = QListWidget(self)
         self._list.setObjectName('Preferences')
-        self._list.currentRowChanged.connect(self._stack.setCurrentIndex)
+        self._list.currentRowChanged.connect(self._on_page_changed)
         self._list.setVerticalScrollMode(
             QAbstractItemView.ScrollMode.ScrollPerPixel
         )
@@ -63,7 +65,9 @@ class PreferencesDialog(QDialog):
         self._button_ok = QPushButton('OK')
         self._button_ok.clicked.connect(self.accept)
         self._button_ok.setDefault(True)
-        self._button_restore = QPushButton('Restore defaults')
+        self._button_restore_page = QPushButton('Restore page defaults')
+        self._button_restore_page.clicked.connect(self._restore_page_dialog)
+        self._button_restore = QPushButton('Restore all defaults')
         self._button_restore.clicked.connect(self._restore_default_dialog)
 
         # Layout
@@ -71,6 +75,7 @@ class PreferencesDialog(QDialog):
         left_layout.addWidget(self._list)
         # add a little breathing room between the list and the action buttons
         left_layout.addSpacing(self._button_restore.sizeHint().height())
+        left_layout.addWidget(self._button_restore_page)
         left_layout.addWidget(self._button_restore)
         left_layout.addWidget(self._button_cancel)
         left_layout.addWidget(self._button_ok)
@@ -81,6 +86,35 @@ class PreferencesDialog(QDialog):
 
         # Build dialog from settings
         self._rebuild_dialog()
+
+    def _on_page_changed(self, index: int) -> None:
+        """Show the selected page and update the page-reset button.
+
+        ``self._page_settings`` runs parallel to the rows of ``self._list``
+        and the pages of ``self._stack``. Each entry is either
+        ``(page_name, settings_object)`` or ``None`` for pages with nothing
+        to reset. The "Restore page defaults" button is therefore disabled
+        when:
+
+        * the selected row is the "----Plugin Preferences----" separator
+          (its entry is ``None``), or
+        * ``index`` is out of range, e.g. ``-1``, which is emitted by
+          ``currentRowChanged`` when the list is cleared in
+          ``_rebuild_dialog``.
+        """
+        self._stack.setCurrentIndex(index)
+        can_restore = (
+            0 <= index < len(self._page_settings)
+            and self._page_settings[index] is not None
+        )
+        self._button_restore_page.setEnabled(can_restore)
+        if can_restore:
+            page_name, _ = self._page_settings[index]
+            self._button_restore_page.setToolTip(
+                f"Restore default settings for '{page_name}'"
+            )
+        else:
+            self._button_restore_page.setToolTip('')
 
     def keyPressEvent(self, e: 'QKeyEvent') -> None:
         if e.key() == Qt.Key.Key_Escape:
@@ -107,6 +141,7 @@ class PreferencesDialog(QDialog):
             for name, plugin in self._plugin_settings.items()
         }
 
+        self._page_settings.clear()
         self._list.clear()
         while self._stack.count():
             self._stack.removeWidget(self._stack.currentWidget())
@@ -128,6 +163,7 @@ class PreferencesDialog(QDialog):
         )
         self._list.addItem(item)
         self._stack.addWidget(QWidget())
+        self._page_settings.append(None)
 
         for plugin_name, plugin in self._plugin_settings.items():
             self._add_plugin(plugin_name, plugin)
@@ -181,6 +217,7 @@ class PreferencesDialog(QDialog):
         page_scrollarea.setWidget(full)
         self._list.addItem(plugin.display_name)
         self._stack.addWidget(page_scrollarea)
+        self._page_settings.append((plugin.display_name, plugin))
 
     def _add_page(self, field_name: str, field_info: FieldInfo) -> None:
         """Builds the preferences widget using the json schema builder.
@@ -206,6 +243,7 @@ class PreferencesDialog(QDialog):
 
         self._list.addItem(name)
         self._stack.addWidget(page_scrollarea)
+        self._page_settings.append((name, getattr(self._settings, field_name)))
 
     def _widget_builder(
         self,
@@ -314,27 +352,66 @@ class PreferencesDialog(QDialog):
 
         return schema, values
 
-    def _restore_default_dialog(self):
-        """Launches dialog to confirm restore settings choice."""
-        prev = QApplication.instance().testAttribute(
-            Qt.ApplicationAttribute.AA_DontUseNativeDialogs
-        )
-        QApplication.instance().setAttribute(
-            Qt.ApplicationAttribute.AA_DontUseNativeDialogs, True
-        )
+    def _confirm_restore(self, title: str, message: str) -> bool:
+        """Ask the user to confirm a restore-defaults action.
 
-        response = QMessageBox.question(
-            self,
-            'Restore Settings',
-            'Are you sure you want to restore default settings?',
-            QMessageBox.StandardButton.RestoreDefaults
-            | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.RestoreDefaults,
-        )
-        QApplication.instance().setAttribute(
-            Qt.ApplicationAttribute.AA_DontUseNativeDialogs, prev
-        )
-        if response == QMessageBox.StandardButton.RestoreDefaults:
+        Native dialogs are disabled while the question is shown (this was
+        already the behavior before per-page restore was added). The previous
+        application attribute is always restored afterwards.
+
+        Parameters
+        ----------
+        title : str
+            Title of the confirmation dialog.
+        message : str
+            Message shown in the confirmation dialog.
+
+        Returns
+        -------
+        bool
+            True if the user chose to restore the defaults.
+        """
+        app = QApplication.instance()
+        attr = Qt.ApplicationAttribute.AA_DontUseNativeDialogs
+        prev = app.testAttribute(attr)
+        app.setAttribute(attr, True)
+        try:
+            response = QMessageBox.question(
+                self,
+                title,
+                message,
+                buttons=QMessageBox.StandardButton.RestoreDefaults
+                | QMessageBox.StandardButton.Cancel,
+                defaultButton=QMessageBox.StandardButton.RestoreDefaults,
+            )
+        finally:
+            app.setAttribute(attr, prev)
+        return response == QMessageBox.StandardButton.RestoreDefaults
+
+    def _restore_page_dialog(self) -> None:
+        """Launches dialog to confirm restore settings choice for current page."""
+        index = self._list.currentRow()
+        if not (0 <= index < len(self._page_settings)):
+            return
+        page_info = self._page_settings[index]
+        if page_info is None:
+            return
+
+        page_name, page_setting = page_info
+        if self._confirm_restore(
+            'Restore Page Settings',
+            'Are you sure you want to restore default settings for '
+            f"'{page_name}'?",
+        ):
+            _reset_visible_settings(page_setting)
+
+    def _restore_default_dialog(self) -> None:
+        """Launches dialog to confirm restore settings choice."""
+        if self._confirm_restore(
+            'Restore All Settings',
+            'Are you sure you want to restore all default settings? '
+            'This will reset all napari and plugin preferences.',
+        ):
             self._settings.reset()
             for plugin_setting in self._plugin_settings.values():
                 plugin_setting.reset()
@@ -363,6 +440,33 @@ class PreferencesDialog(QDialog):
         for name, values in self._starting_plugin_values.items():
             self._plugin_settings[name].update(values)
         super().reject()
+
+
+def _reset_visible_settings(model: EventedModel) -> None:
+    """Reset settings on ``model`` to defaults, skipping hidden fields.
+
+    Fields listed in ``NapariConfig.preferences_exclude`` are not shown on
+    a preferences page and are therefore preserved when restoring a single
+    page's defaults.
+    """
+    excluded = set(
+        getattr(
+            getattr(model, 'NapariConfig', None),
+            'preferences_exclude',
+            (),
+        )
+    )
+    for name, value in model._defaults.items():
+        if name in excluded:
+            continue
+        current = getattr(model, name)
+        if isinstance(current, EventedModel):
+            _reset_visible_settings(current)
+        elif (
+            not model.model_config.get('frozen', False)
+            and not model.__class__.model_fields[name].frozen
+        ):
+            setattr(model, name, value)
 
 
 def update_widget_state(name, widget):
