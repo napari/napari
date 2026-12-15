@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from enum import StrEnum, auto
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Literal, TypeAlias
@@ -9,9 +10,15 @@ from app_model.types import KeyMod
 from pydantic import BaseModel, ConfigDict
 from typing_extensions import deprecated
 
-from napari.utils.key_bindings import _appmodel_to_vispy_mods
+from napari.utils.key_bindings import (
+    _appmodel_to_vispy_mods,
+    _vispy_to_appmodel_mods,
+)
 
 if TYPE_CHECKING:
+    from vispy.app.canvas import (
+        MouseEvent as VispyMouseEvent,
+    )
     from vispy.util.keys import Key
 
 
@@ -146,3 +153,42 @@ class MouseEvent(BaseModel):
     @property
     def is_dragging(self) -> bool:
         return self.press_event is not None
+
+
+class _NapariMouseEvent:
+    def __new__(
+        cls,
+        event: VispyMouseEvent,
+        position: Vector3D,
+        **kwargs,
+    ) -> MouseEvent:
+        public_attrs = {
+            k: v
+            for k, v in event.__dict__.items()
+            if not k.startswith('_')
+            and k not in ('pos', 'type', 'modifiers', 'delta')
+        }
+        return MouseEvent(
+            type=event.type,
+            canvas_position=event.pos,
+            world_position=position,
+            modifier_keys=_vispy_to_appmodel_mods(event.modifiers),
+            delta=tuple(
+                np.array(event.delta) * (-1 if event.native.inverted() else 1)
+            ),
+            **public_attrs,
+            **kwargs,
+        )
+
+
+def __getattr__(name) -> type[_NapariMouseEvent] | None:
+    if name == 'NapariMouseEvent':
+        warnings.warn(
+            'NapariMouseEvent is deprecated and will be removed soon. Use MouseEvent instead.',
+            category=DeprecationWarning,
+        )
+        return _NapariMouseEvent
+    return None
+
+
+__all__ = ['MouseEvent', 'MouseEventType']
