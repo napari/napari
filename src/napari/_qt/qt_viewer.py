@@ -9,6 +9,7 @@ import weakref
 from collections import deque
 from concurrent.futures import Future
 from pathlib import Path
+from time import monotonic
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -202,6 +203,7 @@ class QtViewer(QSplitter):
         self._key_map_handler.keymap_providers = [self.viewer]
         self._console_backlog: list[dict[str, Any]] = []
         self._console: QtConsole | None = None
+        self._capturing = False
         # futures whose result is still to be added, see `_add_future`
         self._futures: dict[Future, Callable[..., None]] = {}
 
@@ -717,6 +719,65 @@ class QtViewer(QSplitter):
         if self._can_apply_slice(layer, request_id):
             layer._refresh_sync(thumbnail=True, highlight=True)
 
+    def _check_can_wait(self) -> None:
+        if QThread.currentThread() != self.thread():
+            raise RuntimeError(
+                'Slice updates must be applied on the Qt thread'
+            )
+        if self._applying_slices:
+            raise RuntimeError(
+                'Cannot wait for slices while applying slice updates'
+            )
+        if self.viewer._layer_slicer.is_submitting:
+            raise RuntimeError('Cannot wait while submitting slice requests')
+        if self._capturing:
+            raise RuntimeError('Cannot wait while capturing a screenshot')
+
+    @contextlib.contextmanager
+    def _capture(self) -> Generator[None]:
+        """Prevent recursive captures and waits while changing the view."""
+        self._check_can_wait()
+        self._capturing = True
+        try:
+            yield
+        finally:
+            self._capturing = False
+
+    def _wait_until_slices_applied(self, timeout: float | None = None) -> None:
+        """Apply pending slices, including any requested by their callbacks."""
+        self._check_can_wait()
+        self._settle_slices(timeout)
+
+    def _settle_slices(
+        self, timeout: float | None, *, update_view: bool = False
+    ) -> None:
+        """Apply submitted slices, optionally requesting tiles for the current view."""
+        slicer = self.viewer._layer_slicer
+        deadline = None if timeout is None else monotonic() + timeout
+        while True:
+            submitted = slicer.submission_count
+            slicer.wait_until_idle(timeout=timeout)
+            # Each worker posts its response before its future completes.
+            QCoreApplication.sendPostedEvents(self, _SliceEvent.event_type)
+
+            # The framebuffer draw event runs after Vispy renders. Check the
+            # viewport here, once the layers have the current displayed axes.
+            if (
+                update_view
+                and slicer.submission_count == submitted
+                and not self._welcome_widget.isVisible()
+            ):
+                self.canvas.on_draw(None)
+
+            # A callback can start a read that finishes before we get here,
+            # leaving a queued response even if no futures remain.
+            if slicer.submission_count == submitted:
+                return
+            if deadline is not None:
+                timeout = deadline - monotonic()
+                if timeout <= 0:
+                    raise TimeoutError('Slicing did not settle in time.')
+
     def _on_active_change(self) -> None:
         """When active layer changes change keymap handler."""
         self._key_map_handler.keymap_providers = (
@@ -1069,14 +1130,6 @@ class QtViewer(QSplitter):
                 f'screenshot size must be 2 values, got {len(size)}'
             )
 
-        try:
-            self.viewer._layer_slicer.wait_until_idle(timeout=5)
-        except TimeoutError as e:  # pragma: no cover
-            raise TimeoutError(
-                'Slicing was too slow. Wait for all layers to load before taking a screenshot, '
-                'or disable async slicing in Preferences->Experimental.'
-            ) from e
-
         if fit_to_data_extent:
             # Use the same scene parameter calculations as in viewer_model.fit_to_view
             ndisplay = self.viewer.dims.ndisplay
@@ -1096,19 +1149,48 @@ class QtViewer(QSplitter):
             )
             size = np.ceil(scene_size / extent_scale * grid_shape).astype(int)
 
-        with self.resize_canvas(size, scale):
+        with self._capture(), self.resize_canvas(size, scale):
             if fit_to_data_extent:
                 self.viewer.fit_to_view(margin=0)
-            if self._welcome_widget.isVisible():
-                img = self.canvas.native.grab().toImage()
-            else:
-                img = self.canvas.screenshot()
+            img = self._grab_canvas()
             if flash:
                 from napari._qt.utils import add_flash_animation
 
                 add_flash_animation(self)
 
             return img
+
+    def _grab_canvas(self) -> QImage:
+        """Capture the canvas once the final size and camera are set."""
+        self._prepare_screenshot()
+        if self._welcome_widget.isVisible():
+            return self.canvas.native.grab().toImage()
+        return self.canvas.screenshot()
+
+    def _prepare_screenshot(self) -> None:
+        """Apply pending slices and any tiles needed at the capture size."""
+
+        try:
+            self._settle_slices(timeout=5, update_view=True)
+        except TimeoutError as e:
+            raise TimeoutError(
+                'Slicing was too slow. Wait for all layers to load before taking a screenshot, '
+                'or disable async slicing in Preferences->Experimental.'
+            ) from e
+
+    @contextlib.contextmanager
+    def _preserve_view(self) -> Generator[None]:
+        """Restore the canvas and camera even if setup or capture fails."""
+        camera = self.viewer.scene.camera
+        size = self.canvas.size
+        center = camera.center
+        zoom = camera.zoom
+        try:
+            yield
+        finally:
+            self.canvas.size = size
+            camera.center = center
+            camera.zoom = zoom
 
     @contextlib.contextmanager
     def resize_canvas(
@@ -1123,25 +1205,19 @@ class QtViewer(QSplitter):
         scale: float
             Scale factor to modify final canvas size.
         """
-        canvas = self.canvas
-        prev_size = canvas.size
-        camera = self.viewer.scene.camera
-        old_center = camera.center
-        old_zoom = camera.zoom
         if size is not None:
             size_arr = np.asarray(size) / self.devicePixelRatio()
         else:
-            size_arr = np.asarray(prev_size)
+            size_arr = np.asarray(self.canvas.size)
         size_arr = (size_arr * scale).astype(np.int64)
 
-        camera.zoom = old_zoom * scale
-        canvas.size = tuple(size_arr)
-        try:
+        with self._preserve_view():
+            # A native resize can draw synchronously before the capture is fitted.
+            # Let _prepare_screenshot request tiles after fitting the camera.
+            with self.viewer._defer_slicing():
+                self.viewer.scene.camera.zoom *= scale
+                self.canvas.size = tuple(size_arr)
             yield
-        finally:
-            canvas.size = prev_size
-            camera.center = old_center
-            camera.zoom = old_zoom
 
     def clipboard(self, flash: bool = True) -> None:
         """Take a screenshot of the currently displayed screen and copy the
@@ -1559,28 +1635,26 @@ class QtViewer(QSplitter):
 
         screenshot_list = []
         camera = self.viewer.scene.camera
-        start_camera_center = camera.center
-        start_camera_zoom = camera.zoom
-        canvas = self.canvas
-        prev_size = canvas.size
-
         visible_dims = list(self.viewer.dims.displayed)
         step = min(self.viewer.layers.extent.step[visible_dims])
 
-        for index, roi in enumerate(rois):
-            center_coord, height, width = get_center_bbox(roi)
-            camera.center = (float(center_coord[0]), float(center_coord[1]))
-            canvas.size = (int(height / step), int(width / step))
-
-            camera.zoom = 1 / step
-            path = paths[index] if paths is not None else None
-            screenshot_list.append(
-                self.screenshot(path=path, scale=scale, flash=False)
-            )
-
-        canvas.size = prev_size
-        camera.center = start_camera_center
-        camera.zoom = start_camera_zoom
+        with self._capture(), self._preserve_view():
+            for index, roi in enumerate(rois):
+                center_coord, height, width = get_center_bbox(roi)
+                # ROIs use logical canvas pixels. Round to the original
+                # canvas size before applying the export scale.
+                size = np.array([height / step, width / step], dtype=int)
+                with self.viewer._defer_slicing():
+                    camera.center = (
+                        float(center_coord[0]),
+                        float(center_coord[1]),
+                    )
+                    self.canvas.size = tuple((size * scale).astype(int))
+                    camera.zoom = scale / step
+                img = QImg2array(self._grab_canvas())
+                if paths is not None:
+                    imsave(str(paths[index]), img)
+                screenshot_list.append(img)
 
         return screenshot_list
 

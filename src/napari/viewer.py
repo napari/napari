@@ -111,6 +111,48 @@ class Viewer(ViewerModel):
     def window(self) -> Window:
         return self._window
 
+    def wait_for_slices(self, timeout: float | None = None) -> None:
+        """Wait for this viewer to load and apply the requested slices.
+
+        With asynchronous slicing, a script can keep running while a new
+        plane loads. Use this method if the next step needs the new data.
+        Screenshots and exports already wait for the slices they need.
+
+        .. versionadded:: 0.11.0
+
+        Parameters
+        ----------
+        timeout : float or None
+            Seconds to wait in total. The default, None, waits indefinitely.
+            A running callback cannot be interrupted.
+
+        Raises
+        ------
+        TimeoutError
+            If slices are still pending when the timeout expires.
+        RuntimeError
+            If called outside the Qt thread or from a callback that runs
+            while requesting slices, applying them, or capturing an image.
+
+        Notes
+        -----
+        If a callback requests another slice while a slice is being applied,
+        this method waits for that slice too. It does not run timers or
+        redraw the canvas. After a zoom, the viewer may only request new
+        multiscale tiles on the next draw.
+
+        Napari reports read errors separately. If a read fails, the
+        previous slice may still be displayed.
+
+        Examples
+        --------
+        Select plane 3 in a stack and wait for it to load.
+
+        >>> viewer.dims.set_current_step(0, 3)
+        >>> viewer.wait_for_slices(timeout=5)
+        """
+        self.window._qt_viewer._wait_until_slices_applied(timeout=timeout)
+
     def update_console(
         self, variables: dict[str, Any] | str | list[str] | tuple[str, ...]
     ) -> None:

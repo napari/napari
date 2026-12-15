@@ -1757,7 +1757,9 @@ class Window:
                 fit_to_data_extent=fit_to_data_extent,
             )
         else:
-            img = self._qt_window.grab().toImage()
+            with self._qt_viewer._capture():
+                self._qt_viewer._prepare_screenshot()
+                img = self._qt_window.grab().toImage()
             if flash:
                 add_flash_animation(self._qt_window)
         return img
