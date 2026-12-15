@@ -98,6 +98,12 @@ class _SliceGroup:
 class _LayerSlicer:
     """Schedule synchronous and asynchronous layer slicing for a viewer.
 
+    Async requests for one view are grouped so the consumer can present them
+    together. A waiting group can be replaced by a newer view or merged with
+    compatible reloads. Once a group starts, it reserves its layers until
+    its events have been emitted and its futures settled. A started full view
+    update also holds back reloads of layers outside that group.
+
     Events may be emitted from the main thread or a worker. Consumers that
     update GUI state must hand off to the main thread, as QtViewer does.
 
@@ -163,7 +169,7 @@ class _LayerSlicer:
             self._force_sync = previous
 
     def wait_until_idle(self, timeout: float | None = None) -> None:
-        """Wait for reads, event emission, and completion of all callbacks.
+        """Wait for reads, event emission, and release of group reservations.
 
         Qt may still have responses queued for presentation. Call outside
         slicer event and future callbacks, which must return before their
@@ -211,7 +217,8 @@ class _LayerSlicer:
             For synchronous layers, set the slice input and refresh the
             display from the existing slice, even if the input is unchanged.
         view_update : bool
-            True when slicing the whole viewer after a view change.
+            A submission for the whole viewer replaces all waiting work.
+            Other submissions can update a waiting group at the same view.
 
         Returns
         -------
