@@ -12,7 +12,10 @@ from qtpy.QtWidgets import (
 )
 
 from napari._qt.utils import qt_signals_blocked
-from napari.utils.events.event_utils import connect_setattr, disconnect_events
+from napari.utils.events.event_utils import (
+    _disconnect_all_events,
+    connect_setattr,
+)
 
 if TYPE_CHECKING:
     from napari.components.histogram import HistogramModel
@@ -95,4 +98,4 @@ class QtHistogramSettingsWidget(QWidget):
 
     def cleanup(self) -> None:
         """Disconnect event handlers."""
-        disconnect_events(self._histogram.events, self)
+        _disconnect_all_events(self._histogram, self)

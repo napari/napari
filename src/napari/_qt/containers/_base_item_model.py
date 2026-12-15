@@ -10,8 +10,8 @@ from qtpy.QtCore import (
     Qt,
 )
 
-from napari.utils.events import disconnect_events
 from napari.utils.events.containers import SelectableEventedList
+from napari.utils.events.event_utils import _disconnect_all_events
 
 if TYPE_CHECKING:
     from qtpy.QtCore import QObject
@@ -225,7 +225,7 @@ class _BaseEventedItemModel(QAbstractItemModel, Generic[ItemType]):
 
         if current_root is not None:
             # we're changing roots... disconnect previous root
-            disconnect_events(self._root.events, self)
+            _disconnect_all_events(self._root, self)
 
         self._root = root
         self._root.events.removing.connect(self._on_begin_removing)

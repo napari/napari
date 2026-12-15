@@ -7,7 +7,6 @@ import numpy as np
 from napari._vispy.overlays.base import ViewerOverlayMixin, VispySceneOverlay
 from napari._vispy.visuals.axes import AXES_COLORS
 from napari._vispy.visuals.crosshair import Crosshair
-from napari.utils.events import disconnect_events
 
 if TYPE_CHECKING:
     from napari.components.overlays import CrosshairOverlay
@@ -72,11 +71,6 @@ class VispyCrosshairOverlay(ViewerOverlayMixin, VispySceneOverlay):
 
     def _on_gap_change(self) -> None:
         self.node.gap = self.overlay.gap
-
-    def close(self) -> None:
-        disconnect_events(self.viewer.cursor.events, self)
-        disconnect_events(self.viewer.dims.events, self)
-        super().close()
 
     def reset(self) -> None:
         super().reset()
