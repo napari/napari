@@ -64,7 +64,7 @@ napari-resources = ">=1.0.1"
 
 # both pyqt6 and pyside6 depend on qt6-main, so it is enough to constrain it once
 [package.run-constraints]
-qt6-main = "!=6.11.0,!=6.11.1"  # Qt 6.11.1 causes dock widget and layout resizing problems
+qt6-main = "!=6.11.0,!=6.11.1,!=6.11.3,!=6.12.0"
 
 # there is no automatic mapping from `optional-dependencies`
 # to `package.extra-dependencies` yet,
