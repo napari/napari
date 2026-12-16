@@ -2,7 +2,7 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _wait_for_histogram_worker(monkeypatch):
+def _wait_for_histogram_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     """Wait for busy histogram threads instead of detaching them.
 
     The short timeout used in the application keeps the GUI responsive, but on
