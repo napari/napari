@@ -2383,6 +2383,28 @@ def test_copy_and_paste():
     assert len(layer.data) == SHAPE_DIM_0 + 4
 
 
+@pytest.mark.parametrize('ndim', [2, 3])
+def test_get_index_and_intersection_2d(ndim):
+    """A 2D click returns the full layer coordinates without a view ray."""
+    prefix = (0,) * (ndim - 2)
+    vertices = [
+        (*prefix, y, x) for y, x in [(0, 0), (0, 10), (10, 10), (10, 0)]
+    ]
+    layer = Shapes(
+        [np.array(vertices)], shape_type='rectangle', scale=(2,) * ndim
+    )
+    displayed = [ndim - 2, ndim - 1]
+
+    index, point = layer.get_index_and_intersection(
+        (*prefix, 12, 16), None, displayed
+    )
+    assert index == 0
+    np.testing.assert_allclose(point, (*prefix, 6, 8))
+    assert layer.get_index_and_intersection(
+        (*prefix, 30, 30), None, displayed
+    ) == (None, None)
+
+
 def test_value():
     """Test getting the value of the data at the current coordinates."""
     np.random.seed(0)
