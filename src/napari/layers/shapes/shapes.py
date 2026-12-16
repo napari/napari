@@ -3191,39 +3191,35 @@ class Shapes(Layer):
 
     def get_index_and_intersection(
         self,
-        position: npt.ArrayLike,
-        view_direction: npt.ArrayLike | None,
+        position: np.ndarray,
+        view_direction: np.ndarray,
         dims_displayed: list[int],
     ) -> tuple[float | int | None, npt.NDArray | None]:
-        """Get the shape index and intersection point of the first shape
-        (i.e., closest to start_point) "under" a mouse click.
+        """Get the first shape intersected by a viewing ray in a 3D view.
+
+        This method requires a view direction. For 2D picking, use
+        ``get_value(position, world=True)`` with the mouse event position.
 
         See examples/add_points_on_nD_shapes.py for example usage.
 
         Parameters
         ----------
-        position : array-like
+        position : np.ndarray
             Click position in world coordinates.
-        view_direction : array-like or None
-            Unit vector along the viewing ray in world coordinates, or
-            None for a 2D view.
+        view_direction : np.ndarray
+            Unit vector giving the direction of the ray in world coordinates.
         dims_displayed : list of int
-            A list of the dimensions currently being displayed in the viewer.
+            Indices of the three dimensions displayed in the viewer.
 
         Returns
         -------
         shape_index : int or None
-            Index of the frontmost shape under the click, or None on a miss.
+            Index of the first shape along the ray, or None if the ray
+            misses all shapes.
         intersection_point : np.ndarray or None
-            Intersection in layer coordinates, or None on a miss. In a 2D
-            view this is the click position in the current slice.
+            Intersection point in layer coordinates, or None if the ray
+            misses all shapes.
         """
-        if len(dims_displayed) == 2:
-            point = self.world_to_data(position)
-            coord = point[list(self._slice_input.displayed)]
-            index = self._data_view.inside(coord)
-            return index, point if index is not None else None
-
         start_point, end_point = self.get_ray_intersections(
             position, view_direction, dims_displayed
         )
