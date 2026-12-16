@@ -101,7 +101,8 @@ class _HistogramWorker(QThread):
         if not self.isRunning():
             self.start()
 
-    def cancel(self) -> None:
+    def cancel_generation(self) -> None:
+        """Marks the current generation as stale."""
         with self._gen_lock:
             self._generation += 1
 
@@ -116,7 +117,7 @@ class _HistogramWorker(QThread):
             return
         self._stopped = True
         self.requestInterruption()
-        self.cancel()
+        self.cancel_generation()
         self._request_event.set()
         if not self.isRunning() or self.wait(self.STOP_TIMEOUT_MS):
             return
@@ -254,7 +255,7 @@ class HistogramComputer(QObject):
 
     def cancel(self) -> None:
         """Abandon the running computation, if any."""
-        self._worker.cancel()
+        self._worker.cancel_generation()
 
     def stop(self) -> None:
         """Disconnect from the layer and stop the thread. This is final."""
