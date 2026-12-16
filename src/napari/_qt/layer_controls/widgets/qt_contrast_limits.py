@@ -20,6 +20,7 @@ from superqt import (
 )
 
 from napari._qt.dialogs.qt_modal import QtPopup
+from napari._qt.layer_controls._histogram_computer import HistogramComputer
 from napari._qt.layer_controls.widgets.qt_widget_controls_base import (
     QtWidgetControlsBase,
     QtWrappedLabel,
@@ -29,6 +30,7 @@ from napari._qt.widgets.qt_histogram import QtHistogramWidget
 from napari._qt.widgets.qt_mode_buttons import QtModePushButton
 from napari.layers import Image, Surface
 from napari.utils._dtype import normalize_dtype
+from napari.utils.events import disconnect_events
 from napari.utils.events.event_utils import connect_no_arg, connect_setattr
 
 
@@ -183,7 +185,7 @@ class QContrastLimitsPopup(QtPopup):
         # Histogram canvas construction is lazy
         # (_ensure_histogram_content) to avoid a PySide6 segfault when
         # creating native GL widgets during __init__.
-        self.histogram = QtHistogramWidget(self._layer, mirror=True)
+        self.histogram = QtHistogramWidget(self._layer)
         self._layout.addWidget(self.histogram)
         self.histogram_button = QtModePushButton(
             self._layer,
@@ -391,6 +393,7 @@ class QtContrastLimitsControl(QtWidgetControlsBase):
         self.histogram_button.installEventFilter(self)
         self._clim_layout.addWidget(self.histogram_button)
 
+        self._histogram_computer = HistogramComputer(self._layer, parent=self)
         self.histogram = QtHistogramWidget(self._layer)
         self.histogram.setProperty('foreground', 'true')
 
@@ -466,11 +469,18 @@ class QtContrastLimitsControl(QtWidgetControlsBase):
 
     def _enable_histogram(self, enabled: bool) -> None:
         if enabled:
-            self.histogram._schedule_histogram_compute()
+            self._histogram_computer.schedule()
             self.histogram.show()
         else:
             self.histogram.hide()
-            self.histogram.cancel_histogram_compute()
+            self._histogram_computer.cancel()
+
+    def disconnect_widget_controls(self) -> None:
+        """Disconnect from the layer and stop computing the histogram."""
+        super().disconnect_widget_controls()
+        disconnect_events(self._layer.histogram.events, self)
+        self._histogram_computer.stop()
+        self.histogram.disconnect_widget_controls()
 
     def get_widget_controls(
         self,

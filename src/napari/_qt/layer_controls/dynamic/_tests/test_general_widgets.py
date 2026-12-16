@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from qtpy.QtCore import QThreadPool
 from qtpy.QtWidgets import QLabel, QWidget
 
 from napari._qt.layer_controls.dynamic.widgets import (
@@ -143,6 +142,11 @@ class TestQtContrastLimitsControl:
         qt_wrap.add_control(control)
 
         control.histogram_button.click()
+        worker = control._histogram_computer._worker
+        assert worker.isRunning()
+
+        control.disconnect_widget_controls()
+        assert worker.isFinished()
 
     def test_histogram_button_toggle_creates_inline_content(
         self, qt_wrap: QtWrap
@@ -205,6 +209,36 @@ class TestQtContrastLimitsControl:
 
         control.disconnect_widget_controls()
 
+    def test_popup_and_inline_show_the_same_computation(
+        self, qt_wrap: QtWrap, qtbot: QtBot
+    ) -> None:
+        layer = Image(np.linspace(0, 1, 64, dtype=np.float32).reshape(8, 8))
+        control = QtContrastLimitsControl([layer])
+        qt_wrap.add_control(control)
+        # Create the inline canvas first: adding the first OpenGL widget to a
+        # window recreates it, which closes an open popup.
+        layer.histogram.enabled = True
+        control.show_clim_popup()
+        popup = control.clim_popup
+        qt_wrap.add_widget(popup)
+
+        layer.histogram.bins = 16
+        qtbot.waitUntil(
+            lambda: len(popup.histogram.counts) == 16, timeout=10000
+        )
+        np.testing.assert_array_equal(
+            popup.histogram.counts, control.histogram.counts
+        )
+
+        # closing the popup does not stop the computation for the control
+        popup.close()
+        layer.histogram.bins = 32
+        qtbot.waitUntil(
+            lambda: len(control.histogram.counts) == 32, timeout=10000
+        )
+
+        control.disconnect_widget_controls()
+
     def test_disconnect_widget_controls_calls_cleanup(
         self, qt_wrap: QtWrap
     ) -> None:
@@ -235,10 +269,9 @@ class TestQtContrastLimitsControl:
 
         control.histogram._ensure_histogram_content()
         layer.histogram.enabled = True
-        QThreadPool.globalInstance().waitForDone(2000)
         control.disconnect_widget_controls()
         # should not hang or error after the worker is aborted
-        QThreadPool.globalInstance().waitForDone(2000)
+        assert control._histogram_computer._worker.isFinished()
 
 
 class TestQContrastLimitsPopup:

@@ -1,11 +1,9 @@
 import numpy as np
-import pytest
 
-from napari._qt.widgets.qt_histogram import QtHistogramWidget, _HistogramWorker
+from napari._qt.widgets.qt_histogram import QtHistogramWidget
 from napari._qt.widgets.qt_histogram_settings import QtHistogramSettingsWidget
-from napari.components.histogram import Histogram
 from napari.layers import Image
-from napari.utils.histogram import get_cached_histogram, set_cached_histogram
+from napari.utils.histogram import set_cached_histogram
 
 
 def test_qt_histogram_settings_mode_sync(qtbot):
@@ -82,30 +80,13 @@ def test_qt_histogram_widget_shows_computed(qtbot):
     widget._ensure_histogram_content()
     qtbot.addWidget(widget)
 
-    _, counts = layer.histogram.compute(layer)
+    bin_edges, counts = layer.histogram.compute(layer)
 
     assert len(counts) == 256
+    np.testing.assert_allclose(widget.bin_edges, bin_edges)
+    np.testing.assert_allclose(widget.counts, counts)
     # The visual was fed data (no crash) and the canvas is alive.
     assert widget.histogram_canvas.histogram_visual is not None
-    widget.cleanup()
-
-
-def test_qt_histogram_widget_uses_cached_histogram(qtbot):
-    """A cached histogram is displayed without starting a computation."""
-    layer = Image(np.linspace(0, 1, 64, dtype=np.float32).reshape(8, 8))
-    layer.histogram.enabled = True
-    edges = np.linspace(0, 1, 5)
-    counts = np.ones(4)
-    set_cached_histogram(layer, edges, counts)
-
-    widget = QtHistogramWidget(layer)
-    qtbot.addWidget(widget)
-    widget._schedule_histogram_compute()
-
-    np.testing.assert_allclose(widget.bin_edges, edges)
-    np.testing.assert_allclose(widget.counts, counts)
-    assert widget._histogram_worker is None
-
     widget.cleanup()
 
 
@@ -205,68 +186,3 @@ def test_histogram_visual_update_bars_zero_range(qtbot):
     )
 
     widget.cleanup()
-
-
-@pytest.fixture
-def layer():
-    return Image(np.linspace(0, 1, 64, dtype=np.float32).reshape(8, 8))
-
-
-@pytest.fixture
-def values():
-    return np.linspace(0, 1, 5), np.ones(4)
-
-
-def test_worker_uses_cached_values(monkeypatch, layer, values, qtbot):
-
-    edges, counts = values
-    set_cached_histogram(layer, edges, counts)
-
-    def fail(*args, **kwargs):
-        raise AssertionError('the histogram should not be recomputed')
-
-    monkeypatch.setattr(Histogram, '_compute_async_no_events', fail)
-
-    worker = _HistogramWorker(layer)
-    result = worker._compute_once(0)
-    assert result is not None
-    np.testing.assert_allclose(result[0], edges)
-    np.testing.assert_allclose(result[1], counts)
-
-
-def test_worker_populates_the_cache(layer, qtbot):
-    from napari._qt.widgets.qt_histogram import _HistogramWorker
-
-    worker = _HistogramWorker(layer)
-    result = worker._compute_once(0)
-    assert result is not None
-
-    cached = get_cached_histogram(layer)
-    assert cached is not None
-    np.testing.assert_allclose(cached[0], result[0])
-    np.testing.assert_allclose(cached[1], result[1])
-
-
-def test_worker_reuses_the_cache_of_the_previous_mode(
-    monkeypatch, layer, qtbot
-):
-    """Each mode keeps its own histogram when switching back and forth."""
-    from napari._qt.widgets.qt_histogram import _HistogramWorker
-
-    modes: list[str] = []
-    original = Histogram._compute_async_no_events
-
-    def counting(self, layer):
-        modes.append(self.mode)
-        return original(self, layer)
-
-    monkeypatch.setattr(Histogram, '_compute_async_no_events', counting)
-
-    worker = _HistogramWorker(layer)
-    worker._compute_once(0)
-    layer.histogram.mode = 'full'
-    worker._compute_once(0)
-    layer.histogram.mode = 'canvas'
-    worker._compute_once(0)
-
-    assert modes == ['canvas', 'full']
