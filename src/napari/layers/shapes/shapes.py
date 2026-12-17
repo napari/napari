@@ -3198,18 +3198,18 @@ class Shapes(Layer):
         """Get the first shape intersected by a viewing ray in a 3D view.
 
         This method requires a view direction. For 2D picking, use
-        ``get_value(position, world=True)`` with the mouse event position.
+        :meth:`~napari.layers.Shapes.get_value` instead.
 
         See examples/add_points_on_nD_shapes.py for example usage.
 
         Parameters
         ----------
-        position : np.ndarray
-            Click position in world coordinates.
+        position : tuple
+            Position in either data or world coordinates.
         view_direction : np.ndarray
-            Unit vector giving the direction of the ray in world coordinates.
+            A unit vector giving the direction of the ray in nD world coordinates.
         dims_displayed : list of int
-            Indices of the three dimensions displayed in the viewer.
+            A list of the dimensions currently being displayed in the viewer.
 
         Returns
         -------
