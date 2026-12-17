@@ -38,6 +38,11 @@ def _save_selected_layers(qt_viewer: QtViewer) -> None:
     qt_viewer._save_layers_dialog(selected=True)
 
 
+def _open_preferences(window: Window | None = None) -> None:
+    if window is not None:
+        window._open_preferences_dialog()
+
+
 def _restart(window: Window) -> None:
     window._qt_window.restart()
 
@@ -111,7 +116,7 @@ Q_FILE_ACTIONS: list[Action] = [
     Action(
         id='napari.window.file.show_preferences_dialog',
         title='Preferences',
-        callback=Window._open_preferences_dialog,
+        callback=_open_preferences,
         menus=[{'id': MenuId.MENUBAR_FILE, 'group': MenuGroup.PREFERENCES}],
         # TODO: revert to `StandardKeyBinding.Preferences` after app-model>0.2.0
         keybindings=[{'primary': KeyMod.CtrlCmd | KeyCode.Comma}],
