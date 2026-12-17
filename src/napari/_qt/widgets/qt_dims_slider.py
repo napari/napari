@@ -308,6 +308,7 @@ class QtDimSliderWidget(QWidget):
         self.lock_button.setProperty('flash', enabled)
         self.lock_button.style().unpolish(self.lock_button)
         self.lock_button.style().polish(self.lock_button)
+
     def _reset_playback_settings(self) -> None:
         """Re-read this axis's playback settings from the preferences."""
         settings = get_settings()
