@@ -38,7 +38,6 @@ from napari.components import Dims
 from napari.components.dims import AxisLockedError
 from napari.settings import get_settings
 from napari.settings._constants import LoopMode
-from napari.utils.events.event_utils import connect_setattr_value
 
 if TYPE_CHECKING:
     from qtpy.QtGui import QResizeEvent
@@ -110,16 +109,10 @@ class QtDimSliderWidget(QWidget):
 
         settings = get_settings()
         self._fps = settings.application.playback_fps
-        connect_setattr_value(
-            settings.application.events.playback_fps, self, 'fps'
-        )
 
         self._minframe = 0
         self._maxframe = 0
         self._loop_mode = settings.application.playback_mode
-        connect_setattr_value(
-            settings.application.events.playback_mode, self, 'loop_mode'
-        )
 
         layout = QHBoxLayout()
         self.axis_label = self._create_axis_label_widget()
@@ -263,6 +256,7 @@ class QtDimSliderWidget(QWidget):
 
         play_button.fpsspin.editingFinished.connect(self._fps_listener)
         play_button.reverse_check.toggled.connect(self._fps_listener)
+        play_button.reset_button.clicked.connect(self._reset_playback_settings)
         self.play_stopped.connect(play_button._handle_stop)
         self.play_started.connect(play_button._handle_start)
         return play_button
@@ -314,6 +308,19 @@ class QtDimSliderWidget(QWidget):
         self.lock_button.setProperty('flash', enabled)
         self.lock_button.style().unpolish(self.lock_button)
         self.lock_button.style().polish(self.lock_button)
+    def _reset_playback_settings(self) -> None:
+        """Re-read this axis's playback settings from the preferences."""
+        settings = get_settings()
+        fps = settings.application.playback_fps
+        # Set both controls before announcing: a mid-edit emit would hand a
+        # running animation a speed the user never chose.
+        with qt_signals_blocked(self.play_button.reverse_check):
+            self.play_button.reverse_check.setChecked(fps < 0)
+            self.play_button.fpsspin.setValue(abs(fps))
+        self._fps_listener()
+        self.play_button.mode_combo.setCurrentText(
+            str(settings.application.playback_mode).replace('_', ' ')
+        )
 
     def _fps_listener(self, *_) -> None:
         fps = self.play_button.fpsspin.value()
@@ -620,6 +627,14 @@ class QtPlayButton(QPushButton):
         )
         mode_combo.setCurrentText(str(self.mode).replace('_', ' '))
         self.mode_combo = mode_combo
+
+        reset_button = QPushButton('restore defaults', parent=self.popup)
+        reset_button.setObjectName('playbackResetButton')
+        reset_button.setToolTip(
+            'Reset this axis to the playback speed and mode set in preferences.'
+        )
+        form_layout.insertRow(3, reset_button)
+        self.reset_button = reset_button
 
     def mouseReleaseEvent(self, event):
         """Show popup for right-click, toggle animation for right click.

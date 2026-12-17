@@ -59,12 +59,12 @@ def set_app_id(app_id):
 def _svg_path_to_icon(path: str | Path) -> QIcon:
     """Generate QIcon object from svg file.
 
-    Generate icon with resolutions  16x16, 32x32, 48x48, 64x64 and 128x128
+    Generate icon with various resolutions.
     """
     renderer = QSvgRenderer(str(path))
     icon = QIcon()
 
-    for s in (16, 32, 48, 64, 128):
+    for s in (16, 32, 48, 64, 128, 256, 512, 1024):
         pixmap = QPixmap(QSize(s, s))
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
