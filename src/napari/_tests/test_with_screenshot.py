@@ -526,6 +526,19 @@ def test_crosshair_drawn_at_cursor(make_napari_viewer):
     moved = red_pixels()
     assert int(np.argmax(moved.sum(axis=0))) != col
 
+    # wider lines cover more rows at the left edge (horizontal line only)
+    thin = moved[:, :5].any(axis=1).sum()
+    crosshair.width = 20
+    wide = red_pixels()
+    # the horizontal line is as thick (at least 20 screen pixels, more
+    # on a scaled display) next to the gap as at both canvas edges. A
+    # twisted quad used to make it about half as thick near the centre.
+    centre_col = int(np.argmax(wide.sum(axis=0)))
+    rows = [wide[:, c].sum() for c in (2, centre_col - crosshair.gap - 5, -3)]
+    assert min(rows) >= 20
+    assert max(rows) - min(rows) <= 1
+    assert rows[0] >= thin + 10
+
 
 @skip_on_win_ci
 @skip_local_popups
