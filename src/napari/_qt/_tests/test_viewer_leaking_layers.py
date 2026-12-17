@@ -80,7 +80,9 @@ def test_closing_window_releases_viewer(
     viewer_ref = weakref.ref(viewer)
     viewer.window._qt_window.close()
     del viewer
-    qtbot.wait(100)
-    gc.collect()
-    gc.collect()
-    assert viewer_ref() is None
+
+    def viewer_released() -> None:
+        gc.collect()
+        assert viewer_ref() is None
+
+    qtbot.waitUntil(viewer_released)
