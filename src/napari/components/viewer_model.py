@@ -65,7 +65,7 @@ from napari.layers.points._points_key_bindings import points_fun_to_mode
 from napari.layers.shapes._shapes_key_bindings import shapes_fun_to_mode
 from napari.layers.surface._surface_key_bindings import surface_fun_to_mode
 from napari.layers.tracks._tracks_key_bindings import tracks_fun_to_mode
-from napari.layers.utils.stack_utils import split_channels
+from napari.layers.utils.stack_utils import move_rgb_axis, split_channels
 from napari.layers.vectors._vectors_key_bindings import vectors_fun_to_mode
 from napari.plugins import _npe2
 from napari.plugins.utils import get_preferred_reader
@@ -1235,6 +1235,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         projection_mode='mean',
         rendering='mip',
         rgb=None,
+        rgb_axis=None,
         rotate=None,
         scale=None,
         shear=None,
@@ -1354,6 +1355,14 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
             specified by user, but the last dimension of the data has length 3 or 4,
             it will be set as `True`. If `False`, the image is interpreted as a
             luminance image.
+        rgb_axis : int, optional
+            Axis containing the three RGB or four RGBA components of one
+            image. For example, use ``rgb_axis=0`` for shape ``(3, Y, X)``.
+            The layer stores components on the last axis. Negative indices
+            are supported. This implies ``rgb=True`` and cannot be combined
+            with ``channel_axis``, which splits data into separate layers.
+
+            .. versionadded:: 0.9.0
         rotate : float, 3-tuple of float, n-D array or list.
             If a float, convert into a 2D rotation matrix using that value as an
             angle. If 3-tuple, convert into a 3D rotation matrix, using a yaw,
@@ -1377,6 +1386,19 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         layer : :class:`napari.layers.Image` or list
             The newly-created image layer or list of image layers.
         """
+        if rgb_axis is not None:
+            if channel_axis is not None:
+                raise ValueError(
+                    'Cannot specify both rgb_axis and channel_axis.'
+                )
+            if rgb is False:
+                raise ValueError('Cannot specify rgb_axis with rgb=False.')
+            rgb = True
+            if isinstance(data, Sequence):
+                data = [move_rgb_axis(level, rgb_axis) for level in data]
+            else:
+                data = move_rgb_axis(data, rgb_axis)
+
         # A list of only None (e.g. [None, None]) means "no colormap specified"
         # for every channel, so treat it like a single None and use the
         # default colormaps instead of black ones. A tuple is not handled here,
