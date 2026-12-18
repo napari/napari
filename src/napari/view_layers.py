@@ -121,6 +121,7 @@ def imshow(
     projection_mode: str = ...,
     rendering: str = ...,
     rgb: bool | None = ...,
+    rgb_axis: int | None = ...,
     rotate: npt.ArrayLike | None = ...,
     scale: npt.ArrayLike | None = ...,
     shear: npt.ArrayLike | None = ...,
@@ -210,6 +211,7 @@ def imshow(
     projection_mode: str | Sequence[str] = 'mean',
     rendering: str | Sequence[str] = 'mip',
     rgb: bool | None = None,
+    rgb_axis: int | None = None,
     rotate: npt.ArrayLike | None = None,
     scale: npt.ArrayLike | None = None,
     shear: npt.ArrayLike | None = None,
@@ -331,6 +333,14 @@ def imshow(
         specified by user, but the last dimension of the data has length 3 or 4,
         it will be set as `True`. If `False`, the image is interpreted as a
         luminance image.
+    rgb_axis : int, optional
+        Axis containing the three RGB or four RGBA components of one
+        image. For example, use ``rgb_axis=0`` for shape ``(3, Y, X)``.
+        The layer stores components on the last axis. Negative indices
+        are supported. This implies ``rgb=True`` and cannot be combined
+        with ``channel_axis``, which splits data into separate layers.
+
+        .. versionadded:: 0.9.0
     rotate : float, 3-tuple of float, n-D array or list.
         If a float, convert into a 2D rotation matrix using that value as an
         angle. If 3-tuple, convert into a 3D rotation matrix, using a yaw,
@@ -378,6 +388,7 @@ def imshow(
         channel_axis=channel_axis,
         axis_labels=axis_labels,
         rgb=rgb,
+        rgb_axis=rgb_axis,
         colormap=colormap,
         contrast_limits=contrast_limits,
         gamma=gamma,
