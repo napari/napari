@@ -60,7 +60,7 @@ from napari.utils.misc import in_ipython, in_jupyter
 from napari.utils.naming import CallerFrame
 from napari.utils.notifications import notification_manager, show_info
 
-from napari._vispy import VispyCanvas, create_vispy_layer  # isort:skip
+from napari._vispy import VispyCanvas  # isort:skip
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
@@ -769,9 +769,7 @@ class QtViewer(QSplitter):
         layer : napari.layers.Layer
             Layer to be added.
         """
-        vispy_layer = create_vispy_layer(
-            layer, font_info=self.canvas.font_info()
-        )
+        vispy_layer = self.canvas.create_layer_visual(layer)
 
         # QtPoll is experimental.
         if self._qt_poll is not None:
