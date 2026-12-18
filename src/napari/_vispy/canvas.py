@@ -296,6 +296,10 @@ class VispyCanvas:
         self.viewer.canvas.grid.events.shape.connect(self._update_scenegraph)
         self.viewer.canvas.grid.events.enabled.connect(self._update_scenegraph)
         self.viewer.canvas.grid.events.spacing.connect(self._update_scenegraph)
+        # Keep the 3D near/far planes matched to the scene extent.
+        self.viewer.layers.events.inserted.connect(self._update_camera_depth)
+        self.viewer.layers.events.removed.connect(self._update_camera_depth)
+        self.viewer.dims.events.ndisplay.connect(self._update_camera_depth)
         self.viewer.scene.overlays.events.added.connect(
             self._update_viewer_overlays
         )
@@ -1387,6 +1391,51 @@ class VispyCanvas:
         self.on_draw(None)
         return self.native.grabFramebuffer()
 
+    def _update_camera_depth(self, event: Event | None = None) -> None:
+        """When the layer extents change, update the camera depth.
+
+        The camera depth is the difference between the near clipping plane
+        and the far clipping plane in a scene. If they are set too high
+        relative to the actual depth of a scene, precision issues can arise
+        in the depth of objects in the scene, with objects at the back
+        seeming to pop to the front.
+
+        See: https://github.com/napari/napari/issues/2138
+        """
+        if self.viewer.dims.ndisplay == 2:
+            # don't bother updating 3D camera if we're not using it
+            return
+        # otherwise, set depth to diameter of displayed dimensions
+        extent = self.viewer.layers.extent
+        # we add a step because the difference is *right* at the point
+        # coordinates, not accounting for voxel size:
+        # >>> viewer.add_image(np.random.random((2, 3, 4, 5)))
+        # >>> viewer.layers.extent
+        # Extent(
+        #     data=None,
+        #     world=array([[0., 0., 0., 0.],
+        #                  [1., 2., 3., 4.]]),
+        #     step=array([1., 1., 1., 1.]),
+        # )
+        extent_all = extent.world[1] - extent.world[0] + extent.step
+        extent_displayed = extent_all[list(self.viewer.dims.displayed)]
+        diameter = np.linalg.norm(extent_displayed)
+        # Use 128x the diameter to avoid aggressive near- and far-plane
+        # clipping in perspective projection, while still preserving enough
+        # bit depth in the depth buffer to avoid artifacts. See discussion at:
+        # https://github.com/napari/napari/pull/7529#issuecomment-2594203871
+        #
+        # If depth_value becomes too large, the projection matrix entry
+        # M[2,2] = -(f+n)/(f-n) rounds to exactly -1.0 in float32
+        # (vispy builds the frustum in float32), making the far-plane
+        # inverse singular and breaking volume raycasting (renders black).
+        # Vispy sets far/near = depth_value * 10, so we cap at
+        # depth_value < 2 / (10 * float32_eps). See
+        # https://github.com/vispy/vispy/blob/0a6da357/vispy/scene/cameras/perspective.py#L322
+        max_depth = 2.0 / (10.0 * np.finfo(np.float32).eps)
+        for camera in (self.camera, *self.grid_cameras):
+            camera._3D_camera.depth_value = min(128 * diameter, max_depth)
+
     def enable_dims_play(self, *args: Any) -> None:
         """Enable playing of animation. False if awaiting a draw event"""
         self.viewer.dims._play_ready = True
@@ -1423,6 +1472,9 @@ class VispyCanvas:
             )
             self.grid_views.append(view)
             self.grid_cameras.append(camera)
+
+        # New grid cameras start at vispy's default depth; match the scene.
+        self._update_camera_depth()
 
     def _update_scenegraph(self, event: Event | None = None) -> None:
         if self._pause_scene_graph or any(
