@@ -533,9 +533,7 @@ def test_shortcut_passing(make_napari_viewer):
     )
     qt_window.keyReleaseEvent(
         QKeyEvent(
-            QEvent.Type.KeyRelease,
-            Qt.Key.Key_1,
-            Qt.KeyboardModifier.NoModifier,
+            QEvent.Type.KeyPress, Qt.Key.Key_1, Qt.KeyboardModifier.NoModifier
         )
     )
     assert layer.mode == 'erase'
