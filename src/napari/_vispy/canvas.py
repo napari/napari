@@ -22,7 +22,7 @@ from napari._vispy.overlays.base import VispyCanvasOverlay
 from napari._vispy.utils.cursor import QtCursorVisual
 from napari._vispy.utils.gl import get_max_texture_sizes
 from napari._vispy.utils.qt_font import FontInfo, QtFontManager
-from napari._vispy.utils.visual import create_vispy_overlay
+from napari._vispy.utils.visual import create_vispy_layer, create_vispy_overlay
 from napari.components._viewer_constants import CanvasPosition
 from napari.components.overlays import CanvasOverlay
 from napari.settings import get_settings
@@ -765,6 +765,23 @@ class VispyCanvas:
             self._on_model_size_change
         ):
             self.size = self.viewer.canvas.size
+
+    def add_visual_for_layer(self, layer: Layer) -> VispyBaseLayer:
+        """Create the vispy visual for a napari layer and add it to the scene.
+
+        Parameters
+        ----------
+        layer : napari.layers.Layer
+            Layer to create a visual for.
+
+        Returns
+        -------
+        VispyBaseLayer
+            The visual for ``layer``, already added to the canvas.
+        """
+        vispy_layer = create_vispy_layer(layer, font_info=self.font_info())
+        self.add_layer_visual_mapping(layer, vispy_layer)
+        return vispy_layer
 
     def add_layer_visual_mapping(
         self, napari_layer: Layer, vispy_layer: VispyBaseLayer
