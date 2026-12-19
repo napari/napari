@@ -3204,7 +3204,7 @@ class Shapes(Layer):
 
         Parameters
         ----------
-        position : tuple
+        position : np.ndarray
             Position in either data or world coordinates.
         view_direction : np.ndarray
             A unit vector giving the direction of the ray in nD world coordinates.
