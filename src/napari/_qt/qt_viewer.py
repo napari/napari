@@ -267,7 +267,7 @@ class QtViewer(QSplitter):
         )
 
         for layer in self.viewer.layers:
-            self._add_layer(layer)
+            self.canvas.add_visual_for_layer(layer)
 
         # set up welcome screen
         self._set_welcome_visible(False)
@@ -662,15 +662,14 @@ class QtViewer(QSplitter):
         )
 
     def _on_add_layer_change(self, event: Event) -> None:
-        """When a layer is added, set its parent and order.
+        """When a layer is added, add its visual to the canvas.
 
         Parameters
         ----------
         event : napari.utils.event.Event
             The napari event that triggered this method.
         """
-        layer = event.value
-        self._add_layer(layer)
+        self.canvas.add_visual_for_layer(event.value)
 
     def _add_future(
         self, future: Future, add_result: Callable[..., None]
@@ -760,16 +759,6 @@ class QtViewer(QSplitter):
         max_depth = 2.0 / (10.0 * np.finfo(np.float32).eps)
         for camera in [self.canvas.camera] + self.canvas.grid_cameras:
             camera._3D_camera.depth_value = min(128 * diameter, max_depth)
-
-    def _add_layer(self, layer: Layer) -> None:
-        """When a layer is added, set its parent and order.
-
-        Parameters
-        ----------
-        layer : napari.layers.Layer
-            Layer to be added.
-        """
-        self.canvas.add_visual_for_layer(layer)
 
     def _remove_invalid_chars(self, selected_layer_name: str) -> str:
         """Removes invalid characters from selected layer name to suggest a filename.
