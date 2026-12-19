@@ -766,11 +766,8 @@ class VispyCanvas:
         ):
             self.size = self.viewer.canvas.size
 
-    def create_layer_visual(self, layer: Layer) -> VispyBaseLayer:
-        """Create the vispy visual for a napari layer.
-
-        The visual is not added to the scene; pass it to
-        :meth:`add_layer_visual_mapping` for that.
+    def add_visual_for_layer(self, layer: Layer) -> VispyBaseLayer:
+        """Create the vispy visual for a napari layer and add it to the scene.
 
         Parameters
         ----------
@@ -780,9 +777,11 @@ class VispyCanvas:
         Returns
         -------
         VispyBaseLayer
-            The visual for ``layer``, not yet added to the canvas.
+            The visual for ``layer``, already added to the canvas.
         """
-        return create_vispy_layer(layer, font_info=self.font_info())
+        vispy_layer = create_vispy_layer(layer, font_info=self.font_info())
+        self.add_layer_visual_mapping(layer, vispy_layer)
+        return vispy_layer
 
     def add_layer_visual_mapping(
         self, napari_layer: Layer, vispy_layer: VispyBaseLayer

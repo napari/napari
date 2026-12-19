@@ -769,7 +769,7 @@ class QtViewer(QSplitter):
         layer : napari.layers.Layer
             Layer to be added.
         """
-        vispy_layer = self.canvas.create_layer_visual(layer)
+        vispy_layer = self.canvas.add_visual_for_layer(layer)
 
         # QtPoll is experimental.
         if self._qt_poll is not None:
@@ -782,8 +782,6 @@ class QtViewer(QSplitter):
             # polled to load it, even if the camera is not moving.
             if vispy_layer.events is not None:
                 vispy_layer.events.loaded.connect(self._qt_poll.wake_up)
-
-        self.canvas.add_layer_visual_mapping(layer, vispy_layer)
 
     def _remove_invalid_chars(self, selected_layer_name: str) -> str:
         """Removes invalid characters from selected layer name to suggest a filename.
