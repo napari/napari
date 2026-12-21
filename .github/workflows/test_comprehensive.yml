@@ -15,6 +15,9 @@ on:
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   COLUMNS: 120
 
@@ -30,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
       - name: "Set up Python 3.14"
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
       - name: Install dependencies
@@ -53,15 +56,16 @@ jobs:
       matrix:
         platform: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.12", "3.13", "3.14"]
-        backend: [pyqt5]
+        backend: [pyqt6]
+        exclude: [{platform: ubuntu-latest, python: "3.14"}] # testing_extra cover this case
         include:
           - python: "3.11"
             platform: macos-15
-            backend: pyqt5
+            backend: pyqt6
           # test with minimum specified requirements
           - python: "3.11"
             platform: ubuntu-22.04
-            backend: pyqt5
+            backend: pyqt6
             MIN_REQ: 1
           # test without any Qt backends
           - python: "3.11"
@@ -96,7 +100,7 @@ jobs:
     uses: ./.github/workflows/reusable_run_tox_test.yml
     needs: build_wheel
     with:
-        toxenv: py312-linux-pyqt6-examples-cov
+        toxenv: py312-pyqt6-examples
         timeout: 60
         python_version: 3.12
         constraints_suffix: _examples
@@ -104,7 +108,8 @@ jobs:
 
   coverage_report:
     if: ${{ always() }}
-    secrets: inherit
+    secrets:
+      codecov_token: ${{ secrets.CODECOV_TOKEN }}
     needs:
       - test
       - test_examples
@@ -118,7 +123,6 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.repository == 'napari/napari'
     permissions:
       contents: read
-      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,12 +134,26 @@ jobs:
           git remote add napari-bot https://github.com/napari-bot/napari.git
           git fetch napari-bot
           git push --force --set-upstream napari-bot main
-      - name: Report Failures
 
-        if: ${{ failure() }}
+  report_bot_repository_failure:
+    name: Report bot repository synchronization failure
+    needs: synchronize_bot_repository
+    if: ${{ always() && needs.synchronize_bot_repository.result == 'failure' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      # Uses GITHUB_TOKEN by default, not the potentially expired bot token.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Report failure
         uses: JasonEtco/create-an-issue@1b14a70e4d8dc185e5cc76d3bec9eab20257b2c5 # v2.9.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BOT_REPO: napari-bot/napari
           RUN_ID: ${{ github.run_id }}
           TITLE: '[bot-repo] bot repo update is failing'
         with:

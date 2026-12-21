@@ -659,10 +659,10 @@ def test_sliced_world_extent():
 
     # Empty data is taken to be 512 x 512
     np.testing.assert_allclose(
-        viewer._sliced_extent_world_augmented[0], (-0.5, -0.5)
+        viewer._sliced_extent_world_augmented()[0], (-0.5, -0.5)
     )
     np.testing.assert_allclose(
-        viewer._sliced_extent_world_augmented[1], (511.5, 511.5)
+        viewer._sliced_extent_world_augmented()[1], (511.5, 511.5)
     )
 
     # Add one layer
@@ -676,20 +676,34 @@ def test_sliced_world_extent():
         viewer.layers._extent_world_augmented[1], (26.5, 29.5, 19.5)
     )
     np.testing.assert_allclose(
-        viewer._sliced_extent_world_augmented[0], (19.5, 4.5)
+        viewer._sliced_extent_world_augmented()[0], (19.5, 4.5)
     )
     np.testing.assert_allclose(
-        viewer._sliced_extent_world_augmented[1], (29.5, 19.5)
+        viewer._sliced_extent_world_augmented()[1], (29.5, 19.5)
     )
 
     # Change displayed dims order
     viewer.dims.order = (1, 2, 0)
     np.testing.assert_allclose(
-        viewer._sliced_extent_world_augmented[0], (4.5, 8.5)
+        viewer._sliced_extent_world_augmented()[0], (4.5, 8.5)
     )
     np.testing.assert_allclose(
-        viewer._sliced_extent_world_augmented[1], (19.5, 26.5)
+        viewer._sliced_extent_world_augmented()[1], (19.5, 26.5)
     )
+
+
+def test_reset_view_with_input_layers():
+    viewer = ViewerModel()
+    layer0 = viewer.add_image(np.random.random((5, 5)))
+    viewer.reset_view()
+    camera_settings0 = viewer.scene.camera.model_copy()
+    viewer.add_image(np.random.random((10, 10)))
+    viewer.reset_view()
+    camera_settings1 = viewer.scene.camera.model_copy()
+    assert camera_settings0 != camera_settings1
+    viewer.reset_view(layers=[layer0])
+    camera_settings2 = viewer.scene.camera.model_copy()
+    assert camera_settings2 == camera_settings0
 
 
 def test_camera():
@@ -1031,7 +1045,7 @@ def test_get_status_text():
     viewer.mouse_over_canvas = False
     assert viewer._calc_status_from_cursor() is None
     viewer.mouse_over_canvas = True
-    assert viewer._calc_status_from_cursor() == ('Ready', '')
+    assert viewer._calc_status_from_cursor() == (' » [empty]', '')
     viewer.cursor.position = (1, 2)
     viewer.add_labels(
         np.zeros((10, 10), dtype='uint8'), features={'a': [1, 2]}
@@ -1349,3 +1363,31 @@ def test_new_labels_axis_labels_inheritance_on_single_selection():
     viewer._new_labels()
     assert viewer.layers[-1].axis_labels == ('z', 'y', 'x')
     assert viewer.layers[-1].axis_labels == shapes_layer.axis_labels
+
+
+def test_dims_axis_labels_reset_to_default_when_layer_resets():
+    """Dims labels follow a layer back to default values (gh-9357)."""
+    viewer = ViewerModel()
+    layer = viewer.add_image(np.zeros((4, 4, 4, 4)))
+    assert viewer.dims.axis_labels == ('-4', '-3', '-2', '-1')
+
+    layer.axis_labels = ['Z', 'c', 'Y', 'x']
+    assert viewer.dims.axis_labels == ('Z', 'c', 'Y', 'x')
+
+    # returning the layer to default must reset dims
+    layer.axis_labels = ['-4', '-3', '-2', '-1']
+    assert viewer.dims.axis_labels == ('-4', '-3', '-2', '-1')
+
+
+def test_dims_axis_labels_default_when_all_layers_default():
+    """Non-default layer labels win until every layer is back to the default."""
+    viewer = ViewerModel()
+    layer0 = viewer.add_image(np.zeros((4, 4, 4, 4)), axis_labels=list('tzyx'))
+    layer1 = viewer.add_image(np.zeros((4, 4, 4, 4)), axis_labels=list('tzyx'))
+    assert viewer.dims.axis_labels == tuple('tzyx')
+
+    layer1.axis_labels = ['-4', '-3', '-2', '-1']
+    assert viewer.dims.axis_labels == tuple('tzyx')  # other layer still wins
+
+    layer0.axis_labels = ['-4', '-3', '-2', '-1']
+    assert viewer.dims.axis_labels == ('-4', '-3', '-2', '-1')  # all default

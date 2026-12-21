@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from napari import components, layers, viewer
 from napari._app_model import get_app_model
 from napari.utils._proxies import PublicOnlyProxy
+from napari.utils.events.containers._selection import Selection
 from napari.viewer import ViewerModel
 
 if TYPE_CHECKING:
@@ -52,15 +53,6 @@ def _provide_qt_viewer() -> QtViewer | None:
     return None
 
 
-def _provide_qt_viewer_or_raise(msg: str = '') -> QtViewer:
-    qt_viewer = _provide_qt_viewer()
-    if qt_viewer:
-        return qt_viewer
-    if msg:
-        msg = ' ' + msg
-    raise RuntimeError(f'No current `QtViewer` found.{msg}')
-
-
 def _provide_window() -> Window | None:
     from napari._qt.qt_main_window import _QtMainWindow
 
@@ -80,6 +72,10 @@ def _provide_window_or_raise(msg: str = '') -> Window:
 
 def _provide_active_layer() -> layers.Layer | None:
     return v.layers.selection.active if (v := _provide_viewer()) else None
+
+
+def _provide_selected_layers() -> Selection[layers.Layer] | None:
+    return v.layers.selection if (v := _provide_viewer()) else None
 
 
 def _provide_active_layer_list() -> components.LayerList | None:
@@ -106,4 +102,5 @@ QPROVIDERS: list[tuple[Callable]] = [
     (_provide_window,),
     (_provide_active_layer,),
     (_provide_active_layer_list,),
+    (_provide_selected_layers,),
 ]
