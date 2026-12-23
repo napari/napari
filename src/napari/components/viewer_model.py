@@ -174,8 +174,6 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         A help message of the viewer model
     layers : napari.components.layerlist.LayerList
         List of contained layers.
-    mouse_over_canvas: bool
-        Indicating whether the mouse cursor is on the viewer canvas.
     scene : napari.components.scene.Scene
         The scene model, controlling the camera and scene overlays.
 
@@ -206,9 +204,6 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
     tooltip: Tooltip = Field(default_factory=Tooltip, frozen=True)
     theme: str = Field(default_factory=_current_theme)
     title: str = 'napari'
-    # To check if mouse is over canvas to avoid race conditions between
-    # different events systems
-    mouse_over_canvas: bool = False
 
     # Need to use default factory because slicer is not copyable which
     # is required for default values.
@@ -277,7 +272,6 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
 
         self.dims.events.margin_left.connect(self._update_layers)
         self.dims.events.margin_right.connect(self._update_layers)
-        self.cursor.events.position.connect(self.update_status_from_cursor)
         self.layers.events.inserted.connect(self._on_add_layer)
         self.layers.events.removed.connect(self._on_remove_layer)
         self.layers.events.reordered.connect(self._on_layers_change)
@@ -390,6 +384,41 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
             The grid property is deprecated. Use `viewer.canvas.grid` instead.
         """
         return self.canvas.grid
+
+    @property
+    @deprecated(
+        (
+            'viewer.mouse_over_canvas is a deprecated attribute since 0.11.0. '
+            'There is no planned replacement.'
+        ),
+        category=FutureWarning,
+        stacklevel=2,
+    )
+    def mouse_over_canvas(self) -> bool:
+        """Whether the mouse is over the canvas.
+
+        .. deprecated:: 0.11.0
+        """
+        window = getattr(self, 'window', None)
+        if window is None:
+            return False
+        return not window._qt_window._status_locked
+
+    @mouse_over_canvas.setter
+    @deprecated(
+        (
+            'viewer.mouse_over_canvas is a deprecated attribute since 0.11.0. '
+            'This has no effect, and there is no planned replacement.'
+        ),
+        category=FutureWarning,
+        stacklevel=2,
+    )
+    def mouse_over_canvas(self, value: bool) -> None:
+        """Whether the mouse is over the canvas.
+
+        .. deprecated:: 0.11.0
+        """
+        return
 
     def _tooltip_visible_update(self, event):
         self.tooltip.visible = event.value
@@ -836,7 +865,6 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
             self.cursor.size = active_layer.cursor_size
             self.scene.camera.mouse_pan = active_layer.mouse_pan
             self.scene.camera.mouse_zoom = active_layer.mouse_zoom
-            self.update_status_from_cursor()
 
     def _merge_dims_and_layers_axis_labels(self) -> tuple[str, ...]:
         """Combine layerlist axis labels onto the current dims labels.
@@ -905,7 +933,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
 
     def _calc_status_from_cursor(
         self,
-    ) -> tuple[str | Dict, str] | None:
+    ) -> tuple[str | Dict, str]:
         """Calculate coordinates and status info from cursor position.
 
         General logic:
@@ -913,9 +941,6 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         - restrict info to only selected layers, if any
         - if only one is shown, show more detailed info
         """
-        if not self.mouse_over_canvas:
-            return None
-
         selection = self.layers.selection
         valid_layers: Sequence[Layer]
         layers_in_viewbox: list[Layer] = []
@@ -985,9 +1010,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
 
     def update_status_from_cursor(self):
         """Update the status and tooltip from the cursor position."""
-        status = self._calc_status_from_cursor()
-        if status is not None:
-            self.status, self.tooltip.text = status
+        self.status, self.tooltip.text = self._calc_status_from_cursor()
         if (active := self.layers.selection.active) is not None:
             self.help = active.help
 
