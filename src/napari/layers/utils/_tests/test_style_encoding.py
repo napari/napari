@@ -9,6 +9,7 @@ is important to napari at the time of writing, but may be removed in the future.
 """
 
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -16,6 +17,7 @@ import pytest
 from pydantic import Field
 
 from napari.layers.utils.style_encoding import (
+    StyleCollection,
     _ConstantStyleEncoding,
     _DerivedStyleEncoding,
     _ManualStyleEncoding,
@@ -287,3 +289,123 @@ def test_vector_derived_encoding_clear():
     encoding._clear()
 
     np.testing.assert_array_equal(encoding._values, np.empty((0, 2)))
+
+
+class Style(StyleCollection):
+    constant: ScalarConstantEncoding = ScalarConstantEncoding(constant=2)
+    manual: ScalarManualEncoding = ScalarManualEncoding(array=[2, 4, 6])
+    direct: ScalarDirectEncoding = ScalarDirectEncoding(feature='scalar')
+
+
+def test_style_collection_call(features: pd.DataFrame):
+    style = Style()
+
+    values = style(features)
+
+    np.testing.assert_equal(values['constant'], 2)
+    np.testing.assert_equal(values['manual'], [2, 4, 6])
+    np.testing.assert_equal(values['direct'], features['scalar'])
+
+
+def test_style_collection_apply(features: pd.DataFrame):
+    style = Style()
+
+    style._apply(features)
+
+    np.testing.assert_equal(style.constant._values, 2)
+    np.testing.assert_equal(style.manual._values, [2, 4, 6])
+    np.testing.assert_equal(style.direct._values, features['scalar'])
+
+
+def test_style_collection_clear(features: pd.DataFrame):
+    style = Style()
+    style._apply(features)
+
+    style._clear()
+
+    np.testing.assert_equal(style.constant._values, 2)
+    np.testing.assert_equal(style.manual._values, [2, 4, 6])
+    np.testing.assert_equal(style.direct._values, [])
+
+
+def test_style_collection_refresh(features: pd.DataFrame):
+    style = Style()
+    style._apply(features)
+
+    features['scalar'] *= 2
+    style._refresh(features)
+
+    np.testing.assert_equal(style.constant._values, 2)
+    np.testing.assert_equal(style.manual._values, [2, 4, 6])
+    np.testing.assert_equal(style.direct._values, features['scalar'])
+
+
+def test_style_collection_delete(features: pd.DataFrame):
+    style = Style()
+    style._apply(features)
+
+    style._delete([1])
+
+    np.testing.assert_equal(style.constant._values, 2)
+    np.testing.assert_equal(style.manual._values, [2, 6])
+    np.testing.assert_equal(style.direct._values, features['scalar'][[0, 2]])
+
+
+def test_style_collection_copy_paste(features: pd.DataFrame):
+    style = Style()
+    style._apply(features)
+
+    copied = style._copy([0, 2])
+    style._paste(**copied)
+
+    np.testing.assert_equal(style.constant._values, 2)
+    np.testing.assert_equal(style.manual._values, [2, 4, 6, 2, 6])
+    np.testing.assert_equal(
+        style.direct._values, features['scalar'][[0, 1, 2, 0, 2]]
+    )
+
+
+def test_style_collection_forwards_in_place_encoding_changes():
+    style = Style()
+    channel_events = []
+    style.events.manual.connect(channel_events.append)
+    group_events = []
+    style.events.connect(group_events.append)
+
+    style.manual.array = [1, 2, 3]
+
+    assert len(channel_events) == 1
+    assert channel_events[0].value is style.manual
+    assert [event.type for event in group_events] == ['manual']
+
+
+def test_style_collection_forwards_changes_of_replaced_encodings_only():
+    style = Style()
+    old = style.manual
+    style.manual = ScalarManualEncoding(array=[1, 2, 3])
+    events = []
+    style.events.manual.connect(events.append)
+
+    old.array = [4, 5, 6]
+    assert events == []
+
+    style.manual.array = [4, 5, 6]
+    assert len(events) == 1
+
+
+def test_style_collection_does_not_compare_or_emit_on_cache_updates(
+    features: pd.DataFrame,
+):
+    style = Style()
+    events = []
+    style.events.connect(events.append)
+
+    with patch.object(
+        ScalarManualEncoding, '_check_if_differ', side_effect=AssertionError
+    ):
+        style._apply(features)
+        style._delete([0])
+        style._paste(manual=np.array([7]))
+
+    assert events == []
+    np.testing.assert_equal(style.manual.array, [4, 6, 7])
