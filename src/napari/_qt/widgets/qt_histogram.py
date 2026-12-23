@@ -1,34 +1,28 @@
-"""Qt widget for displaying histogram using vispy visualization."""
+"""Qt widget for displaying an image layer histogram."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
 from qtpy.QtWidgets import QVBoxLayout, QWidget
-from vispy.scene import SceneCanvas
 
 from napari._qt.qthreading import GeneratorWorker, create_worker
-from napari._vispy.visuals.histogram import HistogramVisual
+from napari._qt.widgets.qt_histogram_canvas import QtHistogramCanvas
 from napari.settings import get_settings
 from napari.utils.colormaps.colormap_utils import _representative_color
 from napari.utils.events.event_utils import disconnect_events
 from napari.utils.theme import get_theme
 
 if TYPE_CHECKING:
-    import numpy as np
     from pydantic_extra_types.color import Color
 
+    from napari._qt.widgets.qt_histogram_canvas import BinEdges, Counts
     from napari.layers import Image
     from napari.utils.events import Event
 
-# Default histogram canvas dimensions
-_DEFAULT_CANVAS_WIDTH = 300
-_DEFAULT_CANVAS_HEIGHT = 150
-_DEFAULT_CANVAS_MIN_HEIGHT = 100
-
 
 class QtHistogramWidget(QWidget):
-    """Qt widget embedding a vispy histogram visualization.
+    """Qt widget showing a layer histogram and keeping it up to date.
 
     Parameters
     ----------
@@ -39,12 +33,8 @@ class QtHistogramWidget(QWidget):
 
     Attributes
     ----------
-    canvas : SceneCanvas
-        Vispy canvas containing the histogram visual.
-    view : ViewBox
-        Vispy view for the histogram.
-    histogram_visual : HistogramVisual
-        The vispy visual that renders the histogram.
+    canvas : QtHistogramCanvas
+        Widget that draws the histogram.
     """
 
     def __init__(
@@ -61,34 +51,11 @@ class QtHistogramWidget(QWidget):
         self._cleaned_up: bool = False
         self._compute_worker: GeneratorWorker | None = None
 
-        theme = get_theme(self._appearance.theme)
+        self.canvas = QtHistogramCanvas(parent=self)
 
-        # Create vispy canvas
-        self.canvas = SceneCanvas(
-            size=(_DEFAULT_CANVAS_WIDTH, _DEFAULT_CANVAS_HEIGHT),
-            bgcolor=theme.canvas.as_hex(),
-            keys=None,
-        )
-        self.canvas.native.setParent(self)
-        self.canvas.native.setMinimumHeight(_DEFAULT_CANVAS_MIN_HEIGHT)
-
-        from vispy.scene import ViewBox
-
-        self.view = ViewBox(parent=self.canvas.scene)
-        self.canvas.central_widget.add_widget(self.view)
-
-        self.histogram_visual = HistogramVisual()
-        self.histogram_visual.parent = self.view.scene
-
-        self.view.camera = 'panzoom'
-        self.view.camera.set_range(x=(0, 1), y=(0, 1), margin=0.01)  # pyrefly: ignore [missing-attribute]
-        # Disable viewbox interaction to prevent accidental pan/zoom
-        self.view.interactive = False
-
-        # Layout
         main_layout = QVBoxLayout()
         main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.addWidget(self.canvas.native)
+        main_layout.addWidget(self.canvas)
         self.setLayout(main_layout)
 
         # Connect model events to a single handler for sync/async dispatch.
@@ -138,7 +105,6 @@ class QtHistogramWidget(QWidget):
             event.value if event is not None else self._appearance.theme
         )
         self._apply_visual_style(theme_name=theme_name)
-        self.canvas.update()
 
     def _ensure_histogram_computed(self, event: Event | None = None) -> None:
         """Trigger histogram computation in a background thread.
@@ -182,7 +148,7 @@ class QtHistogramWidget(QWidget):
         self._histogram._compute_scheduled = False
 
     def _on_partial_histogram(
-        self, bins_counts: tuple[np.ndarray, np.ndarray]
+        self, bins_counts: tuple[BinEdges, Counts]
     ) -> None:
         """Publish a partial histogram result and broadcast it to all views."""
         if self._cleaned_up or not self._histogram._dirty:
@@ -211,7 +177,7 @@ class QtHistogramWidget(QWidget):
     def _theme_rgba(
         self, color: Color, alpha: float = 1.0
     ) -> tuple[float, float, float, float]:
-        """Convert a napari theme color to a vispy RGBA tuple."""
+        """Convert a napari theme color to an RGBA float tuple."""
         # color is returned as a 4-tuple even when alpha=False,
         # so to satisfy pyrefly we need to explicity build a 3-tuple
         rgb = color.as_rgb_tuple(alpha=False)
@@ -236,15 +202,15 @@ class QtHistogramWidget(QWidget):
         if theme_name is None:
             theme_name = self._appearance.theme
         theme = get_theme(theme_name)
-        self.canvas.bgcolor = theme.canvas.as_hex()
-        self.histogram_visual.set_style(
+        self.canvas.set_style(
+            background_color=self._theme_rgba(theme.canvas),
             bar_color=self._layer_bar_color(),
             lut_color=self._theme_rgba(theme.highlight, 0.95),
             axes_color=self._theme_rgba(theme.text, 0.7),
         )
 
     def _update_histogram(self, event: Event | None = None) -> None:
-        """Update the histogram visual with current data.
+        """Update the histogram canvas with current data.
 
         Accepts an optional event argument so it can be connected directly
         to psygnal events without a wrapper.
@@ -261,8 +227,7 @@ class QtHistogramWidget(QWidget):
         self._updating = True
         try:
             if not self._histogram.enabled:
-                self.histogram_visual.set_data()
-                self.canvas.update()
+                self.canvas.clear()
                 return
 
             bin_edges = self._histogram._bin_edges
@@ -272,14 +237,13 @@ class QtHistogramWidget(QWidget):
             clims = self.layer.contrast_limits
             clims_range = self.layer.contrast_limits_range
 
-            self.histogram_visual.set_data(
+            self.canvas.set_data(
                 bin_edges=bin_edges,
                 counts=counts,
                 gamma=gamma,
                 clims=clims,  # pyrefly: ignore [bad-argument-type]
                 data_range=clims_range,  # pyrefly: ignore [bad-argument-type]
             )
-            self.canvas.update()
         finally:
             self._updating = False
 
@@ -311,9 +275,6 @@ class QtHistogramWidget(QWidget):
             # worker will never emit counts(), so a surviving view must
             # restart the load.
             owned_unfinished = self._histogram._dirty
-
-        self.histogram_visual.destroy()
-        self.canvas.close()
 
         # Nudge any surviving view (e.g. the inline histogram when the popup
         # closes mid-load) to take over the compute we were driving.  Our
