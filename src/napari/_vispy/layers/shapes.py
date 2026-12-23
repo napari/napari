@@ -7,7 +7,7 @@ from superqt.utils import qdebounced
 
 from napari._vispy.layers.base import VispyBaseLayer
 from napari._vispy.utils.gl import BLENDING_MODES
-from napari._vispy.utils.text import _has_visible_text, update_text
+from napari._vispy.utils.text import update_text
 from napari._vispy.visuals.shapes import ShapesVisual
 from napari.settings import get_settings
 from napari.utils.events import disconnect_events
@@ -158,6 +158,11 @@ class VispyShapesLayer(VispyBaseLayer):
         # _on_font_size_change as well to connect to the settings
         self._update_text()
 
+    def _on_font_size_change(self):
+        # this reroute needs to exist cause the base class uses
+        # _on_font_size_change as well to connect to the settings
+        self._update_text()
+
     def _update_text(self, *, update_node=True) -> None:
         """Function to update the text node properties
 
@@ -172,7 +177,6 @@ class VispyShapesLayer(VispyBaseLayer):
             layer=self.layer,
             default_font_size=self._default_font_size,
         )
-        text_node.visible = _has_visible_text(self.layer)
         if update_node:
             self.node.update()
 
