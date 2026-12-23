@@ -111,6 +111,101 @@ class Viewer(ViewerModel):
     def window(self) -> Window:
         return self._window
 
+    def wait_for_slices(self, timeout: float | None = None) -> None:
+        """Wait for this viewer to load and apply the requested slices.
+
+        With asynchronous slicing, a script can keep running while a new
+        plane loads. Use this method if the next step needs the new data.
+        Screenshots and exports already wait for the slices they need.
+
+        .. versionadded:: 0.11.0
+
+        Parameters
+        ----------
+        timeout : float or None
+            Seconds to wait in total. The default, None, waits indefinitely.
+            A running callback cannot be interrupted.
+
+        Raises
+        ------
+        TimeoutError
+            If slices are still pending when the timeout expires.
+        RuntimeError
+            If called outside the Qt thread or from a callback that runs
+            while requesting slices, applying them, or capturing an image.
+
+        Notes
+        -----
+        If a callback requests another slice while a slice is being applied,
+        this method waits for that slice too. It does not run timers or
+        redraw the canvas. After a zoom, the viewer may only request new
+        multiscale tiles on the next draw.
+
+        Napari reports read errors separately. If a read fails, the
+        previous slice may still be displayed.
+
+        Examples
+        --------
+        Select plane 3 in a stack and wait for it to load.
+
+        >>> viewer.dims.set_current_step(0, 3)
+        >>> viewer.wait_for_slices(timeout=5)
+        """
+        self.window._qt_viewer._wait_until_slices_applied(timeout=timeout)
+
+    def wait_until_idle(self, timeout: float = 5.0) -> None:
+        """Process GUI events until this viewer's view and slices settle.
+
+        Use this in a script after changing the view or scheduling a GUI
+        update. Each pass runs ready Qt callbacks, checks which tiles the
+        view needs and applies any requested slices. The wait ends after a
+        pass with no new slice requests, view size changes or notifications
+        from this viewer's dimensions, camera, grid or layers.
+
+        .. versionadded:: 0.11.0
+
+        Parameters
+        ----------
+        timeout : float
+            Total time to wait in seconds. Must be finite and positive.
+            A callback already running can exceed this limit.
+
+        Raises
+        ------
+        TimeoutError
+            If the viewer does not settle within the timeout.
+        RuntimeError
+            If the viewer closes, the call is outside the Qt thread, or
+            another idle wait, slice update or capture is in progress.
+        ValueError
+            If the timeout is not finite and positive.
+
+        Notes
+        -----
+        Call from a top-level script. Timers, user input and callbacks in
+        other windows can run and change the selected plane. A callback
+        that only schedules another callback can leave work pending.
+        Continuous updates to this viewer can cause a timeout.
+
+        Tiles are chosen for the current layout. Showing a hidden window
+        can change that layout. Read errors are reported separately and
+        may leave the previous slice visible.
+
+        To load the selected plane without running timers, use
+        :meth:`wait_for_slices`. Screenshots and exports already wait for
+        the slices they need.
+
+        Examples
+        --------
+        Load the multiscale tiles needed after zooming in.
+
+        >>> viewer.scene.camera.zoom *= 2
+        >>> viewer.wait_until_idle()
+        """
+        if not hasattr(self.window, '_qt_window'):
+            raise RuntimeError('Cannot wait for a closed viewer')
+        self.window._qt_viewer._wait_until_idle(timeout)
+
     def update_console(
         self, variables: dict[str, Any] | str | list[str] | tuple[str, ...]
     ) -> None:
