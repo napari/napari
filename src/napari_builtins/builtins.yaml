@@ -1,5 +1,8 @@
 display_name: napari builtins
 name: napari
+icon:
+  dark: napari_resources.resources.logos.special:silhouette-dark.svg
+  light: napari_resources.resources.logos.special:silhouette-light.svg
 
 contributions:
   commands:
@@ -145,6 +148,7 @@ contributions:
     - id: napari.widgets.features_table
       title: Features table widget
       python_name: napari_builtins._qt.features_table:FeaturesTable
+      icon: 'fa6-solid:table'
 
     # others
     - id: napari.toggle_shape_measures
