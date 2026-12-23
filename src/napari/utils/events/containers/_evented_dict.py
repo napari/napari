@@ -97,7 +97,15 @@ class EventedDict(TypedMutableMapping[_K, _T]):
 
     def __setitem__(self, key: _K, value: _T) -> None:
         old = self._dict.get(key)
-        if value is old or value == old:
+        if value is old:
+            return
+        # Equal evented values still have distinct event emitters, so
+        # replacing one with another is a change.
+        if (
+            not isinstance(value, SupportsEvents)
+            and not isinstance(old, SupportsEvents)
+            and value == old
+        ):
             return
         if old is None:
             self.events.adding(key=key)
@@ -107,7 +115,10 @@ class EventedDict(TypedMutableMapping[_K, _T]):
                 self._connect_child_emitters(value)
         else:
             self.events.changing(key=key)
+            self._disconnect_child_emitters(old)
             super().__setitem__(key, value)
+            if self.events.callbacks:
+                self._connect_child_emitters(value)
             self.events.changed(key=key, old_value=old, value=value)
 
     def __delitem__(self, key: _K) -> None:
@@ -156,9 +167,12 @@ class EventedDict(TypedMutableMapping[_K, _T]):
             child.events.connect(self._reemit_child_event)
 
     def key(self, value: _T) -> _K | None:
-        """Return first instance of value."""
+        """Return key of value, or of the first equal item if not present."""
         for k, v in self._dict.items():
-            if v is value or v == value:
+            if v is value:
+                return k
+        for k, v in self._dict.items():
+            if v == value:
                 return k
         return None
 

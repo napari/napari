@@ -9,6 +9,7 @@ from napari.components.overlays import (
     SceneAxesOverlay,
 )
 from napari.settings import get_settings
+from napari.utils.theme import _themes
 
 
 def test_scene_overlays(qt_viewer):
@@ -419,3 +420,24 @@ def test_scene_graph_cleanup_skipped_on_viewer_close(
     viewer.add_image(np.zeros((10, 10)))
     viewer.close()
     assert gc_mock.collect.call_count == 2
+
+
+def test_background_color_follows_canvas_model(qt_viewer, monkeypatch):
+    viewer = qt_viewer.viewer
+    scene_canvas = qt_viewer.canvas._scene_canvas
+
+    viewer.theme = 'light'
+    np.testing.assert_allclose(
+        scene_canvas.bgcolor.rgba, viewer.canvas.background_color
+    )
+    np.testing.assert_allclose(scene_canvas.bgcolor.rgba, [1, 1, 1, 1])
+
+    # in-place edit of the active theme
+    monkeypatch.setattr(_themes['light'], 'canvas', '#ff0000')
+    np.testing.assert_allclose(scene_canvas.bgcolor.rgba, [1, 0, 0, 1])
+
+    viewer.canvas.background_color_override = 'blue'
+    np.testing.assert_allclose(scene_canvas.bgcolor.rgba, [0, 0, 1, 1])
+
+    viewer.canvas.background_color_override = None
+    np.testing.assert_allclose(scene_canvas.bgcolor.rgba, [1, 0, 0, 1])
