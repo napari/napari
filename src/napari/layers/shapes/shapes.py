@@ -3195,30 +3195,30 @@ class Shapes(Layer):
         view_direction: np.ndarray,
         dims_displayed: list[int],
     ) -> tuple[float | int | None, npt.NDArray | None]:
-        """Get the shape index and intersection point of the first shape
-        (i.e., closest to start_point) "under" a mouse click.
+        """Get the first shape intersected by a viewing ray in a 3D view.
+
+        This method requires a view direction. For 2D picking, use
+        :meth:`~napari.layers.Shapes.get_value` instead.
 
         See examples/add_points_on_nD_shapes.py for example usage.
 
         Parameters
         ----------
-        position : tuple
+        position : np.ndarray
             Position in either data or world coordinates.
-        view_direction : Optional[np.ndarray]
+        view_direction : np.ndarray
             A unit vector giving the direction of the ray in nD world coordinates.
-            The default value is None.
-        dims_displayed : Optional[List[int]]
+        dims_displayed : list of int
             A list of the dimensions currently being displayed in the viewer.
-            The default value is None.
 
         Returns
         -------
-        value
-            The data value along the supplied ray.
-        intersection_point : np.ndarray
-            (n,) array containing the point where the ray intersects the first shape
-            (i.e., the shape most in the foreground). The coordinate is in layer
-            coordinates.
+        shape_index : int or None
+            Index of the first shape along the ray, or None if the ray
+            misses all shapes.
+        intersection_point : np.ndarray or None
+            Intersection point in layer coordinates, or None if the ray
+            misses all shapes.
         """
         start_point, end_point = self.get_ray_intersections(
             position, view_direction, dims_displayed
