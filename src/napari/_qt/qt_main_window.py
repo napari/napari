@@ -78,7 +78,7 @@ from napari.plugins._npe2 import index_npe1_adapters
 from napari.settings import get_settings
 from napari.utils import perf
 from napari.utils._proxies import MappingProxy, PublicOnlyProxy
-from napari.utils.events import Event
+from napari.utils.events import EmitterGroup, Event
 from napari.utils.io import imsave
 from napari.utils.misc import (
     in_ipython,
@@ -132,6 +132,7 @@ class _QtMainWindow(QMainWindow):
         viewer: Viewer,
         window: Window,
         parent=None,
+        title='napari',
         show_welcome_screen=True,
     ) -> None:
         super().__init__(parent)
@@ -153,7 +154,7 @@ class _QtMainWindow(QMainWindow):
         center.layout().setContentsMargins(4, 0, 4, 0)
         self.setCentralWidget(center)
 
-        self.setWindowTitle(self._qt_viewer.viewer.title)
+        self.setWindowTitle(title)
 
         self._maximized_flag = False
         self._normal_geometry = QRect()
@@ -722,9 +723,13 @@ class Window:
         *,
         show: bool = True,
         show_welcome_screen: bool = True,
+        title: str = 'napari',
     ) -> None:
         # create QApplication if it doesn't already exist
         qapp = get_qapp()
+
+        self.events = EmitterGroup(source=self, title=None)
+        # Consider using psygnal
 
         # Dictionary holding dock widgets
         self._wrapped_dock_widgets: MutableMapping[str, QtViewerDockWidget] = (
@@ -738,9 +743,14 @@ class Window:
 
         # Connect the Viewer and create the Main Window
         self._qt_window = _QtMainWindow(
-            viewer, self, show_welcome_screen=show_welcome_screen
+            viewer,
+            self,
+            show_welcome_screen=show_welcome_screen,
+            title=title,
         )
         qapp.installEventFilter(self._qt_window)
+
+        self._qt_window.windowTitleChanged.connect(self._emit_title_event)
 
         # connect theme events before collecting plugin-provided themes
         # to ensure icons from the plugins are generated correctly.
@@ -782,7 +792,6 @@ class Window:
             )
 
         viewer.events.help.connect(self._help_changed)
-        viewer.events.title.connect(self._title_changed)
         viewer.events.theme.connect(self._update_theme)
         viewer.events.status.connect(self._status_changed)
 
@@ -797,6 +806,14 @@ class Window:
                 [self._qt_viewer.dockLayerControls.minimumHeight(), 10000],
                 Qt.Orientation.Vertical,
             )
+
+    def _emit_title_event(self, title: str) -> None:
+        """Emit title event.
+
+        This function allow to detect change of title directly on
+        the Qt window, not only if someone set a property on the Window object.
+        """
+        self.events.title(value=title)
 
     def _setup_existing_themes(self, connect: bool = True):
         """This function is only executed once at the startup of napari
@@ -1674,17 +1691,6 @@ class Window:
                 coordinates=status_info['coordinates'],
             )
 
-    def _title_changed(self, event):
-        """Update window title.
-
-        Parameters
-        ----------
-        event : napari.utils.event.Event
-            The napari event that triggered this method.
-        """
-        if hasattr(self, '_qt_window'):
-            self._qt_window.setWindowTitle(event.value)
-
     def _help_changed(self, event):
         """Update help message on status bar.
 
@@ -1942,6 +1948,14 @@ class Window:
         )
         if dial.exec():
             update_save_history(dial.selectedFiles()[0])
+
+    @property
+    def title(self) -> str:
+        return self._qt_window.windowTitle()
+
+    @title.setter
+    def title(self, title: str) -> None:
+        self._qt_window.setWindowTitle(title)
 
 
 def _instantiate_dock_widget(wdg_cls, viewer: Viewer):
