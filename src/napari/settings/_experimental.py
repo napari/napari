@@ -8,6 +8,7 @@ from napari.utils.colormap_backend import (
     set_backend as set_colormap_backend,
 )
 from napari.utils.events import Event
+from napari.utils.misc import _usable_logical_cpus
 from napari.utils.triangulation_backend import (
     TriangulationBackend,
     set_backend as set_triangulation_backend,
@@ -22,6 +23,12 @@ class PaletteFuzzySearch(StrEnum):
     enabled_if_available = 'Enabled if available'
     enabled = 'Enabled'
     disabled = 'Disabled'
+
+
+def resolve_async_slicing_workers(value: int) -> int:
+    """Resolve the experimental preference when constructing a slicer."""
+    # Leave headroom for drawing and the Dask tasks within a slice read.
+    return value or max(1, min(8, _usable_logical_cpus() // 2))
 
 
 # this class inherits from EventedSettings instead of EventedModel because
@@ -45,6 +52,18 @@ class ExperimentalSettings(EventedSettings):
         ),
         validation_alias=AliasChoices('async_', 'async', 'napari_async'),
         json_schema_extra={'requires_restart': False},
+    )
+
+    async_slicing_workers: int = Field(
+        0,
+        title='Asynchronous slicing workers',
+        description=(
+            'Maximum concurrent layer reads per viewer when rendering layers '
+            'asynchronously. Use 0 for Auto (one to eight workers based on '
+            'available CPUs) or 1 for a single background worker. Changes '
+            'apply to new viewers.'
+        ),
+        ge=0,
     )
 
     rdp_epsilon: float = Field(
