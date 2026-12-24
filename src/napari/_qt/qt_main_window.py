@@ -142,6 +142,10 @@ class _QtMainWindow(QMainWindow):
         self._qt_viewer: QtViewer = QtViewer(
             viewer, show_welcome_screen=show_welcome_screen
         )
+        self._dockLayerList: QtViewerDockWidget | None = None
+        self._dockLayerControls: QtViewerDockWidget | None = None
+        self._dockConsole: QtViewerDockWidget | None = None
+        self._dockPerformance: QtViewerDockWidget | None = None
         self._quit_app = False
         self._viewer_tour: GuidedTour | None = None
 
@@ -434,7 +438,7 @@ class _QtMainWindow(QMainWindow):
         # Toggling the console visibility is disabled when it is not
         # available, so ensure that it is hidden.
         if in_ipython() or in_jupyter() or in_python_repl():
-            self._qt_viewer.dockConsole.setVisible(False)
+            self.dockConsole.setVisible(False)
 
         if window_fullscreen:
             self._maximized_flag = window_maximized
@@ -768,17 +772,18 @@ class Window:
         )
         get_settings().appearance.events.logo.connect(self._update_logo)
 
-        self._add_viewer_dock_widget(self._qt_viewer.dockConsole, tabify=False)
+        self._add_viewer_dock_widget(self._qt_window.dockConsole, tabify=False)
         self._add_viewer_dock_widget(
-            self._qt_viewer.dockLayerControls,
+            self._qt_window.dockLayerControls,
             tabify=False,
         )
         self._add_viewer_dock_widget(
-            self._qt_viewer.dockLayerList, tabify=False
+            self._qt_window.dockLayerList, tabify=False
         )
-        if perf.perf_config is not None:
+        dock_performance = self._qt_window.dockPerformance
+        if dock_performance is not None:
             self._add_viewer_dock_widget(
-                self._qt_viewer.dockPerformance, menu=self.window_menu
+                dock_performance, menu=self.window_menu
             )
 
         viewer.events.help.connect(self._help_changed)
@@ -791,10 +796,10 @@ class Window:
             # Ensure the controls dock uses the minimum height
             self._qt_window.resizeDocks(
                 [
-                    self._qt_viewer.dockLayerControls,
-                    self._qt_viewer.dockLayerList,
+                    self._qt_window.dockLayerControls,
+                    self._qt_window.dockLayerList,
                 ],
-                [self._qt_viewer.dockLayerControls.minimumHeight(), 10000],
+                [self._qt_window.dockLayerControls.minimumHeight(), 10000],
                 Qt.Orientation.Vertical,
             )
 
@@ -1238,7 +1243,7 @@ class Window:
                 stacklevel=2,
             )
             dock_widget = QtViewerDockWidget(
-                self._qt_viewer,
+                self._qt_window,
                 widget,
                 name=name,
                 area=area,
@@ -1248,7 +1253,7 @@ class Window:
             )
         else:
             dock_widget = QtViewerDockWidget(
-                self._qt_viewer,
+                self._qt_window,
                 widget,
                 name=name,
                 area=area,
