@@ -65,7 +65,7 @@ def split_nested_index(index: MaybeNestedIndex) -> tuple[ParentIndex, Index]:
 
     Returns
     -------
-    Tuple[ParentIndex, Index]
+    tuple of (ParentIndex, Index)
         A tuple of ``parent_index``, ``row``
 
     Raises
@@ -137,7 +137,8 @@ class NestableEventedList(EventedList[_T]):
         emitted after ``value`` is moved from ``index`` to ``new_index``
     changed (index: Index, old_value: T, value: T)
         emitted when item at ``index`` is changed from ``old_value`` to ``value``.
-        Slice assignment emits remove and insert events instead.
+        Slice assignment emits remove and insert events instead; an extended
+        slice emits one ``changed`` per index.
     reordered (value: self)
         emitted when the list is reordered (eg. moved/reversed).
     """
@@ -152,6 +153,11 @@ class NestableEventedList(EventedList[_T]):
     @overload
     def __getitem__(  # pyrefly: ignore[bad-override]
         self, key: int
+    ) -> _T | NestableEventedList[_T]: ...  # pragma: no cover
+
+    @overload
+    def __getitem__(
+        self, key: str
     ) -> _T | NestableEventedList[_T]: ...  # pragma: no cover
 
     @overload
@@ -181,12 +187,12 @@ class NestableEventedList(EventedList[_T]):
 
     @overload
     def __setitem__(
-        self, key: int | NestedIndex, value: _T
+        self, key: int | tuple[int, ...], value: _T
     ) -> None: ...  # pragma: no cover
 
     @overload
     def __setitem__(
-        self, key: slice, value: Iterable[_T]
+        self, key: slice | tuple[*tuple[int, ...], slice], value: Iterable[_T]
     ) -> None: ...  # pragma: no cover
 
     def __setitem__(self, key: MaybeNestedIndex, value: Any) -> None:
@@ -275,7 +281,7 @@ class NestableEventedList(EventedList[_T]):
         self,
         sources: Iterable[int] | Iterable[tuple[int, ...]],
         dest_index: int | NestedIndex,
-    ) -> Generator[tuple[NestedIndex, NestedIndex], None, None]:
+    ) -> Generator[tuple[tuple[int, ...], tuple[int, ...]], None, None]:
         """Prepared indices for a complicated nested multi-move.
 
         Given a set of possibly-nested ``sources`` from anywhere in the tree,
@@ -289,7 +295,7 @@ class NestableEventedList(EventedList[_T]):
 
         Parameters
         ----------
-        sources : Iterable[int] or Iterable[tuple[int, ...]]
+        sources : iterable of int or iterable of tuple of int
             Indices that should be moved to ``dest_index``. They are sorted,
             so all must be ints or all must be tuples.
             (Note: currently, the order of ``sources`` will NOT be maintained.)
@@ -298,7 +304,7 @@ class NestableEventedList(EventedList[_T]):
 
         Yields
         ------
-        tuple[NestedIndex, NestedIndex]
+        tuple of (tuple of int, tuple of int)
             The ``(from_index, to_index)`` pair for one single move.
 
         Raises
