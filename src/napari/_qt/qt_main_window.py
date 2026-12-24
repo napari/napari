@@ -31,7 +31,7 @@ from qtpy.QtCore import (
     QRect,
     QSize,
     Qt,
-    Slot,
+    Signal,
 )
 from qtpy.QtGui import QImage, QShortcut
 from qtpy.QtWidgets import (
@@ -102,6 +102,7 @@ if TYPE_CHECKING:
     from qtpy.QtGui import QHideEvent, QImage, QShowEvent
 
     from napari._qt.widgets.qt_viewer_tour import GuidedTour
+    from napari.types import ScreenshotArray
     from napari.viewer import Viewer
 
 _sentinel = object()
@@ -123,79 +124,7 @@ class _QtMainWindow(QMainWindow):
     # *no* active windows, so we want to track the most recently active windows
     _instances: ClassVar[list[_QtMainWindow]] = []
 
-    @property
-    def viewer(self) -> Viewer:
-        """The napari viewer shown in this window."""
-        return cast('Viewer', self._qt_viewer.viewer)
-
-    @property
-    def dockLayerList(self) -> QtViewerDockWidget:
-        """Dock widget with the layer list and the layer and viewer buttons."""
-        if self._dockLayerList is None:
-            layerList = QWidget()
-            layerList.setObjectName('layerList')
-            layerListLayout = QVBoxLayout()
-            layerListLayout.addWidget(self._qt_viewer.layerButtons)
-            layerListLayout.addWidget(self._qt_viewer.layers)
-            layerListLayout.addWidget(self._qt_viewer.viewerButtons)
-            layerListLayout.setContentsMargins(8, 4, 8, 6)
-            layerList.setLayout(layerListLayout)
-            self._dockLayerList = QtViewerDockWidget(
-                self,
-                layerList,
-                name='layer list',
-                area='left',
-                allowed_areas=['left', 'right'],
-                object_name='layer list',
-                close_btn=False,
-            )
-        return self._dockLayerList
-
-    @property
-    def dockLayerControls(self) -> QtViewerDockWidget:
-        """Dock widget with the controls of the selected layer."""
-        if self._dockLayerControls is None:
-            self._dockLayerControls = QtViewerDockWidget(
-                self,
-                self._qt_viewer.controls,
-                name='layer controls',
-                area='left',
-                allowed_areas=['left', 'right'],
-                object_name='layer controls',
-                close_btn=False,
-            )
-        return self._dockLayerControls
-
-    @property
-    def dockConsole(self) -> QtViewerDockWidget:
-        """Dock widget for the console, which is created on first use."""
-        if self._dockConsole is None:
-            self._dockConsole = QtViewerDockWidget(
-                self,
-                QWidget(),
-                name='console',
-                area='bottom',
-                allowed_areas=['top', 'bottom'],
-                object_name='console',
-                close_btn=False,
-            )
-            self._dockConsole.setVisible(False)
-            self._dockConsole.visibilityChanged.connect(
-                self._qt_viewer._ensure_connect
-            )
-        return self._dockConsole
-
-    @property
-    def dockPerformance(self) -> QtViewerDockWidget | None:
-        """Dock widget with performance metrics, if perf monitoring is on."""
-        if self._dockPerformance is None and perf.perf_config is not None:
-            self._dockPerformance = QtViewerDockWidget(
-                self,
-                QtPerformance(),
-                name='performance',
-                area='bottom',
-            )
-        return self._dockPerformance
+    _show_notification = Signal(Notification)
 
     # `window` is passed through on construction, so it's available to a window
     # provider for dependency injection
@@ -210,6 +139,7 @@ class _QtMainWindow(QMainWindow):
         super().__init__(parent)
         self._ev = None
         self._window = window
+        self._viewer = viewer
         self._plugin_manager_dialog = None
         self._qt_viewer: QtViewer = QtViewer(
             viewer, show_welcome_screen=show_welcome_screen
@@ -291,6 +221,7 @@ class _QtMainWindow(QMainWindow):
         )
 
         self._command_palette = QCommandPalette(self)
+        self._show_notification.connect(self._show_notification_impl)
 
     def _get_window_icon(self) -> str:
         if hasattr(self, '_window_icon'):
@@ -354,9 +285,9 @@ class _QtMainWindow(QMainWindow):
         return cls._instances[-1] if cls._instances else None
 
     @classmethod
-    def current_viewer(cls):
+    def current_viewer(cls) -> Viewer | None:
         window = cls.current()
-        return window._qt_viewer.viewer if window else None
+        return window._viewer if window else None
 
     def event(self, e: QEvent) -> bool:
         if (
@@ -747,11 +678,17 @@ class _QtMainWindow(QMainWindow):
         self.menuBar().setVisible(not self._toggle_menubar_visibility)
         return self._toggle_menubar_visibility
 
-    @staticmethod
-    @Slot(Notification)
-    def show_notification(notification: Notification):
-        """Show notification coming from a thread."""
-        NapariQtNotification.show_notification(notification)
+    def _show_notification_in_main_thread(
+        self, notification: Notification
+    ) -> None:
+        """Show notification in the main thread."""
+        self._show_notification.emit(notification)
+
+    def _show_notification_impl(self, notification: Notification) -> None:
+        """Show notification in the main thread."""
+        NapariQtNotification.from_notification(
+            notification, parent=self._qt_viewer.canvas.native
+        ).show()
 
 
 @atexit.register
@@ -1837,7 +1774,7 @@ class Window:
         path: str | None = None,
         scale: float = 1,
         flash=True,
-    ) -> np.ndarray:
+    ) -> ScreenshotArray:
         """Export an image of the full extent of the displayed layer data.
 
         This function finds a tight boundary around the data, resets the view
@@ -1868,9 +1805,9 @@ class Window:
     def export_rois(
         self,
         rois: list[np.ndarray],
-        paths: str | Path | list[str | Path] | None = None,
+        paths: str | Path | Sequence[str | Path] | None = None,
         scale: float = 1.0,
-    ):
+    ) -> list[ScreenshotArray]:
         """Export the given rectangular rois to specified file paths.
 
         For each shape, moves the camera to the center of the shape
@@ -1881,10 +1818,10 @@ class Window:
 
         Parameters
         ----------
-        rois: list[np.ndarray]
+        rois: list of np.ndarray
             A list of arrays  with each being of shape (4, 2) representing
             a rectangular roi.
-        paths: str, Path, list[str, Path], optional
+        paths: str, Path, sequence of str or Path, optional
             Where to save the rois. If a string or a Path, a directory will
             be created if it does not exist yet and screenshots will be
             saved with filename `roi_{n}.png` where n is the nth roi. If
