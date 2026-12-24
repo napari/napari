@@ -42,7 +42,6 @@ from qtpy.QtWidgets import (
     QMainWindow,
     QMenu,
     QToolTip,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -55,7 +54,6 @@ from napari._qt.dialogs.confirm_close_dialog import ConfirmCloseDialog
 from napari._qt.dialogs.preferences_dialog import PreferencesDialog
 from napari._qt.dialogs.qt_activity_dialog import QtActivityDialog
 from napari._qt.dialogs.qt_notification import NapariQtNotification
-from napari._qt.perf.qt_performance import QtPerformance
 from napari._qt.qt_event_loop import (
     _svg_path_to_icon,
     get_icon_path,
