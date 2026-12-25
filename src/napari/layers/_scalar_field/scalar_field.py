@@ -27,7 +27,6 @@ from napari.layers.utils._slice_input import (
     _ThickNDAffineSlice,
     _ThickNDSlice,
     apply_units_to_transform,
-    units_conversion_factors,
 )
 from napari.layers.utils.layer_utils import (
     compute_multiscale_level_and_corners,
@@ -37,6 +36,7 @@ from napari.layers.utils.plane import SlicingPlane
 from napari.types import LayerDataType
 from napari.utils._dask_utils import DaskIndexer
 from napari.utils._dtype import normalize_dtype
+from napari.utils._units import units_conversion_factors
 from napari.utils._xarray_utils import _get_xr_metadata
 from napari.utils.events import Event
 from napari.utils.events.event import WarningEmitter
