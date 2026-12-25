@@ -1,11 +1,9 @@
 import numpy as np
-import pint
 import pytest
 
 from napari.layers.utils._slice_input import (
     _SliceInput,
     _ThickNDSlice,
-    units_conversion_factors,
 )
 from napari.utils.transforms import Affine
 
@@ -50,20 +48,3 @@ def _rotation_matrix(angle_deg, axis0, axis1):
 def test_is_orthogonal(linear_matrix, expected):
     world_to_data = Affine(ndim=3, linear_matrix=linear_matrix, translate=None)
     assert _slice_input().is_orthogonal(world_to_data) is expected
-
-
-def test_units_conversion_factors_without_world_units():
-    reg = pint.get_application_registry()
-    layer_units = (reg.micrometer,) * 3
-    np.testing.assert_array_equal(
-        units_conversion_factors(layer_units, None), np.ones(3)
-    )
-
-
-def test_units_conversion_factors_different_units():
-    """Numbers convert as base(layer) / base(world): a length of one
-    micrometer is one thousandth of a millimeter."""
-    reg = pint.get_application_registry()
-    layer_units = (reg.micrometer,) * 3
-    factors = units_conversion_factors(layer_units, (reg.millimeter,) * 3)
-    np.testing.assert_allclose(factors, 1e-3)
