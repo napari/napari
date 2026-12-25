@@ -65,6 +65,7 @@ jobs:
         with:
           qt: true
           wm: herbstluftwm
+          cache: true
 
 
       - name: Install dependencies

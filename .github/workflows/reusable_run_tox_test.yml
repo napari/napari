@@ -106,6 +106,7 @@ jobs:
         with:
           qt: true
           wm: herbstluftwm
+          cache: true
 
       - name: Disable ptrace security restrictions
         if: runner.os == 'Linux'
