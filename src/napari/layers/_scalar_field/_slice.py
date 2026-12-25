@@ -256,7 +256,7 @@ class _ScalarFieldSliceRequest:
         execution, not request construction.
     dtype : DTypeLike
         The dtype of the layer's data.
-    data_slice : _ThickNDSlice | _ThickNDAffineSlice
+    sampling_slice : _ThickNDSlice | _ThickNDAffineSlice
         The slicing coordinates and margins in data space.
     others
         See the corresponding attributes in `Layer` and `Image`.
@@ -269,7 +269,7 @@ class _ScalarFieldSliceRequest:
     thumbnail_plane_cache: _ThumbnailPlaneCache = field(repr=False)
     dtype: DTypeLike = field(repr=False)
     dask_indexer: DaskIndexer
-    data_slice: _ThickNDSlice | _ThickNDAffineSlice
+    sampling_slice: _ThickNDSlice | _ThickNDAffineSlice
     projection_mode: Any
     multiscale: bool = field(repr=False)
     corner_pixels: np.ndarray
@@ -316,19 +316,19 @@ class _ScalarFieldSliceRequest:
 
     def _call_single_scale(self) -> _ScalarFieldSliceResponse:
         order = self._get_order()
-        if isinstance(self.data_slice, _ThickNDAffineSlice):
-            data = self._project_affine_slice(self.data, self.data_slice)
+        if isinstance(self.sampling_slice, _ThickNDAffineSlice):
+            data = self._project_affine_slice(self.data, self.sampling_slice)
             # Compared to what is done in the "else"-case below, this is a hack:
-            # data_slice.tile_to_data is designed so that
+            # sampling_slice.tile_to_data is designed so that
             # Vispy is given an affine transform with an identity linear matrix,
             # so that it does not apply any additional rotation or shear to the
             # data pixels (our affine slicing procedure already accounts for the
             # "deformations" coming from the affine slicing, we do not want Vispy
             # to apply them again) when composing all of the layer's transforms
             # (see function `on_matrix_change` in napari/_vispy/layers/base.py).
-            tile_to_data = self.data_slice.tile_to_data
+            tile_to_data = self.sampling_slice.tile_to_data
         else:
-            data = self._project_thick_slice(self.data, self.data_slice)
+            data = self._project_thick_slice(self.data, self.sampling_slice)
             # `Layer.multiscale` is mutable so we need to pass back the identity
             # transform to ensure `tile2data` is properly set on the layer.
             ndim = self.slice_input.ndim
@@ -344,7 +344,9 @@ class _ScalarFieldSliceRequest:
             tile_to_data=tile_to_data,
             slice_input=self.slice_input,
             request_id=self.id,
-            is_affine_slice=isinstance(self.data_slice, _ThickNDAffineSlice),
+            is_affine_slice=isinstance(
+                self.sampling_slice, _ThickNDAffineSlice
+            ),
         )
 
     def _call_multi_scale(self) -> _ScalarFieldSliceResponse:
@@ -430,9 +432,9 @@ class _ScalarFieldSliceRequest:
 
     def _thick_slice_at_level(self, level: int) -> _ThickNDSlice:
         """
-        Get the data_slice rescaled for a specific level.
+        Get the sampling slice rescaled for a specific level.
         """
-        data_slice = self.data_slice
+        data_slice = self.sampling_slice
         if not isinstance(data_slice, _ThickNDSlice):
             raise TypeError(
                 'Affine slices are not supported for multiscale data.'
@@ -628,19 +630,19 @@ class _ScalarFieldSliceRequest:
 
     def _slice_out_of_bounds(self) -> bool:
         """Check if the data slice is out of bounds for any dimension."""
-        if not isinstance(self.data_slice, _ThickNDSlice):
+        if not isinstance(self.sampling_slice, _ThickNDSlice):
             return False
 
         for d in self.slice_input.not_displayed:
-            pt = self.data_slice.point[d]
+            pt = self.sampling_slice.point[d]
             max_idx = self.level_shapes[0][d] - 1
             if self.projection_mode == 'none':
                 if np.round(pt) < 0 or np.round(pt) > max_idx:
                     return True
             else:
-                pt = self.data_slice.point[d]
-                low = np.round(pt - self.data_slice.margin_left[d])
-                high = np.round(pt + self.data_slice.margin_right[d])
+                pt = self.sampling_slice.point[d]
+                low = np.round(pt - self.sampling_slice.margin_left[d])
+                high = np.round(pt + self.sampling_slice.margin_right[d])
                 if high < 0 or low > max_idx:
                     return True
         return False

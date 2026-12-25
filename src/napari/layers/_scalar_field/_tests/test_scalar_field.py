@@ -1046,7 +1046,7 @@ def test_affine_slice_units_invariance():
     reg = pint.get_application_registry()
     responses = []
     for dims_units in ((reg.micrometer,) * 3, (reg.millimeter,) * 3):
-        # mimics what is done in _make_sampling_plane
+        # mimics what is done in _make_sampling_slice
         factors = units_conversion_factors(layer.units, dims_units)
         dims = Dims(
             ndim=3,
@@ -1065,7 +1065,7 @@ def test_affine_slice_units_invariance():
         responses.append(response)
 
     # testing for this condition using the "weird" shape suggested
-    # introducting the epsilon in the ceil operation in _make_sampling_plane
+    # introducting the epsilon in the ceil operation in _make_sampling_slice
     assert responses[0].image.view.shape == responses[1].image.view.shape
 
     np.testing.assert_allclose(

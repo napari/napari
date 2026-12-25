@@ -889,14 +889,14 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         world_to_data = apply_units_to_transform(
             self.layer._data_to_world.inverse, self._units
         )
-        sampling_plane = self._make_sampling_plane(
+        sampling_slice = self._make_sampling_slice(
             slice_input=self._slice_input,
             world_to_data=world_to_data,
             world_units=self._units,
         )
         request = self._make_slice_request_internal(
             slice_input=self._slice_input,
-            sampling_plane=sampling_plane,
+            sampling_slice=sampling_slice,
             dask_indexer=nullcontext,
         )
         response = request()
@@ -932,18 +932,18 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         world_to_data = apply_units_to_transform(
             self.layer._data_to_world.inverse, dims.units
         )
-        sampling_plane = self._make_sampling_plane(
+        sampling_slice = self._make_sampling_slice(
             slice_input=slice_input,
             world_to_data=world_to_data,
             world_units=dims.units,
         )
         return self._make_slice_request_internal(
             slice_input=slice_input,
-            sampling_plane=sampling_plane,
+            sampling_slice=sampling_slice,
             dask_indexer=self.dask_optimized_slicing,
         )
 
-    def _make_sampling_plane(
+    def _make_sampling_slice(
         self,
         *,
         slice_input: _SliceInput,
@@ -1096,7 +1096,7 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         self,
         *,
         slice_input: _SliceInput,
-        sampling_plane: _ThickNDSlice | _ThickNDAffineSlice,
+        sampling_slice: _ThickNDSlice | _ThickNDAffineSlice,
         dask_indexer: DaskIndexer,
     ) -> _ScalarFieldSliceRequest:
         """Needed to support old-style sync slicing through _slice_dims and
@@ -1123,7 +1123,7 @@ class ScalarFieldSlicingState(_LayerSlicingState):
             thumbnail_plane_cache=self._thumbnail_plane_cache,
             dtype=self.layer.dtype,
             dask_indexer=dask_indexer,
-            data_slice=sampling_plane,
+            sampling_slice=sampling_slice,
             projection_mode=self.layer.projection_mode,
             multiscale=self.layer.multiscale,
             corner_pixels=self.layer.corner_pixels,
