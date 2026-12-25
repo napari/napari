@@ -943,6 +943,15 @@ class ScalarFieldSlicingState(_LayerSlicingState):
             dask_indexer=self.dask_optimized_slicing,
         )
 
+    def _robust_ceil(self, x: np.ndarray, rtol: float = 1e-9) -> np.ndarray:
+        """If x is within float noise of an integer, return that integer,
+        otherwise return ceil(x)."""
+        nearest = np.round(x)
+        close = np.abs(x - nearest) <= rtol * np.maximum(
+            1.0, np.abs(nearest)
+        )
+        return np.where(close, nearest, np.ceil(x)).astype(int)
+
     def _make_sampling_slice(
         self,
         *,
@@ -1003,20 +1012,11 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         # Invert to get a density
         displayed_density = 1.0 / displayed_step_world
 
-        # the robust ceil helps in preventing floating point noise from making the ceil
+        # The robust ceil helps in preventing floating point noise from making the ceil
         # operation unstable: a span that is an exact integer number of steps in
         # one set of units can compute as slightly above/below the integer in another
         # (e.g. um vs mm), which would add an extra sample column.
-        def robust_ceil(x: np.ndarray, rtol: float = 1e-9) -> np.ndarray:
-            """If x is within float noise of an integer, return that integer,
-            otherwise return ceil(x)."""
-            nearest = np.round(x)
-            close = np.abs(x - nearest) <= rtol * np.maximum(
-                1.0, np.abs(nearest)
-            )
-            return np.where(close, nearest, np.ceil(x)).astype(int)
-
-        span_in_samples = robust_ceil(span_world * displayed_density) + 1
+        span_in_samples = self._robust_ceil(span_world * displayed_density) + 1
         shape = (
             max(int(span_in_samples[0]), 1),
             max(int(span_in_samples[1]), 1),
