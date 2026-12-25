@@ -809,8 +809,8 @@ class Labels(ScalarFieldBase):
         """Warn that drawing is not properly supported on an affine slice."""
         if self._slice.is_affine_slice:
             warnings.warn(
-                'Drawing on a non-orthogonal slice is not fully '
-                'supported and may paint the wrong region.',
+                'Drawing on a non-orthogonal slice is not '
+                'supported and can paint the wrong region.',
                 category=UserWarning,
                 stacklevel=3,
             )
