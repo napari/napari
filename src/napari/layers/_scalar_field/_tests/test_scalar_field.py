@@ -12,13 +12,13 @@ from napari.components import Dims
 from napari.layers import Image, Labels
 from napari.layers._scalar_field._slice import _ThumbnailPlaneCache
 from napari.layers._scalar_field.scalar_field import ScalarFieldBase
-from napari.layers.utils._slice_input import units_conversion_factors
 from napari.settings import get_settings
 from napari.utils._test_utils import (
     validate_all_params_in_docstring,
     validate_docstring_parent_class_consistency,
     validate_kwargs_sorted,
 )
+from napari.utils._units import units_conversion_factors
 
 
 @pytest.fixture
