@@ -474,11 +474,8 @@ class _ScalarFieldSliceRequest:
         """
 
         shape = data_slice.shape
-        non_displayed = [
-            ax
-            for ax in range(self.slice_input.ndim)
-            if ax not in data_slice.plane_axes
-        ]
+        displayed_axes = tuple(self.slice_input.displayed)
+        non_displayed = tuple(self.slice_input.not_displayed)
 
         if self.projection_mode == 'none':
             margins_left = [0] * len(non_displayed)
@@ -503,7 +500,7 @@ class _ScalarFieldSliceRequest:
         )
 
         output_shape = (*shape, *slab_shape)
-        output_axes = [*data_slice.plane_axes[:2], *non_displayed]
+        output_axes = [*displayed_axes, *non_displayed]
 
         linear = data_slice.tile_to_data.linear_matrix
         matrix = linear[:, output_axes]

@@ -141,9 +141,6 @@ class _ThickNDAffineSlice:
     # Because it is a rectangular array, it has to contain NaNs values for the pixels linked to a query
     # outside the data bounds.
     shape: tuple[int, int]
-    # This is the pair of axis indices displayed in "world coordinates" i.e what the user
-    # sees on the 2D canvas. There might be a naming inaccuracy in the previous sentence (to be discussed).
-    plane_axes: tuple[int, int]
     # Thickness margins in world coordinates for non-displayed dimensions.
     # They are converted to data coordinates by tile_to_data during sampling.
     margin_left: tuple[float, ...]

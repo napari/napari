@@ -1083,7 +1083,6 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         return _ThickNDAffineSlice(
             tile_to_data=tile_to_data,
             shape=shape,
-            plane_axes=plane_axes,
             margin_left=margin_left,
             margin_right=margin_right,
         )
