@@ -445,19 +445,6 @@ class _ScalarFieldSliceRequest:
         slice_arr[0] = np.clip(slice_arr[0], 0, self.level_shapes[level] - 1)
         return _ThickNDSlice.from_array(slice_arr)
 
-    def _apply_projection_mode(
-        self, sampled: np.ndarray, axis: tuple[int, ...], mode: str
-    ) -> np.ndarray:
-        if mode == 'none':
-            # just got to drop all the unnecessary axes
-            index = [slice(None), slice(None)] + [0] * len(axis)
-            return sampled[tuple(index)]
-        return self._project_slice(
-            data=sampled,
-            axis=axis,
-            mode=mode,
-        )
-
     def _project_affine_slice(
         self, data: ArrayLike, data_slice: _ThickNDAffineSlice
     ) -> np.ndarray:
@@ -477,9 +464,13 @@ class _ScalarFieldSliceRequest:
         displayed_axes = tuple(self.slice_input.displayed)
         non_displayed = tuple(self.slice_input.not_displayed)
 
+        linear = data_slice.tile_to_data.linear_matrix
+        offset = data_slice.tile_to_data.translate.copy()
+
         if self.projection_mode == 'none':
-            margins_left = [0] * len(non_displayed)
-            margins_right = [0] * len(non_displayed)
+            output_shape = shape
+            output_axes = displayed_axes
+            projection_axes = ()
         else:
             margins_left = []
             margins_right = []
@@ -493,39 +484,33 @@ class _ScalarFieldSliceRequest:
                 margins_left.append(left)
                 margins_right.append(right)
 
-        projection_axes = tuple(range(2, 2 + len(non_displayed)))
-        slab_shape = tuple(
-            right - left + 1
-            for left, right in zip(margins_left, margins_right, strict=False)
-        )
+            slab_shape = tuple(
+                right - left + 1
+                for left, right in zip(
+                    margins_left, margins_right, strict=False
+                )
+            )
+            output_shape = (*shape, *slab_shape)
+            output_axes = (*displayed_axes, *non_displayed)
+            projection_axes = tuple(range(2, 2 + len(non_displayed)))
 
-        output_shape = (*shape, *slab_shape)
-        output_axes = [*displayed_axes, *non_displayed]
+            # add the left margins to go from output_shape indices (0 to right - left) to the actual data indices (left to right)
+            for left, ax in zip(margins_left, non_displayed, strict=False):
+                offset += linear[:, ax] * left  # and transform them to data space!
 
-        linear = data_slice.tile_to_data.linear_matrix
         matrix = linear[:, output_axes]
-        offset = data_slice.tile_to_data.translate.copy()
-        # add the left margins to go from output_shape indices (0 to right - left) to the actual data indices (left to right)
-        for left, ax in zip(margins_left, non_displayed, strict=False):
-            offset += linear[:, ax] * left  # and transform them to data space!
 
-        if self.rgb and data.ndim == self.slice_input.ndim + 1:
-            sampled_channels = []
-            for channel in range(data.shape[-1]):
-                sampled = self._query_data_using_direct_affine_transform(
-                    data=data[..., channel],
-                    matrix=matrix,
-                    offset=offset,
-                    output_shape=output_shape,
-                    affine_slicing_sampling_order=self.affine_slicing_sampling_order,
-                )
-                sampled = self._apply_projection_mode(
-                    sampled, projection_axes, self.projection_mode
-                )
-                sampled_channels.append(sampled)
-            return np.stack(sampled_channels, axis=-1)
+        if self.rgb:
+            # add an extra dimension to the transformation matrix for the channels
+            matrix = np.pad(matrix, ((0, 1), (0, 1)))
+            # no transformation in this extra dimension
+            matrix[-1, -1] = 1.0
+            # and no offset
+            offset = np.append(offset, 0.0)
+            n_channels = data.shape[-1]
+            output_shape = (*output_shape, n_channels)
 
-        sampled_data = self._query_data_using_direct_affine_transform(
+        sampled_slab = self._query_data_using_direct_affine_transform(
             data=data,
             matrix=matrix,
             offset=offset,
@@ -533,8 +518,12 @@ class _ScalarFieldSliceRequest:
             affine_slicing_sampling_order=self.affine_slicing_sampling_order,
         )
 
-        return self._apply_projection_mode(
-            sampled_data, projection_axes, self.projection_mode
+        if self.projection_mode == 'none':
+            return sampled_slab
+        return self._project_slice(
+            data=sampled_slab,
+            axis=projection_axes,
+            mode=self.projection_mode,
         )
 
     def _query_data_using_direct_affine_transform(
