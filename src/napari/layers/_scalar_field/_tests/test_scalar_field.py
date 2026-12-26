@@ -994,7 +994,7 @@ def test_affine_slice_resolves_marker_data_position(projection_mode, margins):
 
 
 def test_affine_slice_samples_rgb_channels_independently():
-    """Each channel of an RGB layer is resampled separately and stacked back:
+    """An RGB layer is resampled with a channel-independent affine transform:
     the marker of every channel must appear at its own data position in its
     own channel only."""
     data = np.zeros((64, 64, 64, 3), dtype=np.float32)
@@ -1028,6 +1028,56 @@ def test_affine_slice_samples_rgb_channels_independently():
             [marker[d] for d in displayed],
             atol=0.1,  # within a tenth of a pixel
             rtol=0,
+        )
+
+
+@pytest.mark.parametrize(
+    ('projection_mode', 'margins'),
+    [('none', 0.0), ('mean', 2.0), ('max', 2.0)],
+)
+def test_affine_slice_rgb_matches_per_channel(projection_mode, margins):
+    """Affine sampling of an RGB layer matches sampling each channel as a
+    grayscale layer, both without projection and with a thick slab."""
+    rng = np.random.default_rng(0)
+    data = rng.random((64, 64, 64, 3), dtype=np.float32)
+    layer = Image(
+        data,
+        rotate=(30, 0, 0),
+        projection_mode=projection_mode,
+        interpolation2d='linear',
+        rgb=True,
+    )
+    dims = Dims(ndim=3, ndisplay=2, range=_dims_range(layer))
+    dims.set_point(0, float(np.mean(layer._extent_world_augmented[:, 0])))
+    
+    if margins:
+        dims.margin_left = (margins,) * layer.ndim
+        dims.margin_right = (margins,) * layer.ndim
+
+    response = layer._slicing_state._make_slice_request(dims)()
+
+    assert response.is_affine_slice
+    assert response.image.view.shape[-1] == data.shape[-1]
+    
+    for channel in range(data.shape[-1]):
+        channel_layer = Image(
+            data[..., channel],
+            rotate=(30, 0, 0),
+            projection_mode=projection_mode,
+            interpolation2d='linear',
+        )
+        channel_response = channel_layer._slicing_state._make_slice_request(
+            dims
+        )()
+        
+        assert channel_response.is_affine_slice
+        
+        np.testing.assert_allclose(
+            response.image.view[..., channel],
+            channel_response.image.view,
+            atol=1e-6,
+            rtol=0,
+            equal_nan=True,
         )
 
 
