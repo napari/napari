@@ -885,7 +885,9 @@ class ShapeList:
 
         if shape_index is None:
             self.shapes.append(shape)
-            self._z_index = np.append(self._z_index, shape.z_index)
+            self._z_index = np.concatenate(
+                (self._z_index, shape.z_index), axis=None, dtype=IndexDtype
+            )
 
             if face_color is None:
                 face_color = np.array([1, 1, 1, 1])
