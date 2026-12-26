@@ -29,7 +29,7 @@ from napari.utils._test_utils import (
     validate_kwargs_sorted,
 )
 from napari.utils.colormaps.standardize_color import transform_color
-from napari.utils.transforms import CompositeAffine
+from napari.utils.transforms import CompositeAffine, ScaleTranslate
 
 
 def _make_cycled_properties(values, length):
@@ -2258,6 +2258,17 @@ def test_to_mask_2d_with_translate():
         dtype=bool,
     )
     np.testing.assert_array_equal(mask, expected_mask)
+
+
+@pytest.mark.parametrize('grid_transform', [CompositeAffine, ScaleTranslate])
+def test_to_mask_transform_order(grid_transform):
+    points = Points([[4, 6]], size=1, scale=(2, 3), translate=(8, 4))
+    grid = grid_transform(scale=(4, 2), translate=(4, 6))
+
+    mask = points.to_mask(shape=(16, 16), data_to_world=grid)
+
+    # The point is at (16, 22) in world coordinates, or (3, 8) on the grid.
+    np.testing.assert_array_equal(np.argwhere(mask), [[3, 8]])
 
 
 def test_to_mask_2d_with_rotate():
