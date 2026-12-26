@@ -998,13 +998,15 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         # Moving a one unit world-space step along a tile axis moves the sampled data
         # position by the corresponding column of the world_to_data linear matrix.
         # The norm of a column is how far a unit world step moves in data pixels,
-        # i.e. a density. Its inverse is the world spacing corresponding to one
-        # data pixel. The norms also account for the coupling introduced by
+        # i.e. a density. The norms also account for the coupling introduced by
         # shears between displayed and non-displayed dimensions.
         world_to_data_column_norms = np.linalg.norm(
             world_to_data.linear_matrix, axis=0
         )
         displayed_density = world_to_data_column_norms[list(plane_axes)]
+        # The inverse of density is the world spacing corresponding to one
+        # data pixel.
+        displayed_step_world = 1.0 / displayed_density
 
         # The robust ceil helps in preventing floating point noise from making the ceil
         # operation unstable: a span that is an exact integer number of steps in
@@ -1034,9 +1036,8 @@ class ScalarFieldSlicingState(_LayerSlicingState):
             linear_matrix=np.eye(self.layer.ndim),
             translate=origin,
         )
-        # Map one tile pixel step to the corresponding world distance so
-        # displayed sampling density remains consistent under scaling.
-        displayed_step_world = 1.0 / displayed_density
+        # Entries on the diagonal associated to displayed world axis give
+        # the step in world-coordinate at which data pixels are sampled.
         tile_to_world.linear_matrix[plane_axes[0], plane_axes[0]] = (
             displayed_step_world[0]
         )
