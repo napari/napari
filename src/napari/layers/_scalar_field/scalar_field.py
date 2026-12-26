@@ -24,7 +24,9 @@ from napari.layers.image._image_mouse_bindings import (
 from napari.layers.image._image_utils import guess_multiscale
 from napari.layers.utils._slice_input import (
     _SliceInput,
+    _ThickNDAffineSlice,
     _ThickNDSlice,
+    apply_units_to_transform,
 )
 from napari.layers.utils.layer_utils import (
     compute_multiscale_level_and_corners,
@@ -34,6 +36,7 @@ from napari.layers.utils.plane import SlicingPlane
 from napari.types import LayerDataType
 from napari.utils._dask_utils import DaskIndexer
 from napari.utils._dtype import normalize_dtype
+from napari.utils._units import units_conversion_factors
 from napari.utils._xarray_utils import _get_xr_metadata
 from napari.utils.events import Event
 from napari.utils.events.event import WarningEmitter
@@ -46,6 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from napari.components import Dims
+    from napari.utils.transforms._units import UnitsLike
 
     PixelValue: TypeAlias = (
         np.number
@@ -835,6 +839,13 @@ class ScalarFieldBase(Layer, ABC):
     ) -> ScalarFieldSlicingState:
         return ScalarFieldSlicingState(layer=self, data=data, cache=cache)
 
+    @property
+    def affine_slicing_sampling_order(self):
+        """Interpolation order for affine non-orthogonal sampling."""
+        raise NotImplementedError(
+            'This property should be implemented in subclasses.'
+        )
+
 
 class ScalarFieldSlicingState(_LayerSlicingState):
     layer: ScalarFieldBase
@@ -875,9 +886,17 @@ class ScalarFieldSlicingState(_LayerSlicingState):
             corners[1, displayed] = shape - 1
             self.layer._data_level = level
             self.layer.corner_pixels = corners
+        world_to_data = apply_units_to_transform(
+            self.layer._data_to_world.inverse, self._units
+        )
+        sampling_slice = self._make_sampling_slice(
+            slice_input=self._slice_input,
+            world_to_data=world_to_data,
+            world_units=self._units,
+        )
         request = self._make_slice_request_internal(
             slice_input=self._slice_input,
-            data_slice=self.data_slice,
+            sampling_slice=sampling_slice,
             dask_indexer=nullcontext,
         )
         response = request()
@@ -910,18 +929,167 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         # absorbs these performance issues here, but we can likely improve
         # things either by caching the world-to-data transform on the layer
         # or by lazily evaluating it in the slice task itself.
-        data_slice = self._slice_indices(slice_input, dims)
+        world_to_data = apply_units_to_transform(
+            self.layer._data_to_world.inverse, dims.units
+        )
+        sampling_slice = self._make_sampling_slice(
+            slice_input=slice_input,
+            world_to_data=world_to_data,
+            world_units=dims.units,
+        )
         return self._make_slice_request_internal(
             slice_input=slice_input,
-            data_slice=data_slice,
+            sampling_slice=sampling_slice,
             dask_indexer=self.dask_optimized_slicing,
+        )
+
+    def _robust_ceil(self, x: np.ndarray, rtol: float = 1e-9) -> np.ndarray:
+        """If x is within float noise of an integer, return that integer,
+        otherwise return ceil(x)."""
+        nearest = np.round(x)
+        close = np.abs(x - nearest) <= rtol * np.maximum(1.0, np.abs(nearest))
+        return np.where(close, nearest, np.ceil(x)).astype(int)
+
+    def _make_sampling_slice(
+        self,
+        *,
+        slice_input: _SliceInput,
+        world_to_data: Affine,
+        world_units: tuple[UnitsLike, ...] | None,
+    ) -> _ThickNDSlice | _ThickNDAffineSlice:
+        # Multiscale affine slicing is not yet implemented
+        #
+        # The orthogonal (axis-aligned, so simple indexing can be used)
+        # slicing path only renders the slice correctly if the
+        # off-diagonal coefficients of the world_to_data linear matrix associated
+        # to displayed and not-displayed axis are zero.
+        # - world_to_data.linear_matrix[not_displayed, displayed] == 0 (the `is_orthogonal` function):
+        #   the world-space slicing planes are axis-aligned in data space -> simple indexing can be used
+        # - world_to_data.linear_matrix[displayed, not_displayed] == 0 (the `is_static_during_slicing` function):
+        #   the world position of those planes does not shift along the displayed world axes as slicing progresses.
+        #
+        # Sending slices that don't verify both these conditions in the non-orthogonal slicing
+        # path is a temporary hack: if the first condition is satisfied but not the second,
+        # the orthogonal path should still be used but `tile_to_data` should carry the correct plane offset,
+        # which would allow axis-aligned simple indexing and avoid the resampling done in the non-orthogonal path.
+        if (
+            self.layer.multiscale
+            or slice_input.ndisplay != 2
+            or (
+                slice_input.is_orthogonal(world_to_data)
+                and slice_input.is_static_during_slicing(world_to_data)
+            )
+        ):
+            return slice_input.data_slice(world_to_data)
+
+        # Affine slicing is only ever 2D, so get first entries to satisfy mypy
+        displayed = slice_input.displayed
+        plane_axes = (displayed[0], displayed[1])
+        # All the heavy lifting is actually done upstream by _extent_world_augmented
+        # as it directly gives us the size of the "bounding rectangle" containing the slice
+        # in world coordinates.
+        factor = units_conversion_factors(self.layer.units, world_units)
+        extent_world = self.layer._extent_world_augmented * factor
+        extent = extent_world[:, plane_axes]
+        span_world = extent[1] - extent[0]
+
+        # Moving a one unit world-space step along a tile axis moves the sampled data
+        # position by the corresponding column of the world_to_data linear matrix.
+        # The norm of a column is how far a unit world step moves in data pixels,
+        # i.e. a density. The norms also account for the coupling introduced by
+        # shears between displayed and non-displayed dimensions.
+        world_to_data_column_norms = np.linalg.norm(
+            world_to_data.linear_matrix, axis=0
+        )
+        displayed_density = world_to_data_column_norms[list(plane_axes)]
+        # The inverse of density is the world spacing corresponding to one
+        # data pixel.
+        displayed_step_world = 1.0 / displayed_density
+
+        # The robust ceil helps in preventing floating point noise from making the ceil
+        # operation unstable: a span that is an exact integer number of steps in
+        # one set of units can compute as slightly above/below the integer in another
+        # (e.g. um vs mm), which would add an extra sample column.
+        span_in_samples = self._robust_ceil(span_world * displayed_density) + 1
+        shape = (
+            max(int(span_in_samples[0]), 1),
+            max(int(span_in_samples[1]), 1),
+        )
+
+        # This is essential to allow the slice to be correctly displayed on screen by Vispy.
+        # `tile_to_world` contains:
+        #   1. the top-left corner of the slice (not setting this not only makes the slice
+        #      be ill-centered, but some parts of it also do not display at all). It also
+        #      also accounts for the units.
+        origin = np.array(extent_world[0], dtype=float)
+        #   2. the information that is normally contained in _ThickNDSlice.point, i.e
+        #      the position of the slider in the viewer (not setting this makes the sliders
+        #      unresponsive)
+        not_displayed = slice_input.not_displayed
+        for ax in not_displayed:
+            origin[ax] = slice_input.world_slice.point[ax]
+
+        tile_to_world = Affine(
+            ndim=self.layer.ndim,
+            linear_matrix=np.eye(self.layer.ndim),
+            translate=origin,
+        )
+        # Entries on the diagonal associated to displayed world axis give
+        # the step in world-coordinate at which data pixels are sampled.
+        tile_to_world.linear_matrix[plane_axes[0], plane_axes[0]] = (
+            displayed_step_world[0]
+        )
+        tile_to_world.linear_matrix[plane_axes[1], plane_axes[1]] = (
+            displayed_step_world[1]
+        )
+
+        # For affine slicing, margins are defined in world coordinates
+        # before being mapped to data by tile_to_data during actual slicing.
+        world_slice_not_disp = slice_input.world_slice[
+            not_displayed
+        ].as_array()
+
+        margin_left_arr = np.zeros(self.layer.ndim, dtype=float)
+        margin_right_arr = np.zeros(self.layer.ndim, dtype=float)
+
+        # world_slice_not_disp contains on its first line the positions of the slice, then on its two other lines the values of the margins
+        margin_left_arr[not_displayed] = np.maximum(
+            world_slice_not_disp[1], 0.0
+        )
+        margin_right_arr[not_displayed] = np.maximum(
+            world_slice_not_disp[2], 0.0
+        )
+
+        margin_left = tuple(margin_left_arr)
+        margin_right = tuple(margin_right_arr)
+
+        # `tile_to_data` is carefully designed so that when Vispy tries to compose
+        # all transforms of a layer (see method `_on_matrix_change` of the VispyBaseLayer
+        # class), effectively computing
+        #       physical_to_world @ data_to_physical @ tile_to_data (by definition)
+        #           = data_to_world @ tile_to_data (by composition)
+        #           = data_to_world @ (world_to_data @ tile_to_world) (by definition)
+        #           = tile_to_world (by cancelling of matrix by its inverse),
+        # the resulting total affine transform has a linear part which is identity.
+        # This makes Vispy draw axis-aligned squares for pixels instead of them being
+        # potentially sheared or rotated (as is the case if an orthogonal shear/rotation is
+        # applied in the plane displayed on the canvas).
+        tile_to_data = world_to_data.compose(tile_to_world)
+        # layer._transforms looks up its first element by the name 'tile2data' (this is
+        # important e.g. to draw polygons on a labels layer, see VispyLabelsPolygonOverlay).
+        tile_to_data.name = 'tile2data'
+        return _ThickNDAffineSlice(
+            tile_to_data=tile_to_data,
+            shape=shape,
+            margin_left=margin_left,
+            margin_right=margin_right,
         )
 
     def _make_slice_request_internal(
         self,
         *,
         slice_input: _SliceInput,
-        data_slice: _ThickNDSlice,
+        sampling_slice: _ThickNDSlice | _ThickNDAffineSlice,
         dask_indexer: DaskIndexer,
     ) -> _ScalarFieldSliceRequest:
         """Needed to support old-style sync slicing through _slice_dims and
@@ -948,7 +1116,7 @@ class ScalarFieldSlicingState(_LayerSlicingState):
             thumbnail_plane_cache=self._thumbnail_plane_cache,
             dtype=self.layer.dtype,
             dask_indexer=dask_indexer,
-            data_slice=data_slice,
+            sampling_slice=sampling_slice,
             projection_mode=self.layer.projection_mode,
             multiscale=self.layer.multiscale,
             corner_pixels=self.layer.corner_pixels,
@@ -957,6 +1125,7 @@ class ScalarFieldSlicingState(_LayerSlicingState):
             thumbnail_level=len(self.layer.level_shapes) - 1,
             level_shapes=self.layer.level_shapes,
             downsample_factors=self.layer.downsample_factors,
+            affine_slicing_sampling_order=self.layer.affine_slicing_sampling_order,
         )
 
     def _update_slice_response(
