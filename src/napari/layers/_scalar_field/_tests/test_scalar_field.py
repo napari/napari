@@ -1049,7 +1049,7 @@ def test_affine_slice_rgb_matches_per_channel(projection_mode, margins):
     )
     dims = Dims(ndim=3, ndisplay=2, range=_dims_range(layer))
     dims.set_point(0, float(np.mean(layer._extent_world_augmented[:, 0])))
-    
+
     if margins:
         dims.margin_left = (margins,) * layer.ndim
         dims.margin_right = (margins,) * layer.ndim
@@ -1058,7 +1058,7 @@ def test_affine_slice_rgb_matches_per_channel(projection_mode, margins):
 
     assert response.is_affine_slice
     assert response.image.view.shape[-1] == data.shape[-1]
-    
+
     for channel in range(data.shape[-1]):
         channel_layer = Image(
             data[..., channel],
@@ -1069,9 +1069,9 @@ def test_affine_slice_rgb_matches_per_channel(projection_mode, margins):
         channel_response = channel_layer._slicing_state._make_slice_request(
             dims
         )()
-        
+
         assert channel_response.is_affine_slice
-        
+
         np.testing.assert_allclose(
             response.image.view[..., channel],
             channel_response.image.view,

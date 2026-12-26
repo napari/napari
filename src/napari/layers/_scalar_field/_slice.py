@@ -496,7 +496,9 @@ class _ScalarFieldSliceRequest:
 
             # add the left margins to go from output_shape indices (0 to right - left) to the actual data indices (left to right)
             for left, ax in zip(margins_left, non_displayed, strict=False):
-                offset += linear[:, ax] * left  # and transform them to data space!
+                offset += (
+                    linear[:, ax] * left
+                )  # and transform them to data space!
 
         matrix = linear[:, output_axes]
 
