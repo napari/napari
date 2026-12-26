@@ -137,7 +137,9 @@ class _ThickNDAffineSlice:
 
     tile_to_data: Affine
     # This is the shape of the rectangular array that contains the queried values from the raw data
-    # using the affine-transformed slice, which will be displayed in the canvas.
+    # using the affine-transformed slice, which will be displayed in the canvas. It can be seen as
+    # the shape of the rectangular grid which acts as an world-axis-aligned bounding box of the sliced
+    # data and whose spacing is dependent on the transform being applied.   
     # Because it is a rectangular array, it has to contain NaNs values for the pixels linked to a query
     # outside the data bounds.
     shape: tuple[int, int]
