@@ -54,6 +54,10 @@ def test_crosshair_follows_model(crosshair_overlay):
     overlay.gap = 35
     assert node.gap == 35
 
+    assert node.width == 2
+    overlay.width = 4.5
+    assert node.width == 4.5
+
 
 def test_crosshair_updates_on_dims_change(crosshair_overlay):
     """Test the crosshair is not stale after the displayed dims change"""
@@ -91,6 +95,18 @@ def test_crosshair_default_axes_colors(crosshair_overlay):
     viewer.dims.ndisplay = 2
     # only the two displayed axes (0 and 2 here) are colored, z is unused
     np.testing.assert_allclose(vispy_overlay.node.color[:2], [cyan, yellow])
+
+
+def test_crosshair_default_axes_colors_2d_data_3d_view(crosshair_overlay):
+    """Test the z line has its own color for 2D data in a 3D view"""
+    viewer, _, vispy_overlay = crosshair_overlay
+    viewer.add_image(np.zeros((10, 20)))
+    viewer.dims.ndisplay = 3
+    cyan, magenta, yellow = AXES_COLORS[:3]
+    # same colors as once the data gains a leading dim
+    np.testing.assert_allclose(
+        vispy_overlay.node.color, [cyan, magenta, yellow]
+    )
 
 
 def test_crosshair_three_colors(crosshair_overlay):

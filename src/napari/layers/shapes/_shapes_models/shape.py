@@ -46,6 +46,11 @@ except ImportError:
 TRIANGULATION_BACKEND = TriangulationBackend.pure_python
 
 
+def _is_orthogonal(transform: npt.NDArray) -> bool:
+    """Check if a linear transform is a rotation and/or a reflection."""
+    return np.allclose(transform @ transform.T, np.eye(transform.shape[0]))
+
+
 class Shape(ABC):
     """Base class for a single shape
 
@@ -674,14 +679,22 @@ class Shape(ABC):
         )
         self._face_vertices = self._face_vertices @ transform.T
         self.__dict__.pop('data_displayed', None)  # clear cache
-        points = self.data_displayed
-        points = remove_path_duplicates(points, closed=self._closed)
-        centers, offsets, triangles = self._triangulate_edge(
-            points, closed=self._closed
-        )
-        self._edge_vertices = centers
-        self._edge_offsets = offsets
-        self._edge_triangles = triangles
+        if _is_orthogonal(transform):
+            # Rotations and reflections preserve lengths and angles, so the
+            # edge triangulation stays valid and only needs to be moved.
+            self._edge_vertices = self._edge_vertices @ transform.T
+            self._edge_offsets = self._edge_offsets @ transform.T
+        else:
+            # Other transforms change the angles between segments, so the
+            # edge joins need to be recomputed.
+            points = self.data_displayed
+            points = remove_path_duplicates(points, closed=self._closed)
+            centers, offsets, triangles = self._triangulate_edge(
+                points, closed=self._closed
+            )
+            self._edge_vertices = centers
+            self._edge_offsets = offsets
+            self._edge_triangles = triangles
         self._bounding_box = np.array(
             [
                 np.min(self._data, axis=0),
@@ -773,9 +786,10 @@ class Shape(ABC):
         if center is None:
             self.transform(transform)
         else:
+            center = np.array(center)
             self.shift(-center)
             self.transform(transform)
-            self.shift(-center)
+            self.shift(center)
 
     def to_mask(self, mask_shape=None, zoom_factor=1, offset=(0, 0)):
         """Convert the shape vertices to a boolean mask.
@@ -784,6 +798,11 @@ class Shape(ABC):
         filled, or if they are lying along the boundary of the shape if the
         shape is not filled. Negative points or points outside the mask_shape
         after the zoom and offset are clipped.
+
+        The shape is drawn in the plane shown in 2D display and repeated over
+        its extent in the other dimensions. The exception is a line or path
+        whose vertices leave that plane: it is drawn as a line through all
+        dimensions.
 
         Parameters
         ----------
@@ -832,15 +851,21 @@ class Shape(ABC):
 
         data = (self._vertices_for_mask(plane) - offset) * zoom_factor
         to_indices = poly_to_indices if self._filled else path_to_indices
-        rows, cols = to_indices(shape_plane, data)
         if not embedded:
-            return rows, cols
+            return to_indices(shape_plane, data)
 
         # `others` are the remaining dims. The shape covers the range its
         # bounding box spans in each of them, which is a single slice for a
         # shape drawn in a 2D view.
         others = self.dims_order[:-2]
         others_key = self._slice_key_of(others)
+        if not self._filled and (others_key[0] != others_key[1]).any():
+            # A path that leaves its plane is a line through nD, not a prism.
+            vertices = self.data.astype(float)
+            vertices[:, plane] = data
+            return path_to_indices(mask_shape, vertices)
+
+        rows, cols = to_indices(shape_plane, data)
         index: list[slice | np.ndarray] = [slice(None)] * len(mask_shape)
         for col, dim in enumerate(others):
             index[dim] = slice(others_key[0, col], others_key[1, col] + 1)
