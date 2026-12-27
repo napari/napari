@@ -593,7 +593,7 @@ def add_layer_to_viewer(
 def add_layers_to_viewer(
     gui: FunctionGui,
     result: Sequence[Layer | None],
-    return_type: type[list[Layer]],
+    return_type: TypeForm[Sequence[Layer]],
 ) -> None:
     """Show a magicgui result in the viewer.
 
@@ -604,7 +604,7 @@ def add_layers_to_viewer(
         dock widget.
     result : sequence of Layer or None
         The result of the function call.
-    return_type : type
+    return_type : TypeForm
         The return annotation that was used in the decorated function.
 
     Examples

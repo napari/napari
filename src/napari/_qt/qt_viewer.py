@@ -335,7 +335,10 @@ class QtViewer(QSplitter):
         from napari._qt.qt_main_window import _QtMainWindow
 
         window = self.window()
-        return window if isinstance(window, _QtMainWindow) else None
+        # a second QtViewer inside a dock widget has the same window
+        if isinstance(window, _QtMainWindow) and window._qt_viewer is self:
+            return window
+        return None
 
     # the main window owns the dock widgets; these return None without one
     @property
