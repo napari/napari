@@ -25,7 +25,7 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from superqt import QElidingLabel, ensure_main_thread
+from superqt import QElidingLabel
 from superqt.utils import CodeSyntaxHighlight
 
 from napari._qt.qt_resources import QColoredSVGIcon
@@ -223,6 +223,7 @@ class NapariQtNotification(QDialog):
 
     def expand(self):
         """Expanded the notification so that the full message is visible."""
+        self.message.setElideMode(Qt.TextElideMode.ElideNone)
         curr = self.geometry()
         self.geom_anim.setDuration(100)
         self.geom_anim.setStartValue(curr)
@@ -242,6 +243,7 @@ class NapariQtNotification(QDialog):
 
     def contract(self):
         """Contract notification to a single elided line of the message."""
+        self.message.setElideMode(Qt.TextElideMode.ElideRight)
         geom = self.geometry()
         self.geom_anim.setDuration(100)
         self.geom_anim.setStartValue(geom)
@@ -260,7 +262,6 @@ class NapariQtNotification(QDialog):
         self.setWindowFlags(Qt.WindowType.SubWindow)
         self.setMinimumWidth(self.MIN_WIDTH)
         self.setMaximumWidth(self.MIN_WIDTH)
-        self.setMinimumHeight(40)
         self.setSizeGripEnabled(False)
         self.setModal(False)
         self.verticalLayout = QVBoxLayout(self)
@@ -280,6 +281,7 @@ class NapariQtNotification(QDialog):
         )
         self.message = QElidingLabel()
         self.message.setWordWrap(True)
+        self.message.setIndent(0)
         self.message.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
@@ -321,7 +323,9 @@ class NapariQtNotification(QDialog):
         self.row2_widget.setMaximumHeight(34)
         self.verticalLayout.addWidget(self.row2_widget, 0)
         self.setProperty('expanded', False)
-        self.resize(self.MIN_WIDTH, 40)
+        self.ensurePolished()
+        self.setMinimumHeight(self.verticalLayout.minimumSize().height())
+        self.resize(self.MIN_WIDTH, self.minimumHeight())
 
     def setup_buttons(self, actions: ActionSequence = ()):
         """Add buttons to the dialog.
@@ -364,7 +368,9 @@ class NapariQtNotification(QDialog):
         """Return the size required to show the entire message."""
         return QSize(
             super().sizeHint().width(),
-            self.row2_widget.height() + self.message.sizeHint().height(),
+            self.height()
+            - self.message.height()
+            + self.message.heightForWidth(self.message.width()),
         )
 
     @classmethod
@@ -397,8 +403,7 @@ class NapariQtNotification(QDialog):
         )
 
     @classmethod
-    @ensure_main_thread
-    def show_notification(cls, notification: Notification):
+    def show_notification(cls, notification: Notification) -> None:
         from napari._qt.qt_main_window import _QtMainWindow
         from napari.settings import get_settings
 
@@ -406,14 +411,14 @@ class NapariQtNotification(QDialog):
 
         # after https://github.com/napari/napari/issues/2370,
         # the os.getenv can be removed (and NAPARI_CATCH_ERRORS retired)
+
         if (
             notification.severity
             >= settings.application.gui_notification_level
-            and _QtMainWindow.current()
-            and _QtMainWindow.current().isVisible()
+            and (main_window := _QtMainWindow.current())
+            and main_window.isVisible()
         ):
-            canvas = _QtMainWindow.current()._qt_viewer.canvas.native
-            cls.from_notification(notification, canvas).show()
+            main_window._show_notification_in_main_thread(notification)
 
 
 def _debug_tb(tb):

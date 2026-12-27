@@ -1,6 +1,8 @@
 name: Set release milestone on PR merge to main
 on:
-  pull_request_target:
+  # Runs only on merged PRs to main and never checks out PR code; it needs a
+  # write token to set the milestone on PRs from forks.
+  pull_request_target:  # zizmor: ignore[dangerous-triggers]
     types: [closed]
     branches:
       - main
