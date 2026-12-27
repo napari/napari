@@ -947,9 +947,7 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         """If x is within float noise of an integer, return that integer,
         otherwise return ceil(x)."""
         nearest = np.round(x)
-        close = np.abs(x - nearest) <= rtol * np.maximum(
-            1.0, np.abs(nearest)
-        )
+        close = np.abs(x - nearest) <= rtol * np.maximum(1.0, np.abs(nearest))
         return np.where(close, nearest, np.ceil(x)).astype(int)
 
     def _make_sampling_slice(
