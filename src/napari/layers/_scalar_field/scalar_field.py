@@ -995,11 +995,12 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         extent = extent_world[:, plane_axes]
         span_world = extent[1] - extent[0]
 
-        # Moving a one unit world-space step along a tile axis moves the sampled data
-        # position by the corresponding column of the world_to_data linear matrix.
-        # The norm of a column is how far a unit world step moves in data pixels,
-        # i.e. a density. The norms also account for the coupling introduced by
-        # shears between displayed and non-displayed dimensions.
+        # Moving a one unit world-space step along one of the axis of the 
+        # sampling-grid moves the sampled data position by the corresponding 
+        # column of the world_to_data linear matrix. The norm of a column is 
+        # how far a unit world step moves in data pixels, i.e. a density. The
+        # norms also account for the coupling introduced by shears between 
+        # displayed and non-displayed dimensions.
         world_to_data_column_norms = np.linalg.norm(
             world_to_data.linear_matrix, axis=0
         )
@@ -1019,7 +1020,7 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         )
 
         # This is essential to allow the slice to be correctly displayed on screen by Vispy.
-        # `tile_to_world` contains:
+        # `sampling_grid_to_world` contains:
         #   1. the top-left corner of the slice (not setting this not only makes the slice
         #      be ill-centered, but some parts of it also do not display at all). It also
         #      also accounts for the units.
@@ -1031,22 +1032,23 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         for ax in not_displayed:
             origin[ax] = slice_input.world_slice.point[ax]
 
-        tile_to_world = Affine(
+        sampling_grid_to_world = Affine(
             ndim=self.layer.ndim,
             linear_matrix=np.eye(self.layer.ndim),
             translate=origin,
         )
         # Entries on the diagonal associated to displayed world axis give
         # the step in world-coordinate at which data pixels are sampled.
-        tile_to_world.linear_matrix[plane_axes[0], plane_axes[0]] = (
+        sampling_grid_to_world.linear_matrix[plane_axes[0], plane_axes[0]] = (
             displayed_step_world[0]
         )
-        tile_to_world.linear_matrix[plane_axes[1], plane_axes[1]] = (
+        sampling_grid_to_world.linear_matrix[plane_axes[1], plane_axes[1]] = (
             displayed_step_world[1]
         )
 
         # For affine slicing, margins are defined in world coordinates
-        # before being mapped to data by tile_to_data during actual slicing.
+        # before being mapped to data by sampling_grid_to_data during actual
+        # slicing.
         world_slice_not_disp = slice_input.world_slice[
             not_displayed
         ].as_array()
@@ -1065,23 +1067,26 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         margin_left = tuple(margin_left_arr)
         margin_right = tuple(margin_right_arr)
 
-        # `tile_to_data` is carefully designed so that when Vispy tries to compose
-        # all transforms of a layer (see method `_on_matrix_change` of the VispyBaseLayer
-        # class), effectively computing
-        #       physical_to_world @ data_to_physical @ tile_to_data (by definition)
-        #           = data_to_world @ tile_to_data (by composition)
-        #           = data_to_world @ (world_to_data @ tile_to_world) (by definition)
-        #           = tile_to_world (by cancelling of matrix by its inverse),
-        # the resulting total affine transform has a linear part which is identity.
-        # This makes Vispy draw axis-aligned squares for pixels instead of them being
-        # potentially sheared or rotated (as is the case if an orthogonal shear/rotation is
-        # applied in the plane displayed on the canvas).
-        tile_to_data = world_to_data.compose(tile_to_world)
+        # `sampling_grid_to_data` is carefully designed so that when Vispy
+        # tries to compose all transforms of a layer (see method
+        # `_on_matrix_change` of the VispyBaseLayer class), effectively
+        # computing
+        #       physical_to_world @ data_to_physical @ tile_to_data
+        #           = data_to_world @ sampling_grid_to_data
+        #           = data_to_world @ (
+        #               world_to_data @ sampling_grid_to_world
+        #           )
+        #           = sampling_grid_to_world (by cancelling matrix by inverse),
+        # the rotation and shear are already accounted for by the resampling.
+        # The resulting transform has only the sampling-grid spacing on its
+        # diagonal, so Vispy draws axis-aligned pixels instead of applying the
+        # layer deformation again.
+        sampling_grid_to_data = world_to_data.compose(sampling_grid_to_world)
         # layer._transforms looks up its first element by the name 'tile2data' (this is
         # important e.g. to draw polygons on a labels layer, see VispyLabelsPolygonOverlay).
-        tile_to_data.name = 'tile2data'
+        sampling_grid_to_data.name = 'tile2data'
         return _ThickNDAffineSlice(
-            tile_to_data=tile_to_data,
+            sampling_grid_to_data=sampling_grid_to_data,
             shape=shape,
             margin_left=margin_left,
             margin_right=margin_right,

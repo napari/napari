@@ -319,14 +319,13 @@ class _ScalarFieldSliceRequest:
         if isinstance(self.sampling_slice, _ThickNDAffineSlice):
             data = self._project_affine_slice(self.data, self.sampling_slice)
             # Compared to what is done in the "else"-case below, this is a hack:
-            # sampling_slice.tile_to_data is designed so that
-            # Vispy is given an affine transform with an identity linear matrix,
-            # so that it does not apply any additional rotation or shear to the
-            # data pixels (our affine slicing procedure already accounts for the
-            # "deformations" coming from the affine slicing, we do not want Vispy
-            # to apply them again) when composing all of the layer's transforms
-            # (see function `on_matrix_change` in napari/_vispy/layers/base.py).
-            tile_to_data = self.sampling_slice.tile_to_data
+            # sampling_slice.sampling_grid_to_data is designed so that, after
+            # composing with the layer's data-to-world transform, Vispy sees
+            # sampling_grid_to_world: no additional rotation or shear is applied
+            # to the data pixels because the affine slicing procedure already
+            # accounts for the "deformations" coming from the affine slicing.
+            # See function `on_matrix_change` in napari/_vispy/layers/base.py.
+            tile_to_data = self.sampling_slice.sampling_grid_to_data
         else:
             data = self._project_thick_slice(self.data, self.sampling_slice)
             # `Layer.multiscale` is mutable so we need to pass back the identity
@@ -451,9 +450,10 @@ class _ScalarFieldSliceRequest:
         """
         Slice the given data with the given affine slice.
 
-        For thick non-orthogonal slicing, this samples an nD slab in tile space
-        (row, col, and one thickness axis per non-displayed data axis) and
-        projects the thickness axes to recover a 2D image.
+        For thick non-orthogonal slicing, this samples an nD slab in
+        sampling-grid space (row, col, and one thickness axis per
+        non-displayed data axis) and projects the thickness axes to recover a
+        2D image.
 
         Note that if the sampling is done on a finer grid (with appropriate sampled_data
         resizing), the result approximates what can be seen in Fiji's BigDataViewer, which
@@ -464,8 +464,8 @@ class _ScalarFieldSliceRequest:
         displayed_axes = tuple(self.slice_input.displayed)
         non_displayed = tuple(self.slice_input.not_displayed)
 
-        linear = data_slice.tile_to_data.linear_matrix
-        offset = data_slice.tile_to_data.translate.copy()
+        linear = data_slice.sampling_grid_to_data.linear_matrix
+        offset = data_slice.sampling_grid_to_data.translate.copy()
 
         if self.projection_mode == 'none':
             output_shape = shape
