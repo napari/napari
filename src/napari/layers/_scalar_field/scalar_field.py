@@ -993,11 +993,11 @@ class ScalarFieldSlicingState(_LayerSlicingState):
         extent = extent_world[:, plane_axes]
         span_world = extent[1] - extent[0]
 
-        # Moving a one unit world-space step along one of the axis of the 
-        # sampling-grid moves the sampled data position by the corresponding 
-        # column of the world_to_data linear matrix. The norm of a column is 
+        # Moving a one unit world-space step along one of the axis of the
+        # sampling-grid moves the sampled data position by the corresponding
+        # column of the world_to_data linear matrix. The norm of a column is
         # how far a unit world step moves in data pixels, i.e. a density. The
-        # norms also account for the coupling introduced by shears between 
+        # norms also account for the coupling introduced by shears between
         # displayed and non-displayed dimensions.
         world_to_data_column_norms = np.linalg.norm(
             world_to_data.linear_matrix, axis=0
