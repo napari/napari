@@ -669,7 +669,7 @@ class ShapeList:
             The name of the attribute to set the color of.
             Should be 'edge' for edge_color or 'face' for face_color.
         """
-        n_shapes = len(self.data)
+        n_shapes = len(self.shapes)
         if not np.array_equal(colors.shape, (n_shapes, 4)):
             raise ValueError(
                 f'{attribute}_color must have shape ({n_shapes}, 4)'
@@ -1203,7 +1203,10 @@ class ShapeList:
             # there are more triangles in the shape than in the mesh
             before_array = self._mesh.triangles[: triangles_slice.start]
             after_array = self._mesh.triangles[triangles_slice.stop :]
-            after_array += new_vertices_count - prev_vertices_count
+            if new_vertices_count > prev_vertices_count:
+                # Vertex storage is only grown, never shrunk, so later
+                # shapes move only if more vertices were added.
+                after_array += new_vertices_count - prev_vertices_count
             self._mesh.triangles = np.concatenate(
                 [
                     before_array,
@@ -1233,6 +1236,7 @@ class ShapeList:
                     self._mesh.triangles_colors[triangles_slice.stop :],
                 ]
             )
+            # Callers that only change geometry rely on this.
             self._update_z_order()
 
     def remove(self, index: int, renumber: bool = True) -> None:
@@ -1349,6 +1353,12 @@ class ShapeList:
         face : bool
             Bool to indicate whether to update mesh vertices corresponding to
             faces and to update the underlying shape vertices
+
+        Notes
+        -----
+        Only vertex data is written here. If the number of vertices or
+        triangles of the shape may have changed, use ``update`` instead,
+        which also updates triangles and shifts indices of later shapes.
         """
         shape = self.shapes[index]
         if edge and face:
@@ -1390,6 +1400,7 @@ class ShapeList:
                 )
                 diff = shape.vertices_count - current_range
                 self._mesh.vertices_index[index + 1 :] += diff
+                self._clear_cache()
                 return
             if current_range > shape.vertices_count:
                 zeros_slice = slice(
@@ -1434,6 +1445,7 @@ class ShapeList:
             self._mesh.triangles_z_order = np.concatenate(triangles_z_order)
         self._update_displayed()
 
+    @_batch_dec
     def edit(
         self, index, data, face_color=None, edge_color=None, new_type=None
     ) -> None:
@@ -1610,6 +1622,26 @@ class ShapeList:
         self._z_index[index] = z_index
         self._update_z_order()
 
+    @_batch_dec
+    def update_z_indices(
+        self, indices: Iterable[int], z_indices: int | Iterable[int]
+    ) -> None:
+        """same as update_z_index() but for multiple indices/z_indices at once
+
+        A single int is broadcast to every index. The z order is rebuilt once
+        for the whole batch instead of once per shape, which is what makes
+        this cheaper than a loop over `update_z_index`.
+        """
+        pairs: Iterable[tuple[int, int]]
+        if isinstance(z_indices, (int, np.integer)):
+            pairs = zip(indices, repeat(z_indices), strict=False)
+        else:
+            pairs = zip(indices, z_indices, strict=True)
+        for index, z_index in pairs:
+            self.shapes[index].z_index = z_index
+            self._z_index[index] = z_index
+        self._update_z_order()
+
     def shift(self, index, shift) -> None:
         """Performs a 2D shift on a single shape located at index
 
@@ -1637,7 +1669,6 @@ class ShapeList:
         """
         self.shapes[index].scale(scale, center=center)
         self.update(index)
-        self._update_z_order()
 
     def rotate(self, index, angle, center=None) -> None:
         """Performs a rotation on a single shape located at index
@@ -1652,6 +1683,8 @@ class ShapeList:
             length 2 list specifying coordinate of center of rotation.
         """
         self.shapes[index].rotate(angle, center=center)
+        # Rotation and reflection only move the shape meshes, the
+        # triangulation is kept, so only the vertices need to be updated.
         self._update_mesh_vertices(index, edge=True, face=True)
 
     def flip(self, index, axis, center=None) -> None:
@@ -1668,6 +1701,8 @@ class ShapeList:
             length 2 list specifying coordinate of center of flip axes.
         """
         self.shapes[index].flip(axis, center=center)
+        # Rotation and reflection only move the shape meshes, the
+        # triangulation is kept, so only the vertices need to be updated.
         self._update_mesh_vertices(index, edge=True, face=True)
 
     def transform(self, index, transform) -> None:
@@ -1682,7 +1717,6 @@ class ShapeList:
         """
         self.shapes[index].transform(transform)
         self.update(index)
-        self._update_z_order()
         self._clear_cache()
 
     def outline(
