@@ -20,8 +20,8 @@ from typing import (
     TYPE_CHECKING,
     Any,
     NewType,
-    TypeAlias,
     TypedDict,
+    TypeVar,
     Union,
     get_args,
     get_origin,
@@ -45,11 +45,15 @@ if TYPE_CHECKING:
     from napari._qt.qthreading import FunctionWorker
     from napari.components import ViewerModel
     from napari.layers import Layer
-    from napari.types import LayerData, _LayerData
+    from napari.types import LayerData, LayerDataTuple, _LayerData
     from napari.utils.events import Event
     from napari.viewer import Viewer
 
-    ReturnAnnotation: TypeAlias = TypeForm[Any]
+    # a plain union would reject Future[ImageData]
+    _ResultT = TypeVar(
+        '_ResultT',
+        bound=_LayerData | LayerDataTuple | list[LayerDataTuple] | None,
+    )
 
     class SpatialMeta(TypedDict):
         """Spatial information a new layer inherits from its source layers."""
@@ -187,7 +191,9 @@ def _calc_affine_from_source_layers(
     return meta
 
 
-def _get_layer_name_from_annotation(annotation: ReturnAnnotation) -> str:
+def _get_layer_name_from_annotation(
+    annotation: TypeForm[_LayerData | None],
+) -> str:
     if get_origin(annotation) is Union:
         args = get_args(annotation)
         if len(args) != 2 or args[1] is not type(None):
@@ -226,14 +232,14 @@ def _get_ndim_from_data(data: _LayerData, layer_type_name: str) -> int:
 def add_layer_data_to_viewer(
     gui: FunctionGui,
     result: _LayerData | None,
-    return_type: ReturnAnnotation,
+    return_type: TypeForm[_LayerData | None],
 ) -> None:
     """Show a magicgui result in the viewer.
 
     This function will be called when a magicgui-decorated function has a
     return annotation of one of the `napari.types.<layer_name>Data` ... and
-    will add the data in ``result`` to the current viewer as the corresponding
-    layer type.
+    will add the data in ``result`` to the viewer that contains the widget as
+    the corresponding layer type.
 
     Parameters
     ----------
@@ -243,7 +249,7 @@ def add_layer_data_to_viewer(
     result : one of the `napari.types.<layer_name>Data` types, or None
         The result of the function call. For this function, this should be
         *just* the data part of the corresponding layer type.
-    return_type : ReturnAnnotation
+    return_type : TypeForm
         The return annotation that was used in the decorated function.
 
     Examples
@@ -280,14 +286,14 @@ def add_layer_data_to_viewer(
 def add_layer_data_tuples_to_viewer(
     gui: FunctionGui,
     result: LayerData | list[LayerData],
-    return_type: ReturnAnnotation,
+    return_type: TypeForm[LayerDataTuple | list[LayerDataTuple]],
 ) -> None:
     """Show a magicgui result in the viewer.
 
     This function will be called when a magicgui-decorated function has a
     return annotation of one of the `napari.types.<layer_name>Data` ... and
-    will add the data in ``result`` to the current viewer as the corresponding
-    layer type.
+    will add the data in ``result`` to the viewer that contains the widget as
+    the corresponding layer type.
 
     Parameters
     ----------
@@ -297,7 +303,7 @@ def add_layer_data_tuples_to_viewer(
     result : LayerData or list of LayerData
         The result of the function call. For this function, this should be
         *just* the data part of the corresponding layer type.
-    return_type : ReturnAnnotation
+    return_type : TypeForm
         The return annotation that was used in the decorated function.
 
     Examples
@@ -325,8 +331,8 @@ def add_layer_data_tuples_to_viewer(
 
 def add_worker_data(
     widget: FunctionGui,
-    worker: FunctionWorker[_LayerData | LayerData | list[LayerData]],
-    return_type: ReturnAnnotation,
+    worker: FunctionWorker[_ResultT],
+    return_type: TypeForm[FunctionWorker[_ResultT]],
     _from_tuple: bool = True,
 ) -> None:
     """Handle a thread_worker object returned from a magicgui widget.
@@ -345,7 +351,7 @@ def add_worker_data(
     worker : FunctionWorker
         An instance of `napari._qt.qthreading.FunctionWorker`, on worker.returned,
         the result will be added to the viewer.
-    return_type : ReturnAnnotation
+    return_type : TypeForm
         The return annotation that was used in the decorated function.
     _from_tuple : bool, optional
         (only for internal use). True if the worker returns `LayerDataTuple`,
@@ -380,16 +386,16 @@ def add_worker_data(
 
 def add_future_data(
     gui: FunctionGui,
-    future: Future[_LayerData | LayerData | list[LayerData]],
-    return_type: ReturnAnnotation,
+    future: Future[_ResultT],
+    return_type: TypeForm[Future[_ResultT]],
     _from_tuple: bool = True,
 ) -> None:
     """Process a Future object from a magicgui widget.
 
     This function will be called when a magicgui-decorated function has a
     return annotation of one of the `napari.types.<layer_name>Data` ... and
-    will add the data in ``result`` to the current viewer as the corresponding
-    layer type.
+    will add the data in ``result`` to the viewer that contains the widget as
+    the corresponding layer type.
 
     Parameters
     ----------
@@ -401,7 +407,7 @@ def add_future_data(
         with the same interface, that provides `add_done_callback` and `result`
         methods.  When the future is `done()`, the `result()` will be added
         to the viewer.
-    return_type : ReturnAnnotation
+    return_type : TypeForm
         The return annotation that was used in the decorated function.
     _from_tuple : bool, optional
         (only for internal use). True if the future returns `LayerDataTuple`,

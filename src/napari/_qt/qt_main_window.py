@@ -42,6 +42,7 @@ from qtpy.QtWidgets import (
     QMainWindow,
     QMenu,
     QToolTip,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -54,6 +55,7 @@ from napari._qt.dialogs.confirm_close_dialog import ConfirmCloseDialog
 from napari._qt.dialogs.preferences_dialog import PreferencesDialog
 from napari._qt.dialogs.qt_activity_dialog import QtActivityDialog
 from napari._qt.dialogs.qt_notification import NapariQtNotification
+from napari._qt.perf.qt_performance import QtPerformance
 from napari._qt.qt_event_loop import (
     _svg_path_to_icon,
     get_icon_path,
@@ -123,6 +125,80 @@ class _QtMainWindow(QMainWindow):
     _instances: ClassVar[list[_QtMainWindow]] = []
 
     _show_notification = Signal(Notification)
+
+    @property
+    def viewer(self) -> Viewer:
+        """The napari viewer shown in this window."""
+        return self._viewer
+
+    @property
+    def dockLayerList(self) -> QtViewerDockWidget:
+        """Dock widget with the layer list and the layer and viewer buttons."""
+        if self._dockLayerList is None:
+            layerList = QWidget()
+            layerList.setObjectName('layerList')
+            layerListLayout = QVBoxLayout()
+            layerListLayout.addWidget(self._qt_viewer.layerButtons)
+            layerListLayout.addWidget(self._qt_viewer.layers)
+            layerListLayout.addWidget(self._qt_viewer.viewerButtons)
+            layerListLayout.setContentsMargins(8, 4, 8, 6)
+            layerList.setLayout(layerListLayout)
+            self._dockLayerList = QtViewerDockWidget(
+                self,
+                layerList,
+                name='layer list',
+                area='left',
+                allowed_areas=['left', 'right'],
+                object_name='layer list',
+                close_btn=False,
+            )
+        return self._dockLayerList
+
+    @property
+    def dockLayerControls(self) -> QtViewerDockWidget:
+        """Dock widget with the controls of the selected layer."""
+        if self._dockLayerControls is None:
+            self._dockLayerControls = QtViewerDockWidget(
+                self,
+                self._qt_viewer.controls,
+                name='layer controls',
+                area='left',
+                allowed_areas=['left', 'right'],
+                object_name='layer controls',
+                close_btn=False,
+            )
+        return self._dockLayerControls
+
+    @property
+    def dockConsole(self) -> QtViewerDockWidget:
+        """Dock widget for the console, which is created on first use."""
+        if self._dockConsole is None:
+            self._dockConsole = QtViewerDockWidget(
+                self,
+                QWidget(),
+                name='console',
+                area='bottom',
+                allowed_areas=['top', 'bottom'],
+                object_name='console',
+                close_btn=False,
+            )
+            self._dockConsole.setVisible(False)
+            self._dockConsole.visibilityChanged.connect(
+                self._qt_viewer._ensure_connect
+            )
+        return self._dockConsole
+
+    @property
+    def dockPerformance(self) -> QtViewerDockWidget | None:
+        """Dock widget with performance metrics, if perf monitoring is on."""
+        if self._dockPerformance is None and perf.perf_config is not None:
+            self._dockPerformance = QtViewerDockWidget(
+                self,
+                QtPerformance(),
+                name='performance',
+                area='bottom',
+            )
+        return self._dockPerformance
 
     # `window` is passed through on construction, so it's available to a window
     # provider for dependency injection
