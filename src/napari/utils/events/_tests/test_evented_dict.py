@@ -1,8 +1,9 @@
 from unittest.mock import Mock
 
 import pytest
+from psygnal import EventedModel as PsygnalModel
 
-from napari.utils.events import EmitterGroup
+from napari.utils.events import EmitterGroup, EventedModel
 from napari.utils.events.containers import EventedDict
 
 
@@ -122,3 +123,74 @@ def test_callback_presence():
     root.events.disconnect(mock)
     assert len(root.events.callbacks) == 0
     assert len(e_obj.events.test.callbacks) == 0
+
+
+def test_child_events_after_replace():
+    """Replacing a value re-wires child events to the new value only."""
+    old, new = E(), E()
+    root = EventedDict()
+    mock = Mock()
+    root.events.connect(mock)
+    root['A'] = old
+    root['A'] = new
+    mock.reset_mock()
+
+    old.events.test(value='old')
+    mock.assert_not_called()
+
+    new.events.test(value='new')
+    mock.assert_called_once()
+    assert mock.call_args.args[0].key == 'A'
+
+
+@pytest.mark.parametrize('base', [EventedModel, PsygnalModel])
+def test_replace_with_equal_evented_value(base):
+    """An equal but distinct evented value must replace the old one."""
+
+    class Model(base):
+        x: int = 1
+
+    old, new = Model(), Model()
+    assert old == new
+    root = EventedDict({'A': old})
+    changed, child_events = Mock(), Mock()
+    root.events.changed.connect(changed)
+    root.events.connect(child_events)
+
+    root['A'] = new
+    assert root['A'] is new
+    changed.assert_called_once()
+
+    root['A'] = new
+    changed.assert_called_once()
+
+    child_events.reset_mock()
+    old.x = 2
+    child_events.assert_not_called()
+    new.x = 3
+    child_events.assert_called_once()
+
+
+def test_replace_with_equal_plain_value():
+    root = EventedDict({'A': [1]})
+    mock = Mock()
+    root.events.connect(mock)
+    root['A'] = [1]
+    mock.assert_not_called()
+
+
+def test_child_event_key_of_equal_values():
+    """Child events report the key of the emitting item, not an equal one."""
+
+    class Model(EventedModel):
+        x: int = 1
+
+    root = EventedDict({'A': Model(), 'B': Model()})
+    mock = Mock()
+    root.events.connect(mock)
+
+    root['A'].x = 2
+    assert mock.call_args.args[0].key == 'A'
+    root['B'].x = 2  # now equal to root['A']
+    assert mock.call_args.args[0].key == 'B'
+    assert root.key(Model(x=2)) == 'A'

@@ -20,7 +20,7 @@ from napari.components.overlays import (
 from napari.settings import get_settings
 from napari.utils.color import ColorValue
 from napari.utils.events import Event, EventedDictNamespace, EventedModel
-from napari.utils.theme import get_theme
+from napari.utils.theme import _themes, get_system_theme, get_theme
 
 if TYPE_CHECKING:
     from napari.components import LayerList
@@ -120,6 +120,8 @@ class Canvas(EventedModel):
         )
 
         settings.appearance.events.theme.connect(self.events.background_color)
+        # catch in-place edits of the active theme (e.g. `theme.canvas = ...`)
+        _themes.events.connect(self._on_theme_registry_event)
 
     def viewbox_size(self, layers: LayerList) -> tuple[int, int]:
         """Get the size of a single viewbox (whether grid is enabled or not).
@@ -150,21 +152,37 @@ class Canvas(EventedModel):
         )
         self.grid.spacing = settings.application.grid_spacing
 
-    @property
-    def background_color(self) -> ColorValue:
-        if self.background_color_override is not None:
-            return self.background_color_override.copy()
-
+    def _theme_id(self) -> str:
         # viewer theme can be different than the global settings theme
         theme = (
             get_settings().appearance.theme
             if self._viewer_theme is None
             else self._viewer_theme
         )
+        return get_system_theme() if theme == 'system' else theme
+
+    @property
+    def background_color(self) -> ColorValue:
+        if self.background_color_override is not None:
+            return self.background_color_override.copy()
 
         return ColorValue(
-            np.array(get_theme(theme).canvas.as_rgb_tuple()) / 255
+            np.array(get_theme(self._theme_id()).canvas.as_rgb_tuple()) / 255
         )
+
+    def _on_theme_registry_event(self, event: Event) -> None:
+        """Re-emit background color when the active theme's canvas changes.
+
+        Covers both an in-place edit of a registered theme's ``canvas``
+        field and replacing a registered theme with ``register_theme``.
+        """
+        if event.type not in {'canvas', 'changed'}:
+            return
+        if (
+            self.background_color_override is None
+            and getattr(event, 'key', None) == self._theme_id()
+        ):
+            self.events.background_color()
 
     def _update_bgcolor_from_viewer(self, theme: Event) -> None:
         changed = theme.value != self._viewer_theme
