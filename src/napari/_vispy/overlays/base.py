@@ -46,7 +46,7 @@ class VispyBaseOverlay:
         super().__init__()
         self.overlay = overlay
         self._font_info = font_info
-        self._default_font_size = 9
+        self._default_font_size = 9.0
         self.viewer = viewer
 
         self.node = node
@@ -83,7 +83,7 @@ class VispyBaseOverlay:
         # to be implemented by subclasses that need it
         pass
 
-    def set_default_font_size(self, font_size: int) -> None:
+    def set_default_font_size(self, font_size: float) -> None:
         self._default_font_size = font_size
         self._on_font_size_change()
 
