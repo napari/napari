@@ -3,6 +3,11 @@ import pytest
 
 from napari._qt.qthreading import create_worker
 from napari._qt.widgets.qt_histogram import QtHistogramWidget
+from napari._qt.widgets.qt_histogram_canvas import (
+    QtHistogramCanvas,
+    _bars_outline,
+    _lut_line,
+)
 from napari._qt.widgets.qt_histogram_content import QtHistogramContentWidget
 from napari._qt.widgets.qt_histogram_settings import QtHistogramSettingsWidget
 from napari.components.histogram import HistogramModel
@@ -93,19 +98,19 @@ def test_qt_histogram_widget_updates_theme(qtbot):
 
         qtbot.waitUntil(
             lambda: np.allclose(
-                widget.canvas.bgcolor.rgba[:3],
+                widget.canvas._background_color[:3],
                 np.array(light_theme.canvas.as_rgb_tuple()) / 255,
             )
         )
 
-        assert widget.histogram_visual._lut_color == (
+        assert widget.canvas._lut_color == (
             *(
                 np.array(light_theme.highlight.as_rgb_tuple(), dtype=float)
                 / 255
             ),
             0.95,
         )
-        assert widget.histogram_visual._axes_color == (
+        assert widget.canvas._axes_color == (
             *(np.array(light_theme.text.as_rgb_tuple(), dtype=float) / 255),
             0.7,
         )
@@ -139,12 +144,12 @@ def test_qt_histogram_widget_updates_from_settings_theme(
 
         qtbot.waitUntil(
             lambda: np.allclose(
-                widget.canvas.bgcolor.rgba[:3],
+                widget.canvas._background_color[:3],
                 np.array(light_theme.canvas.as_rgb_tuple()) / 255,
             )
         )
 
-        assert widget.histogram_visual._lut_color == (
+        assert widget.canvas._lut_color == (
             *(
                 np.array(light_theme.highlight.as_rgb_tuple(), dtype=float)
                 / 255
@@ -328,108 +333,150 @@ def test_qt_histogram_widget_ensure_content_disconnect(qtbot):
     layer.histogram.log_scale = True
 
 
-def test_histogram_visual_set_data_clear_path(qtbot):
-    """Calling set_data with no bins/counts should clear the visual."""
-    layer = Image(np.linspace(0, 1, 64, dtype=np.float32).reshape(8, 8))
-    widget = QtHistogramWidget(layer)
-    qtbot.addWidget(widget)
+def test_histogram_canvas_set_data_clear_path(qtbot):
+    """Calling set_data with no bins/counts should clear the canvas."""
+    canvas = QtHistogramCanvas()
+    qtbot.addWidget(canvas)
 
-    visual = widget.histogram_visual
-
-    # First set some data to get a non-empty state
-    layer.histogram.enabled = True
-    list(layer.histogram.compute())
-    visual.set_data(
-        bin_edges=layer.histogram._bin_edges,
-        counts=layer.histogram.counts,
-        gamma=1.0,
+    canvas.set_data(
+        bin_edges=np.linspace(0, 1, 11),
+        counts=np.arange(10),
+        gamma=2.0,
         clims=(0.25, 0.75),
         data_range=(0, 1),
     )
+    assert canvas.has_data()
+    assert not canvas._lut.isEmpty()
 
-    # Now call set_data with None to trigger _clear path
-    visual.set_data()
-    # After clear, gamma should be reset to 1.0
-    assert visual._gamma == 1.0
-    assert visual._clims is None
-    assert visual._data_range is None
-
-    widget.cleanup()
+    canvas.set_data()
+    assert not canvas.has_data()
+    assert canvas._lut.isEmpty()
+    assert canvas._gamma == 1.0
+    assert canvas._clims is None
+    assert canvas._data_range is None
 
 
-def test_histogram_visual_update_lut_line_clims_equal(qtbot):
+def test_histogram_canvas_without_clims_has_no_lut(qtbot):
+    canvas = QtHistogramCanvas()
+    qtbot.addWidget(canvas)
+
+    canvas.set_data(bin_edges=np.linspace(0, 1, 11), counts=np.arange(10))
+    assert canvas.has_data()
+    assert canvas._lut.isEmpty()
+
+
+def test_lut_line_clims_equal():
     """LUT line should handle equal clim values gracefully."""
-    layer = Image(np.linspace(0, 1, 64, dtype=np.float32).reshape(8, 8))
-    widget = QtHistogramWidget(layer)
-    qtbot.addWidget(widget)
+    line = _lut_line(clims=(0.5, 0.5), gamma=1.0, data_range=(0, 1))
+    assert line.tolist() == [
+        [0.5, 0.0],
+        [0.5, 1.0],
+        [0.5, 0.5],
+        [0.5, 1.0],
+        [0.5, 0.0],
+    ]
 
-    visual = widget.histogram_visual
+
+def test_lut_line_gamma_and_clipping():
+    line = _lut_line(
+        clims=(-1.0, 0.5), gamma=2.0, data_range=(0, 1), npoints=3
+    )
+    # clim_min is clipped to the data range
+    assert line[0].tolist() == [0.0, 0.0]
+    # gamma curve: x in [0, 0.5] mapped to ((x - 0) / 0.5) ** 2
+    np.testing.assert_allclose(line[2:5], [[0, 0], [0.25, 0.25], [0.5, 1]])
+    assert line[-1].tolist() == [0.5, 0.0]
+
+
+def test_bars_outline_empty():
+    """Fewer than two bin edges means nothing to draw."""
+    assert _bars_outline(np.array([0.0]), np.array([5.0])).shape == (0, 2)
+    assert _bars_outline(np.array([0.0, 1.0]), np.array([])).shape == (0, 2)
+
+
+def test_bars_outline_shape_and_normalization():
+    outline = _bars_outline(np.array([10.0, 20.0, 30.0]), np.array([4, 2]))
+    assert outline.tolist() == [
+        [0.0, 0.0],
+        [0.0, 1.0],
+        [0.5, 1.0],
+        [0.5, 0.5],
+        [1.0, 0.5],
+        [1.0, 0.0],
+    ]
+
+
+def test_bars_outline_zero_range_and_zero_counts():
+    """Identical bin edges or all-zero counts must not divide by zero."""
+    outline = _bars_outline(
+        np.array([5.0, 5.0, 5.0], dtype=np.float32),
+        np.array([10.0, 5.0], dtype=np.float32),
+    )
+    assert outline.shape == (6, 2)
+    assert np.isfinite(outline).all()
+
+    outline = _bars_outline(np.array([0.0, 1.0, 2.0]), np.array([0, 0]))
+    assert np.isfinite(outline).all()
+    assert (outline[:, 1] == 0).all()
+
+
+def test_histogram_canvas_paints_bars_and_background(qtbot):
+    canvas = QtHistogramCanvas()
+    qtbot.addWidget(canvas)
+    canvas.resize(200, 100)
+    canvas.set_style(
+        background_color=(0.0, 0.0, 1.0, 1.0),
+        bar_color=(1.0, 0.0, 0.0, 1.0),
+        lut_color=(0.0, 1.0, 0.0, 1.0),
+        axes_color=(1.0, 1.0, 1.0, 1.0),
+    )
+    # left half tall bar, right half empty
+    canvas.set_data(bin_edges=np.array([0.0, 1.0, 2.0]), counts=[1, 0])
+
+    image = canvas.grab().toImage()
+    ratio = image.devicePixelRatio()
+
+    def color_at(x, y):
+        return image.pixelColor(int(x * ratio), int(y * ratio)).getRgb()[:3]
+
+    assert color_at(50, 50) == (255, 0, 0)
+    assert color_at(150, 50) == (0, 0, 255)
+
+    canvas.clear()
+    image = canvas.grab().toImage()
+    assert color_at(50, 50) == (0, 0, 255)
+
+
+def test_histogram_widget_survives_reparenting_to_new_window(qtbot):
+    """The canvas must keep drawing after moving to another top-level window.
+
+    Regression test for napari/napari#9464, where floating the layer
+    controls dock broke the OpenGL-based histogram.
+    """
+    from qtpy.QtWidgets import QVBoxLayout, QWidget
+
+    layer = Image(np.linspace(0, 1, 64, dtype=np.float32).reshape(8, 8))
     layer.histogram.enabled = True
-    list(layer.histogram.compute())
+    first, second = QWidget(), QWidget()
+    qtbot.addWidget(first)
+    qtbot.addWidget(second)
+    QVBoxLayout(first)
+    QVBoxLayout(second)
 
-    # Call with clims where min == max
-    visual.set_data(
-        bin_edges=layer.histogram._bin_edges,
-        counts=layer.histogram.counts,
-        gamma=1.0,
-        clims=(0.5, 0.5),  # equal clims
-        data_range=(0, 1),
-    )
-    # Should not crash; uses the else branch in _update_lut_line
-    assert visual._clims == (0.5, 0.5)
-
-    widget.cleanup()
-
-
-def test_histogram_visual_destroy(qtbot):
-    """Calling destroy on the histogram visual should clean up sub-visuals."""
-    layer = Image(np.linspace(0, 1, 64, dtype=np.float32).reshape(8, 8))
     widget = QtHistogramWidget(layer)
-    qtbot.addWidget(widget)
+    first.layout().addWidget(widget)
+    first.show()
+    qtbot.waitExposed(first)
+    assert widget.canvas.has_data()
 
-    visual = widget.histogram_visual
+    second.layout().addWidget(widget)
+    second.show()
+    qtbot.waitExposed(second)
+    assert widget.window() is second
+    assert not widget.canvas.grab().isNull()
 
-    # destroy should not crash
-    visual.destroy()
-
-    widget.cleanup()
-
-
-def test_histogram_visual_update_bars_empty(qtbot):
-    """_update_bars with fewer than 2 bins should call _set_empty_data."""
-    layer = Image(np.linspace(0, 1, 64, dtype=np.float32).reshape(8, 8))
-    widget = QtHistogramWidget(layer)
-    qtbot.addWidget(widget)
-
-    visual = widget.histogram_visual
-
-    # Call _update_bars directly with a single bin (len(bins) < 2)
-    visual._update_bars(np.array([0.0]), np.array([5.0]))
-    # Should not crash; calls _set_empty_data internally
-    # After _set_empty_data, the bars mesh should have 3 dummy vertices
-    assert visual._bars.mesh_data.get_vertices() is not None
-
-    widget.cleanup()
-
-
-def test_histogram_visual_update_bars_zero_range(qtbot):
-    """_update_bars should handle zero bin range (all bins identical)."""
-    layer = Image(np.linspace(0, 1, 64, dtype=np.float32).reshape(8, 8))
-    widget = QtHistogramWidget(layer)
-    qtbot.addWidget(widget)
-
-    visual = widget.histogram_visual
-
-    # All bins have the same value → bin_range == 0 → should use bin_range = 1
-    bins = np.array([5.0, 5.0, 5.0], dtype=np.float32)
-    counts = np.array([10.0, 5.0], dtype=np.float32)
-    visual._update_bars(bins, counts)
-    # Should not crash; with 2 bins, should produce 8 vertices (4 per bar)
-    vertices = visual._bars.mesh_data.get_vertices()
-    assert vertices is not None
-    assert len(vertices) == 8, (
-        'zero-range bars should produce 8 vertices for 2 bins'
-    )
+    layer.contrast_limits = (0.2, 0.8)
+    assert tuple(widget.canvas._clims) == (0.2, 0.8)
 
     widget.cleanup()
 
@@ -554,10 +601,10 @@ def test_two_views_share_single_worker_and_both_animate(qtbot):
     qtbot.addWidget(view_a)
     qtbot.addWidget(view_b)
 
-    # Count how many times each view's visual is actually redrawn.
+    # Count how many times each view's canvas receives new data.
     draws = {'a': 0, 'b': 0}
-    orig_a = view_a.histogram_visual.set_data
-    orig_b = view_b.histogram_visual.set_data
+    orig_a = view_a.canvas.set_data
+    orig_b = view_b.canvas.set_data
 
     def count_a(*args, **kwargs):
         draws['a'] += 1
@@ -567,8 +614,8 @@ def test_two_views_share_single_worker_and_both_animate(qtbot):
         draws['b'] += 1
         return orig_b(*args, **kwargs)
 
-    view_a.histogram_visual.set_data = count_a
-    view_b.histogram_visual.set_data = count_b
+    view_a.canvas.set_data = count_a
+    view_b.canvas.set_data = count_b
 
     hist = layer.histogram
     layer.histogram.enabled = True  # triggers the shared async compute
