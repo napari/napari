@@ -25,7 +25,8 @@ class CoordinateGrid(Node):
     ):
         super().__init__()
         self.font_info = font_info
-        self.font_size = 9.0
+        self.font_size = self.font_info.default_size
+        self.font_face = self.font_info.face
 
         # compound does not play well with sub-transforms for some reason
         # so we use a simple empty node with children instead
@@ -256,6 +257,7 @@ class CoordinateGrid(Node):
             ticks.opacity = self._opacity
             ticks.visible = len(values) > 0
             ticks.font_size = self.font_size
+            ticks.face = self.font_face
 
     def set_axis_labels(
         self, show_labels: bool, ranges: list[RangeTuple], labels: list[str]
@@ -273,4 +275,5 @@ class CoordinateGrid(Node):
             visual.color = self.color
             visual.opacity = self._opacity
             visual.font_size = self.font_size * 1.5
+            visual.face = self.font_face
             visual.visible = show_labels
