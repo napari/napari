@@ -94,7 +94,7 @@ from napari.utils.key_bindings import KeymapProvider
 from napari.utils.misc import ensure_list_of_layer_data_tuple, is_sequence
 from napari.utils.mouse_bindings import MousemapProviderPydantic
 from napari.utils.progress import progress
-from napari.utils.theme import available_themes, is_theme_available
+from napari.utils.theme import available_themes, get_theme, is_theme_available
 
 if TYPE_CHECKING:
     from npe2.types import SampleDataCreator
@@ -290,7 +290,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         self.mouse_double_click_callbacks.append(double_click_to_zoom)
         self.mouse_drag_callbacks.append(drag_to_zoom)
 
-        self.events.theme.connect(self.canvas._update_bgcolor_from_viewer)
+        self.events.theme.connect(self._on_theme_changed)
 
     # simple properties exposing overlays for backward compatibility and easy access
     # NOTE: the type ignore comments are needed because the EventedDictNamespace does not
@@ -418,6 +418,17 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
             )
 
         return v
+
+    def _on_theme_changed(self) -> None:
+        # update canvas bgcolor
+        self.canvas._update_bgcolor_from_theme(self.theme)
+        # update icon theme
+        theme = get_theme(self.theme)
+        from napari._app_model import get_app_model
+
+        app = get_app_model()
+        app.default_icon_colors = (theme.icon.as_hex(), theme.icon.as_hex())
+        app.theme_mode = theme.type
 
     def json(self, **kwargs):
         """Serialize to json."""
