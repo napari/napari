@@ -1,3 +1,4 @@
+import os
 from enum import auto
 from importlib.metadata import version as package_version
 from os.path import abspath, expanduser, sep
@@ -12,6 +13,7 @@ from napari.utils.misc import (
     _is_array_type,
     _pandas_dataframe_equal,
     _quiet_array_equal,
+    _usable_logical_cpus,
     abspath_or_url,
     ensure_iterable,
     ensure_list_of_layer_data_tuple,
@@ -27,6 +29,33 @@ DICT = {'a': 1, 'b': 3, 'c': 5}
 LIST_OF_DICTS = [DICT, DICT, DICT]
 PARTLY_NESTED_ITERABLE = [ITERABLE, None, None]
 REPEATED_PARTLY_NESTED_ITERABLE = [PARTLY_NESTED_ITERABLE] * 3
+
+
+@pytest.mark.parametrize(
+    ('process_count', 'affinity', 'cpu_count', 'expected'),
+    [(1, 2, 4, 1), (None, 2, 4, 2), (None, None, 4, 4), (None, None, None, 1)],
+)
+def test_usable_logical_cpus(
+    process_count, affinity, cpu_count, expected, monkeypatch
+):
+    if process_count is None:
+        monkeypatch.delattr(os, 'process_cpu_count', raising=False)
+    else:
+        monkeypatch.setattr(
+            os, 'process_cpu_count', lambda: process_count, raising=False
+        )
+
+    def sched_getaffinity(pid):
+        assert pid == 0
+        if affinity is None:
+            raise OSError('affinity unavailable')
+        return set(range(affinity))
+
+    monkeypatch.setattr(
+        os, 'sched_getaffinity', sched_getaffinity, raising=False
+    )
+    monkeypatch.setattr(os, 'cpu_count', lambda: cpu_count)
+    assert _usable_logical_cpus() == expected
 
 
 @pytest.mark.parametrize(

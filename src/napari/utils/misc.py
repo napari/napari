@@ -32,6 +32,18 @@ if TYPE_CHECKING:
 ROOT_DIR = os_path.dirname(os_path.dirname(__file__))
 
 
+def _usable_logical_cpus() -> int:
+    """Return the logical CPU count available to this process."""
+    process_cpu_count = getattr(os, 'process_cpu_count', None)
+    if process_cpu_count and (count := process_cpu_count()):
+        return count
+    if sched_getaffinity := getattr(os, 'sched_getaffinity', None):
+        with contextlib.suppress(OSError):
+            if count := len(sched_getaffinity(0)):
+                return count
+    return os.cpu_count() or 1
+
+
 def parse_version(v: str) -> packaging.version._BaseVersion:
     """Parse a version string and return a packaging.version.Version obj."""
     import packaging.version
