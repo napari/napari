@@ -33,5 +33,8 @@ viewer.add_image(canny_edges, name='canny')
 # show each layer in its own viewbox, arranged in a 2x2 grid
 viewer.canvas.grid.enabled = True
 
+# zoom out so that each viewbox shows its full image
+viewer.fit_to_view()
+
 if __name__ == '__main__':
     napari.run()
