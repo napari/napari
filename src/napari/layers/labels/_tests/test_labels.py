@@ -753,6 +753,21 @@ def test_painting_out_of_dtype_range_raises(new_label):
     npt.assert_array_equal(labels.data, np.zeros((10, 10), dtype=np.uint8))
 
 
+def test_painting_on_affine_slice_warns():
+    """Checks that the warning triggers when the user tries to paint in
+    a Labels layer transformed by an affine slice.
+    """
+    layer = Labels(np.zeros((10, 10, 10), dtype=np.uint8), rotate=(30, 0, 0))
+    layer.refresh()
+    assert layer._slice.is_affine_slice
+    with pytest.warns(UserWarning, match='Drawing on a non-orthogonal slice'):
+        layer.paint((5, 5, 5), 1)
+    with pytest.warns(UserWarning, match='Drawing on a non-orthogonal slice'):
+        layer.fill((5, 5, 5), 1)
+    with pytest.warns(UserWarning, match='Drawing on a non-orthogonal slice'):
+        layer.paint_polygon([[0, 5, 5], [0, 5, 6], [0, 6, 6]], 1)
+
+
 def test_label_color():
     """Test getting label color."""
     np.random.seed(0)
@@ -2660,7 +2675,14 @@ class TestLabels:
     def test_events_defined(self, event_define_check, obj):
         event_define_check(
             obj,
-            {'seed', 'num_colors', 'color', 'seed_rng'},
+            {
+                'seed',
+                'num_colors',
+                'color',
+                'seed_rng',
+                # derived from the layer's interpolation settings, so needs no event
+                'affine_slicing_sampling_order',
+            },
         )
 
 

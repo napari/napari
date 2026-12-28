@@ -1,7 +1,8 @@
 import numpy as np
+import pint
 import pytest
 
-from napari.utils._units import compute_nice_ticks
+from napari.utils._units import compute_nice_ticks, units_conversion_factors
 
 
 @pytest.mark.parametrize(
@@ -22,3 +23,20 @@ def test_compute_nice_ticks(
     ticks, decimals = compute_nice_ticks(start, stop, n_ticks)
     np.testing.assert_allclose(ticks, expected_ticks)
     assert decimals == expected_decimals
+
+
+def test_units_conversion_factors_without_world_units():
+    reg = pint.get_application_registry()
+    layer_units = (reg.micrometer,) * 3
+    np.testing.assert_array_equal(
+        units_conversion_factors(layer_units, None), np.ones(3)
+    )
+
+
+def test_units_conversion_factors_different_units():
+    """Numbers convert as base(layer) / base(world): a length of one
+    micrometer is one thousandth of a millimeter."""
+    reg = pint.get_application_registry()
+    layer_units = (reg.micrometer,) * 3
+    factors = units_conversion_factors(layer_units, (reg.millimeter,) * 3)
+    np.testing.assert_allclose(factors, 1e-3)
