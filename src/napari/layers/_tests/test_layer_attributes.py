@@ -154,6 +154,13 @@ def test_zero_scale_layer():
         Image(np.zeros((64, 64)), scale=(0, 1))
 
 
+def test_zero_scale_assignment():
+    layer = Image(np.zeros((64, 64)), scale=(2, 1))
+    with pytest.raises(ValueError, match='scale values of 0'):
+        layer.scale = (0, 1)
+    np.testing.assert_array_equal(layer.scale, (2, 1))
+
+
 @pytest.mark.parametrize(('Layer', 'data', 'ndim'), layer_test_data)
 def test_sync_refresh_block(Layer, data, ndim):
     my_layer = Layer(data)
