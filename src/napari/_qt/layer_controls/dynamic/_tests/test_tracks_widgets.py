@@ -3,8 +3,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from napari._qt.layer_controls.dynamic.widgets._tracks import (
-    QtColormapComboBoxControl,
-    QtColorPropertiesComboBoxControl,
     QtGraphCheckBoxControl,
     QtHeadLengthSliderControl,
     QtHideCompletedTracksCheckBoxControl,
@@ -17,63 +15,6 @@ from napari.layers import Tracks
 
 if TYPE_CHECKING:
     from napari._qt.layer_controls.dynamic._tests.conftest import QtWrap
-
-
-class TestQtColorPropertiesComboBoxControl:
-    def test_init(self, qt_wrap: QtWrap, tracks_data) -> None:
-        tracks = Tracks(**tracks_data)
-        control = QtColorPropertiesComboBoxControl([tracks])
-        qt_wrap.add_control(control)
-
-    def test_color_by(self, qt_wrap: QtWrap, tracks_data) -> None:
-        tracks = Tracks(**tracks_data)
-        control = QtColorPropertiesComboBoxControl([tracks])
-        qt_wrap.add_control(control)
-
-        assert tracks.color_by == 'track_id'
-        assert control.color_by_combobox.currentText() == 'track_id'
-
-        tracks.color_by = 'time'
-        assert control.color_by_combobox.currentText() == 'time'
-
-        control.color_by_combobox.setCurrentText('track_id')
-        assert tracks.color_by == 'track_id'
-
-    def test_properties(self, qt_wrap: QtWrap, tracks_data) -> None:
-        tracks = Tracks(**tracks_data)
-        control = QtColorPropertiesComboBoxControl([tracks])
-        qt_wrap.add_control(control)
-
-        assert control.color_by_combobox.count() == 3
-
-        tracks.properties = {
-            'track_id': [0, 0, 1, 1],
-            'time': [0, 1, 0, 1],
-            'speed': [50, 30, 20, 10],
-            'velocity': [50, 30, 20, 10],
-        }
-        assert control.color_by_combobox.count() == 4
-
-
-class TestQtColormapComboBoxControl:
-    def test_init(self, qt_wrap: QtWrap, tracks_data) -> None:
-        tracks = Tracks(**tracks_data)
-        control = QtColormapComboBoxControl([tracks])
-        qt_wrap.add_control(control)
-
-    def test_colormap(self, qt_wrap: QtWrap, tracks_data) -> None:
-        tracks = Tracks(**tracks_data)
-        control = QtColormapComboBoxControl([tracks])
-        qt_wrap.add_control(control)
-
-        assert tracks.colormap == 'turbo'
-        assert control.colormap_combobox.currentText() == 'turbo'
-
-        tracks.colormap = 'magma'
-        assert control.colormap_combobox.currentText() == 'magma'
-
-        control.colormap_combobox.setCurrentText('viridis')
-        assert tracks.colormap == 'viridis'
 
 
 class TestQtGraphCheckBoxControl:

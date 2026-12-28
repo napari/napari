@@ -28,8 +28,7 @@ class VispyTracksLayer(VispyBaseLayer):
         self.layer.events.display_graph.connect(self._on_appearance_change)
         self.layer.events.hide_completed_tracks.connect(self._on_tracks_change)
 
-        self.layer.events.color_by.connect(self._on_appearance_change)
-        self.layer.events.colormap.connect(self._on_appearance_change)
+        self.layer.events.color.connect(self._on_appearance_change)
 
         # these events are fired when changes occur to the tracks or the
         # graph - as the vertex buffer of the shader needs to be updated

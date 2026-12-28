@@ -390,7 +390,7 @@ def _toggle_colorbar(ll: LayerList) -> None:
     for layer in ll.selection:
         if not hasattr(layer, 'colorbar'):
             raise NotImplementedError(
-                'Colorbar is only implemented for Images and Surfaces'
+                f'Colorbar is not implemented for {layer._type_string} layers'
             )
         layer.colorbar.visible = not layer.colorbar.visible
 
@@ -399,7 +399,7 @@ def _toggle_face_colorbar(ll: LayerList) -> None:
     for layer in ll.selection:
         if not hasattr(layer, 'face_colorbar'):
             raise NotImplementedError(
-                'Face Colorbar is only implemented for Points'
+                f'Face colorbar is not implemented for {layer._type_string} layers'
             )
         layer.face_colorbar.visible = not layer.face_colorbar.visible
 
@@ -408,7 +408,7 @@ def _toggle_border_colorbar(ll: LayerList) -> None:
     for layer in ll.selection:
         if not hasattr(layer, 'border_colorbar'):
             raise NotImplementedError(
-                'Border Colorbar is only implemented for Points'
+                f'Border colorbar is not implemented for {layer._type_string} layers'
             )
         layer.border_colorbar.visible = not layer.border_colorbar.visible
 

@@ -1,6 +1,5 @@
 import numpy as np
 import pytest
-from qtpy.QtCore import Qt
 
 from napari._qt.layer_controls.qt_tracks_controls import QtTracksControls
 from napari.layers import Tracks
@@ -20,44 +19,33 @@ def properties() -> dict[str, list]:
     }
 
 
+def _color_by_text(controls: QtTracksControls) -> str:
+    widget = controls._style_control.channel_widgets['color']
+    return widget.feature_combobox.currentText()
+
+
 def test_tracks_controls_color_by(null_data, properties, qtbot):
-    """Check updating of the color_by combobox."""
-    inital_color_by = 'time'
-    layer = Tracks(null_data, properties=properties, color_by=inital_color_by)
+    """Check updating of the color feature combobox."""
+    layer = Tracks(
+        null_data,
+        properties=properties,
+        style={'color': {'feature': 'time', 'colormap': 'turbo'}},
+    )
     controls = QtTracksControls(layer)
     qtbot.addWidget(controls)
 
-    # verify the color_by argument is initialized correctly
-    assert layer.color_by == inital_color_by
-    assert (
-        controls._color_properties_combobox_control.color_by_combobox.currentText()
-        == inital_color_by
-    )
+    # verify the feature is initialized correctly
+    assert _color_by_text(controls) == 'time'
 
-    # update color_by from the layer model
-    layer_update_color_by = 'speed'
-    layer.color_by = layer_update_color_by
-    assert layer.color_by == layer_update_color_by
-    assert (
-        controls._color_properties_combobox_control.color_by_combobox.currentText()
-        == layer_update_color_by
-    )
+    # update the feature from the layer model
+    layer.style.color.feature = 'speed'
+    assert _color_by_text(controls) == 'speed'
 
-    # update color_by from the qt controls
-    qt_update_color_by = 'track_id'
-    speed_index = (
-        controls._color_properties_combobox_control.color_by_combobox.findText(
-            qt_update_color_by, Qt.MatchFlag.MatchFixedString
-        )
-    )
-    controls._color_properties_combobox_control.color_by_combobox.setCurrentIndex(
-        speed_index
-    )
-    assert layer.color_by == qt_update_color_by
-    assert (
-        controls._color_properties_combobox_control.color_by_combobox.currentText()
-        == qt_update_color_by
-    )
+    # update the feature from the qt controls
+    widget = controls._style_control.channel_widgets['color']
+    widget.feature_combobox.textActivated.emit('track_id')
+    assert layer.style.color.feature == 'track_id'
+    assert _color_by_text(controls) == 'track_id'
 
 
 @pytest.mark.parametrize('color_by', ['track_id', 'speed'])
@@ -65,14 +53,14 @@ def test_color_by_same_after_properties_change(
     null_data, properties, color_by, qtbot
 ):
     """See https://github.com/napari/napari/issues/5330"""
-    layer = Tracks(null_data, properties=properties)
-    layer.color_by = color_by
+    layer = Tracks(
+        null_data,
+        properties=properties,
+        style={'color': {'feature': color_by, 'colormap': 'turbo'}},
+    )
     controls = QtTracksControls(layer)
     qtbot.addWidget(controls)
-    assert (
-        controls._color_properties_combobox_control.color_by_combobox.currentText()
-        == color_by
-    )
+    assert _color_by_text(controls) == color_by
 
     # Change the properties value by removing the time column.
     layer.properties = {
@@ -80,41 +68,35 @@ def test_color_by_same_after_properties_change(
         'speed': properties['speed'],
     }
 
-    assert layer.color_by == color_by
-    assert (
-        controls._color_properties_combobox_control.color_by_combobox.currentText()
-        == color_by
-    )
+    assert layer.style.color.feature == color_by
+    assert _color_by_text(controls) == color_by
 
 
 def test_color_by_missing_after_properties_change(
     null_data, properties, qtbot
 ):
     """See https://github.com/napari/napari/issues/5330"""
-    layer = Tracks(null_data, properties=properties)
-    layer.color_by = 'time'
+    layer = Tracks(
+        null_data,
+        properties=properties,
+        style={'color': {'feature': 'time', 'colormap': 'turbo'}},
+    )
     controls = QtTracksControls(layer)
     qtbot.addWidget(controls)
-    assert (
-        controls._color_properties_combobox_control.color_by_combobox.currentText()
-        == 'time'
-    )
+    assert _color_by_text(controls) == 'time'
 
     # Change the properties value by removing the time column.
     with pytest.warns(
         UserWarning,
-        match="Previous color_by key 'time' not present in features. Falling back to track_id",
+        match="Previous color feature 'time' not present in features. Falling back to track_id",
     ):
         layer.properties = {
             'track_id': properties['track_id'],
             'speed': properties['speed'],
         }
 
-    assert layer.color_by == 'track_id'
-    assert (
-        controls._color_properties_combobox_control.color_by_combobox.currentText()
-        == 'track_id'
-    )
+    assert layer.style.color.feature == 'track_id'
+    assert _color_by_text(controls) == 'track_id'
 
 
 def test_update_max_tail_length(null_data, properties, qtbot):
