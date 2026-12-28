@@ -15,7 +15,7 @@ from napari.components.overlays import (
     DimsDisplayedOverlay,
     ScaleBarOverlay,
     TextOverlay,
-    ZoomOverlay,
+    ZoomRectOverlay,
 )
 from napari.settings import get_settings
 from napari.utils.color import ColorValue
@@ -85,7 +85,7 @@ class Canvas(EventedModel):
                 'scale_bar': ScaleBarOverlay(),
                 'text': TextOverlay(),
                 '_brush_circle': BrushCircleOverlay(),
-                '_zoom_box': ZoomOverlay(),
+                '_zoom_rect': ZoomRectOverlay(),
                 'current_slice': CurrentSliceOverlay(),
                 'dims_displayed': DimsDisplayedOverlay(),
                 'axes': CanvasAxesOverlay(),
