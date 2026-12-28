@@ -155,10 +155,19 @@ QAbstractSpinBox {
   background-color: {{ primary }};
   border: none;
   padding: 1px 10px;
-  min-width: 70px;
   min-height: 18px;
   border-radius: 2px;
   font-size: {{ increase(font_size, 1) }};
+}
+
+QAbstractSpinBox[buttonSymbols="UpDownArrows"],
+QAbstractSpinBox[buttonSymbols="PlusMinus"] {
+  min-width: 70px;
+}
+
+/* e.g. the value next to a magicgui slider */
+QAbstractSpinBox[buttonSymbols="NoButtons"] {
+  padding: 1px;
 }
 
 QLabeledSlider > QAbstractSpinBox {
