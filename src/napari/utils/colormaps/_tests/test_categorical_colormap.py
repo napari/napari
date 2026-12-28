@@ -63,6 +63,24 @@ def test_categorical_colormap_cycle():
     np.testing.assert_almost_equal(np.squeeze(third_color), color_cycle[0])
 
 
+def test_categorical_colormap_nan():
+    color_cycle = [[1, 1, 1, 1], [1, 0, 0, 1]]
+    cmap = CategoricalColormap(fallback_color=color_cycle)
+
+    # all nans are the same category, even if nan is not equal to itself
+    colors = cmap.map(np.array([np.nan, 1.0, np.nan]))
+    np.testing.assert_almost_equal(colors, [*color_cycle, color_cycle[0]])
+    np.testing.assert_almost_equal(cmap.map([np.nan]), [color_cycle[0]])
+
+    # a new nan replaces the previous one
+    cmap = CategoricalColormap(
+        colormap={**cmap.colormap, float('nan'): [0, 0, 1, 1]},
+        fallback_color=color_cycle,
+    )
+    assert len(cmap.colormap) == 2
+    np.testing.assert_almost_equal(cmap.map([np.nan]), [[0, 0, 1, 1]])
+
+
 def test_categorical_colormap_cycle_as_dict():
     color_values = np.array([[1, 1, 1, 1], [1, 0, 0, 1]])
     fallback_color = {'values': color_values}
