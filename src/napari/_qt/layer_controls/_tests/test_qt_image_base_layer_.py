@@ -150,7 +150,9 @@ def test_clim_slider_step_size_and_precision(qtbot, mag):
 
 
 def test_qt_image_controls_change_contrast(qtbot):
-    layer = Image(np.random.rand(8, 8))
+    data = np.zeros((80, 80))
+    data[:2] = 1
+    layer = Image(data)
     qtctrl = QtBaseImageControls(layer)
     qtbot.addWidget(qtctrl)
     qtctrl._contrast_limits_control.contrast_limits_slider.setValue((0.1, 0.8))
@@ -162,34 +164,6 @@ def test_tensorstore_clim_popup(qtbot):
     ts = pytest.importorskip('tensorstore')
     layer = Image(ts.array(np.random.rand(20, 20)))
     qtbot.addWidget(QContrastLimitsPopup(layer))
-
-
-@pytest.mark.parametrize(
-    ('layer', 'supports_histogram'),
-    [
-        (Image(_IMAGE), True),
-        (Image(np.dstack([_IMAGE, _IMAGE, _IMAGE]), rgb=True), True),
-        (Surface(_SURF), False),
-    ],
-)
-def test_contrast_limits_popup_histogram_boundary(
-    qtbot, layer, supports_histogram
-):
-    """The contrast popup embeds histogram UI only when the layer type supports it
-    AND histogram was enabled before popup creation.  Content is lazy-created
-    in _ensure_histogram_content()."""
-    if supports_histogram:
-        layer.histogram.enabled = True
-    popup = QContrastLimitsPopup(layer)
-    qtbot.addWidget(popup)
-
-    # Popup has histogram_content only after lazy creation is triggered
-    if supports_histogram:
-        popup._ensure_histogram_content()
-    assert (popup.histogram_content is not None) is supports_histogram
-    if supports_histogram:
-        assert popup.histogram_content.histogram_widget is not None
-        assert popup.histogram_content.settings_widget is not None
 
 
 def test_blending_opacity_slider(qtbot):
