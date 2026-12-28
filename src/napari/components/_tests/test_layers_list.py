@@ -433,6 +433,8 @@ def test_layers_save_selected(builtins, tmpdir, layer_data_and_types):
 
 
 # the layers fixture is defined in napari/conftest.py
+# napari-svg still reads the deprecated edge_width of Vectors
+@pytest.mark.filterwarnings('ignore:edge_width is deprecated:FutureWarning')
 def test_layers_save_svg(tmpdir, layers, napari_svg_name):
     """Test saving all layer data to an svg."""
     pm = npe2.PluginManager.instance()

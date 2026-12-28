@@ -42,6 +42,8 @@ class ColorBarOverlay(CanvasOverlay):
     tick_length: float = 5
     font_size: float | None = None
     position: CanvasPosition = CanvasPosition.TOP_RIGHT
+    # TODO: remove once Points moves to Style and we get rid of ColorManager
     colormanager_attribute: str | None = Field(
         default=None, frozen=True, repr=False
     )
+    style_channel: str | None = Field(default=None, frozen=True, repr=False)

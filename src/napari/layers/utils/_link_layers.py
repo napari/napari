@@ -211,6 +211,7 @@ def _get_common_evented_attributes(
             'edge_color',
             'face_color',
             'border_color',
+            'color',
             'extent',
             'loaded',
         )
