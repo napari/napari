@@ -157,7 +157,9 @@ class TabDemo(QTabWidget):
         layout2.addRow(QLabel('Sex'), sex_row)
         layout2.addRow('Date of Birth', QLineEdit())
 
-        self.setMaximumHeight(88)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
 
 
 class ColorSwatch(QFrame):

@@ -1,9 +1,10 @@
 import numpy as np
-from qtpy.QtCore import Qt
+from qtpy.QtCore import QRectF, Qt
 from qtpy.QtGui import QColor, QPainter
 from qtpy.QtWidgets import (
     QHBoxLayout,
     QPushButton,
+    QSizePolicy,
     QWidget,
 )
 from superqt import QLargeIntSpinBox
@@ -41,9 +42,10 @@ class QtColorBox(QWidget):
 
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
-        self._height = 24
-        self.setFixedWidth(self._height)
-        self.setFixedHeight(self._height)
+        # take the height of the row, set by the spinbox
+        self.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Ignored
+        )
         self.setToolTip('Selected label color')
 
     def _on_selected_label_change(self) -> None:
@@ -58,6 +60,11 @@ class QtColorBox(QWidget):
         """Receive label colormap change event & update colorbox."""
         self.update()
 
+    def resizeEvent(self, event) -> None:
+        """Keep the colorbox square."""
+        super().resizeEvent(event)
+        self.setFixedWidth(self.height())
+
     def paintEvent(self, event) -> None:
         """Paint the colorbox.  If no color, display a checkerboard pattern.
 
@@ -68,8 +75,9 @@ class QtColorBox(QWidget):
         """
         painter = QPainter(self)
         if self._layer._selected_color is None:
-            for i in range(self._height // 4):
-                for j in range(self._height // 4):
+            cell = self.height() / 6
+            for i in range(6):
+                for j in range(6):
                     if (i % 2 == 0 and j % 2 == 0) or (
                         i % 2 == 1 and j % 2 == 1
                     ):
@@ -78,12 +86,12 @@ class QtColorBox(QWidget):
                     else:
                         painter.setPen(QColor(25, 25, 25))
                         painter.setBrush(QColor(25, 25, 25))
-                    painter.drawRect(i * 4, j * 4, 5, 5)
+                    painter.drawRect(QRectF(i * cell, j * cell, cell, cell))
         else:
             color = np.round(255 * self._layer._selected_color).astype(int)
             painter.setPen(QColor(*list(color)))
             painter.setBrush(QColor(*list(color)))
-            painter.drawRect(0, 0, self._height, self._height)
+            painter.drawRect(self.rect())
 
     def disconnect_widget_controls(self) -> None:
         disconnect_events(self._layer.events, self)
@@ -148,7 +156,9 @@ class QtLabelControl(QtWidgetControlsBase):
         )
         self.new_label_button = QPushButton()
         self.new_label_button.setText('new')
-        self.new_label_button.setObjectName('newLabelButton')
+        self.new_label_button.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Ignored
+        )
         self.new_label_button.clicked.connect(self._on_button_click)
 
         self.label_color_label = QtWrappedLabel('label:')
