@@ -111,6 +111,18 @@ class Viewer(ViewerModel):
     def window(self) -> Window:
         return self._window
 
+    @property
+    def show_welcome_screen(self) -> bool:
+        """Whether to show the welcome screen when no layers are present.
+
+        .. versionadded:: 0.11.0
+        """
+        return self.window._qt_viewer.show_welcome_screen
+
+    @show_welcome_screen.setter
+    def show_welcome_screen(self, value: bool) -> None:
+        self.window._qt_viewer.show_welcome_screen = value
+
     def update_console(
         self, variables: dict[str, Any] | str | list[str] | tuple[str, ...]
     ) -> None:
