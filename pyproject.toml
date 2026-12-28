@@ -120,6 +120,9 @@ optional-base = [
     "napari-plugin-manager >=0.1.10, <0.2.0",
     "rapidfuzz>=3",  # fuzzy search in command palette
 ]
+progressive = [
+    "lodstone==0.1.0a7",
+]
 optional-numba = [
     "numba>=0.58.0,<=0.62.1 ; platform_system == 'Darwin' and platform_machine == 'x86_64'",
     "numba>=0.58.0 ; platform_system != 'Darwin' or platform_machine != 'x86_64'",
