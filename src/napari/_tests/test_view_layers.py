@@ -15,7 +15,7 @@ from docstring_parser.numpydoc import parse as parse_docstring
 import napari
 from napari import Viewer, layers as module
 from napari._tests.utils import check_viewer_functioning
-from napari.utils.misc import camel_to_snake
+from napari.utils._register import get_add_method_name
 
 layers = []
 
@@ -33,7 +33,7 @@ for name in dir(module):
 def test_docstring(layer):
     name = layer.__name__
 
-    method_name = f'add_{camel_to_snake(name)}'
+    method_name = get_add_method_name(layer)
     method = getattr(Viewer, method_name)
 
     method_doc = parse_docstring(method.__doc__ or '')
@@ -128,7 +128,8 @@ def test_docstring(layer):
 def test_signature(layer):
     name = layer.__name__
 
-    method = getattr(Viewer, f'add_{camel_to_snake(name)}')
+    method_name = get_add_method_name(layer)
+    method = getattr(Viewer, method_name)
 
     class_parameters = dict(inspect.signature(layer.__init__).parameters)
     method_parameters = dict(inspect.signature(method).parameters)

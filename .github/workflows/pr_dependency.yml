@@ -3,7 +3,9 @@ name: "PR Dependency Check"
 on:
   pull_request:
     types: [ opened, synchronize, reopened, edited ]
-  issue_comment:
+  # Re-runs the check on a comment; it reads PR and issue metadata and runs
+  # no PR code.
+  issue_comment:  # zizmor: ignore[dangerous-triggers]
     types: [ created ]
 
 permissions:

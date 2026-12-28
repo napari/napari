@@ -27,22 +27,17 @@ with open(tmpl_path) as f:
     template = f.read()
 
 
-def create_add_method(
-    cls: Callable[P, L], name: str | None = None, doc: str | None = None
-) -> Callable[Concatenate[ViewerModel, P], L]:
+def get_add_method_name(cls: Callable[P, L], name: str | None = None) -> str:
     """
-    Creates a method (such as `add_<layer>`) to add a layer to the viewer
+    Get the name of the method used to add a layer to the viewer.
 
-    The functionality is inherited from the corresponding `<layer>` class.
     If the class name starts with an underscore, the generated function is
     private too: ``_PrivateClass`` -> ``_add_private_class``. If ``name`` is
     given, its own leading underscore decides this instead.
     """
-    cls_name = cls.__name__
-
     if name is None:
-        is_private = cls_name.startswith('_')
-        name = camel_to_snake(cls_name.lstrip('_'))
+        is_private = cls.__name__.startswith('_')
+        name = camel_to_snake(cls.__name__.lstrip('_'))
     else:
         is_private = name.startswith('_')
         name = name.lstrip('_')
@@ -51,7 +46,20 @@ def create_add_method(
         raise ValueError(f"name {name} should not include 'layer'")
 
     prefix = '_add_' if is_private else 'add_'
-    name = prefix + name
+    return prefix + name
+
+
+def create_add_method(
+    cls: Callable[P, L], name: str | None = None, doc: str | None = None
+) -> Callable[Concatenate[ViewerModel, P], L]:
+    """
+    Creates a method (such as `add_<layer>`) to add a layer to the viewer
+
+    The functionality is inherited from the corresponding `<layer>` class.
+    """
+    cls_name = cls.__name__
+
+    name = get_add_method_name(cls, name)
 
     if doc is None:
         # While the original class may have Attributes in its docstring, the
