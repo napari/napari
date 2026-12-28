@@ -57,6 +57,8 @@ cloudpickle==3.1.3
     #   dask
     #   distributed
     #   joblib
+cmap==0.8.0
+    # via superqt
 colorspacious==1.1.2
     # via glasbey
 comm==0.2.3
@@ -314,6 +316,7 @@ numpy==2.5.5
     # via
     #   napari (pyproject.toml)
     #   bermuda
+    #   cmap
     #   colorspacious
     #   contourpy
     #   dask

@@ -293,6 +293,17 @@ QtDimSliderWidget > QLineEdit {
    max-width: 22px;
 }
 
+QPushButton#styleEditButton {
+  min-width: 18px;
+  max-width: 18px;
+}
+
+QtColorEncodingWidget QColorLineEdit,
+QtColorEncodingEditor QColorLineEdit {
+  /* wide enough for hex colors with alpha */
+  min-width: 6em;
+}
+
 #QtColorPopup{
   background-color: transparent;
 }

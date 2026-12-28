@@ -8,6 +8,9 @@ from qtpy.QtWidgets import (
     QMessageBox,
 )
 
+from napari._qt.layer_controls.dynamic.widgets.qt_widget_controls_base import (
+    QtWidgetControlsBase as QtDynamicWidgetControlsBase,
+)
 from napari._qt.layer_controls.widgets import (
     QtOpacityBlendingControls,
     QtWidgetControlsBase,
@@ -126,7 +129,7 @@ class QtLayerControls(QFrame):
 
     def _add_widget_controls(
         self,
-        wrapper: QtWidgetControlsBase,
+        wrapper: QtWidgetControlsBase | QtDynamicWidgetControlsBase,
     ) -> None:
         """
         Add widget controls.
@@ -135,7 +138,8 @@ class QtLayerControls(QFrame):
         ----------
         wrapper : napari._qt.layer_controls.widgets.qt_widget_controls_base.QtWidgetControlsBase
             An instance of a `QtWidgetControlsBase` subclass that setups
-            widgets for a layer attribute.
+            widgets for a layer attribute. The dynamic layer controls
+            widgets (e.g. the style controls) are also supported.
         """
         controls = wrapper.get_widget_controls()
 

@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from enum import StrEnum, auto
 from string import Formatter
 from typing import Any, Literal, Protocol, Union, runtime_checkable
 
@@ -23,6 +24,22 @@ StringArray = Array[str, (-1,)]
 
 """The default string value, which may also be used a safe fallback string."""
 DEFAULT_STRING = np.array('', dtype='<U1')
+
+
+class StringEncodingType(StrEnum):
+    """
+    All available types of string encoding.
+
+    CONSTANT maps to a single exact string
+    MANUAL maps to a given exact array of strings, one per element
+    DIRECT maps a feature with string elements directly to strings
+    FORMAT maps features to strings with a format string
+    """
+
+    CONSTANT = auto()
+    MANUAL = auto()
+    DIRECT = auto()
+    FORMAT = auto()
 
 
 @runtime_checkable
@@ -96,13 +113,15 @@ class ConstantStringEncoding(_ConstantStyleEncoding[StringValue, StringArray]):
     ----------
     constant : StringValue
         The constant string value.
-    encoding_type : Literal['ConstantStringEncoding']
+    encoding_type : Literal[StringEncodingType.CONSTANT]
         The type of encoding this specifies, which is useful for distinguishing
         this from other encodings when passing this as a dictionary.
     """
 
     constant: StringValue
-    encoding_type: Literal['ConstantStringEncoding'] = 'ConstantStringEncoding'
+    encoding_type: Literal[StringEncodingType.CONSTANT] = (
+        StringEncodingType.CONSTANT
+    )
 
 
 class ManualStringEncoding(_ManualStyleEncoding[StringValue, StringArray]):
@@ -115,14 +134,16 @@ class ManualStringEncoding(_ManualStyleEncoding[StringValue, StringArray]):
     default : StringValue
         The default string value that is used when requesting a value that
         is out of bounds in the array attribute.
-    encoding_type : Literal['ManualStringEncoding']
+    encoding_type : Literal[StringEncodingType.MANUAL]
         The type of encoding this specifies, which is useful for distinguishing
         this from other encodings when passing this as a dictionary.
     """
 
     array: StringArray
     default: StringValue = DEFAULT_STRING
-    encoding_type: Literal['ManualStringEncoding'] = 'ManualStringEncoding'
+    encoding_type: Literal[StringEncodingType.MANUAL] = (
+        StringEncodingType.MANUAL
+    )
 
 
 class DirectStringEncoding(_DerivedStyleEncoding[StringValue, StringArray]):
@@ -135,14 +156,16 @@ class DirectStringEncoding(_DerivedStyleEncoding[StringValue, StringArray]):
     fallback : StringValue
         The safe constant fallback string to use if the feature column
         does not contain valid string values.
-    encoding_type : Literal['DirectStringEncoding']
+    encoding_type : Literal[StringEncodingType.DIRECT]
         The type of encoding this specifies, which is useful for distinguishing
         this from other encodings when passing this as a dictionary.
     """
 
     feature: str
     fallback: StringValue = DEFAULT_STRING
-    encoding_type: Literal['DirectStringEncoding'] = 'DirectStringEncoding'
+    encoding_type: Literal[StringEncodingType.DIRECT] = (
+        StringEncodingType.DIRECT
+    )
 
     def __call__(self, features: Any) -> StringArray:
         return np.array(features[self.feature], dtype=str)
@@ -159,14 +182,16 @@ class FormatStringEncoding(_DerivedStyleEncoding[StringValue, StringArray]):
     fallback : StringValue
         The safe constant fallback string to use if the format string
         is not valid or contains fields other than feature names.
-    encoding_type : Literal['FormatStringEncoding']
+    encoding_type : Literal[StringEncodingType.FORMAT]
         The type of encoding this specifies, which is useful for distinguishing
         this from other encodings when passing this as a dictionary.
     """
 
     format: str
     fallback: StringValue = DEFAULT_STRING
-    encoding_type: Literal['FormatStringEncoding'] = 'FormatStringEncoding'
+    encoding_type: Literal[StringEncodingType.FORMAT] = (
+        StringEncodingType.FORMAT
+    )
 
     def __call__(self, features: Any) -> StringArray:
         feature_names = features.columns.to_list()
