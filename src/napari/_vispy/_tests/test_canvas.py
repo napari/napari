@@ -2,6 +2,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 
+from napari._tests.utils import skip_local_popups
 from napari.components.overlays import (
     BoundingBoxOverlay,
     CanvasOverlay,
@@ -419,3 +420,28 @@ def test_scene_graph_cleanup_skipped_on_viewer_close(
     viewer.add_image(np.zeros((10, 10)))
     viewer.close()
     assert gc_mock.collect.call_count == 2
+
+
+@skip_local_popups
+def test_layer_removal_finishes_in_own_context(qt_viewer, monkeypatch):
+    from qtpy.QtGui import QOpenGLContext
+
+    canvas = qt_viewer.canvas
+    viewer = qt_viewer.viewer
+    contexts = []
+    monkeypatch.setattr(
+        canvas._scene_canvas.context,
+        'finish',
+        lambda: contexts.append(QOpenGLContext.currentContext()),
+    )
+
+    viewer.add_image(np.zeros((10, 10)))
+    viewer.layers.pop()
+    assert contexts == []
+
+    qt_viewer.show()
+    viewer.add_image(np.zeros((10, 10)))
+    assert canvas.native.isValid()
+    canvas.native.doneCurrent()
+    viewer.layers.pop()
+    assert contexts == [canvas.native.context()]
