@@ -728,6 +728,8 @@ class _ImageSlicingState(ScalarFieldSlicingState):
         Will be removed as we want to go into multi canvas mode.
         """
         super()._update_slice_response(response)
+        if self._slice.request_id != response.request_id:
+            return  # A transform listener installed another slice.
         if self.layer._should_calc_clims:
             self.layer.reset_contrast_limits_range()
             self.layer.reset_contrast_limits()

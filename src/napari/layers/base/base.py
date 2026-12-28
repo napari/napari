@@ -135,8 +135,10 @@ class _LayerSlicingState(ABC):
             order=tuple(range(self.ndim)),
         )
         self._loaded: bool = True
+        self._last_notified_loaded = True
         self._last_slice_id: int = -1
-        self._units: tuple[pint.Unit, ...] | None = None
+        # Last request superseded by a data edit or direct display refresh.
+        self._discard_through_slice_id: int = -1
 
     def set_view_slice(self) -> None:
         with self.dask_optimized_slicing():
@@ -159,7 +161,9 @@ class _LayerSlicingState(ABC):
             return _ThickNDSlice.make_full(point=(np.nan,) * self.ndim)
 
         world_to_data = self.layer._data_to_world.inverse
-        world_to_data = apply_units_to_transform(world_to_data, self._units)
+        world_to_data = apply_units_to_transform(
+            world_to_data, self._slice_input.world_units
+        )
 
         return self._slice_input.data_slice(world_to_data=world_to_data)
 
@@ -168,7 +172,6 @@ class _LayerSlicingState(ABC):
 
     def set_slice_input_from_dims(self, dims: Dims, force: bool) -> bool:
         slice_input = self.make_slice_input(dims)
-        self._units = dims.units
         return self.set_slice_input(slice_input, force)
 
     def set_slice_input(self, slice_input: _SliceInput, force: bool) -> bool:
@@ -205,6 +208,7 @@ class _LayerSlicingState(ABC):
             ndisplay=dims.ndisplay,
             world_slice=world_slice[-self.ndim :],
             order=order[-self.ndim :],
+            world_units=dims.units,
         )
 
     def _world_to_layer_dims(
@@ -298,19 +302,23 @@ class _LayerSlicingState(ABC):
 
     @property
     def loaded(self) -> bool:
-        """True if this layer is fully loaded in memory, False otherwise.
+        """Return whether the layer has no pending asynchronous slice request.
 
-        Layers that only support sync slicing are always fully loaded.
-        Layers that support async slicing can be temporarily not loaded
-        while slicing is occurring.
+        Layers that only support synchronous slicing always return True.
         """
         return self._loaded
 
     def _set_loaded(self, loaded: bool) -> None:
-        """Set the loaded state and notify a change with the loaded event."""
-        if self._loaded != loaded:
-            self._loaded = loaded
+        """Set the loaded state and notify observers once per transition."""
+        self._loaded = loaded
+        if self._last_notified_loaded != loaded:
+            self._last_notified_loaded = loaded
             self.loaded_data.emit()
+
+    def _mark_slice_pending(self, slice_id: int) -> None:
+        """Publish the new pending state before any layer notifies observers."""
+        self._last_slice_id = slice_id
+        self._loaded = False
 
     def _set_unloaded_slice_id(self, slice_id: int) -> None:
         """Set this layer to be unloaded and associated with a pending slice ID.
@@ -329,6 +337,18 @@ class _LayerSlicingState(ABC):
         """
         if self._last_slice_id == slice_id:
             self._set_loaded(True)
+
+    def _set_data_changed(self) -> None:
+        """Invalidate outstanding responses after editing or reslicing the layer.
+
+        Responses may refer to old data (such as indices of removed points)
+        or replace the slice that a synchronous refresh just published.
+        """
+        self._discard_through_slice_id = self._last_slice_id
+
+    def _is_for_outdated_data(self, slice_id: int) -> bool:
+        """Return whether a data edit or display refresh superseded the slice."""
+        return slice_id <= self._discard_through_slice_id
 
 
 @mgui.register_type(choices=get_layers, return_callback=add_layer_to_viewer)
@@ -891,7 +911,11 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
 
     @property
     def loaded(self) -> bool:
-        """bool: Whether the layer has been loaded into memory."""
+        """bool: Whether the layer has no pending asynchronous slice request.
+
+        A previously completed slice can remain visible during a pending
+        request. A failed or cancelled request can also clear the pending state.
+        """
         return self._slicing_state.loaded
 
     @property
@@ -1142,8 +1166,33 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
 
         self._ndim = ndim
         self._slicing_state.update_dims()
+        self._slicing_state._set_data_changed()
 
         self.refresh()
+
+    def _refresh_indexed_data(self, *, rebuild_indices: bool = True) -> None:
+        """Refresh a Points or Vectors edit that preserves layer dimensionality."""
+        self._slicing_state._set_data_changed()
+        if not get_settings().experimental.async_:
+            self.refresh()
+            return
+
+        # Redraws and hit tests index the live arrays. Repair the displayed
+        # plane before notifying observers or submitting more work.
+        if rebuild_indices:
+            self.set_view_slice()
+        if self._refresh_blocked:
+            return
+        if self.loaded:
+            self._clear_extent()
+            self._refresh_sync(
+                data_displayed=True, thumbnail=True, highlight=True
+            )
+        else:
+            # Pending navigation may target a different plane. Request it
+            # again with the new data, keeping the displayed plane usable.
+            self._refresh_sync(data_displayed=True, highlight=True)
+            self.refresh()
 
     @property
     @abstractmethod
@@ -1208,6 +1257,11 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
         )
 
     @cached_property
+    def _cached_extent_data(self) -> npt.NDArray:
+        """Data bounds shared by the thumbnail and the viewer until refresh."""
+        return self._extent_data
+
+    @cached_property
     def extent(self) -> Extent:
         """Extent of layer in data and world coordinates.
 
@@ -1218,7 +1272,7 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
         in `Layer.data`.
         Lower and upper bounds are inclusive.
         """
-        extent_data = self._extent_data
+        extent_data = self._cached_extent_data.copy()
         data_to_world = self._data_to_world
         extent_world = get_extent_world(extent_data, data_to_world)
         return Extent(
@@ -1253,6 +1307,7 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
 
     def _clear_extent(self) -> None:
         """Clear extent cache and emit extent event."""
+        self.__dict__.pop('_cached_extent_data', None)
         if 'extent' in self.__dict__:
             del self.extent
         if '_extent_augmented' in self.__dict__:
@@ -1461,8 +1516,8 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
         dims : Dims
             The dims model to use to slice this layer.
         force : bool
-            True if slicing should be forced to occur, even when some cache thinks
-            it already has a valid slice ready. False otherwise.
+            Set the slice input and refresh the display from the existing
+            slice, even if the input is unchanged.
         """
         logger.debug(
             'Layer._slice_dims: %s, dims=%s, force=%s',
@@ -1470,7 +1525,10 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
             dims,
             force,
         )
-        changed = self._slicing_state.set_slice_input_from_dims(dims, force)
+        state = self._slicing_state
+        previous_request = state._last_slice_id
+        changed = state.set_slice_input_from_dims(dims, force)
+        state._update_loaded_slice_id(previous_request)
         if force or changed:
             self._refresh_sync(
                 data_displayed=True,
@@ -1707,13 +1765,19 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
             # eagerly refresh the extent, even if the layer is invisible, because
             # the viewer needs to know if the extent changed to update the gui
             self._refresh_sync(extent=extent, force=True)
-            # full async slice reload, it will also update everything when done slicing
-            # via the callback of layer.loaded which calls _refresh_sync
+            # Qt refreshes the display and thumbnail after applying the response.
             self.events.reload(layer=self)
         # Otherwise, slice immediately on the calling thread.
         else:
             if self.visible:
+                state = self._slicing_state
+                previous_request = state._last_slice_id
+                if data_displayed:
+                    state._set_data_changed()
                 self.set_view_slice()
+                # A refresh of auxiliary state leaves pending navigation intact.
+                if data_displayed:
+                    state._update_loaded_slice_id(previous_request)
                 self._refresh_sync(
                     thumbnail=thumbnail,
                     data_displayed=data_displayed,
@@ -1721,6 +1785,9 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
                     extent=extent,
                     force=force,
                 )
+            elif extent:
+                # Showing the layer refreshes the view with extent=False.
+                self._clear_extent()
 
     def _refresh_sync(
         self,

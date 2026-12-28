@@ -263,12 +263,12 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         self.events.add(reset_view=Event)
 
         # Connect events
-        self.dims.events.ndisplay.connect(self._update_layers)
+        self.dims.events.ndisplay.connect(self._on_slice_layout_changed)
         self.dims.events.ndisplay.connect(
             self._save_camera_state, position='first'
         )
         self.dims.events.ndisplay.connect(self._on_ndisplay_changed)
-        self.dims.events.order.connect(self._update_layers)
+        self.dims.events.order.connect(self._on_slice_layout_changed)
         self.dims.events.order.connect(self.fit_to_view)
         self.dims.events.point.connect(self._update_layers)
 
@@ -776,6 +776,10 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
             layers=[event.layer], dims=self.dims, force=True
         )
 
+    def _on_layer_visibility_changed(self, event: Event) -> None:
+        if not event.source.visible:
+            self._layer_slicer.invalidate((event.source,))
+
     @contextmanager
     def _defer_slicing(self) -> Generator[None, None, None]:
         """Prevent dims changes from slicing layers.
@@ -789,6 +793,10 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         finally:
             self._slicing_deferred = previous
 
+    def _on_slice_layout_changed(self) -> None:
+        self._layer_slicer.invalidate(self.layers)
+        self._update_layers()
+
     def _update_layers(self, *, layers=None):
         """Updates the contained layers.
 
@@ -799,9 +807,12 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         """
         if self._slicing_deferred:
             return
-        layers = layers or self.layers
+        view_update = layers is None
+        layers = self.layers if view_update else layers
         self.dims.units = self.layers.extent.units
-        self._layer_slicer.submit(layers=layers, dims=self.dims)
+        self._layer_slicer.submit(
+            layers=layers, dims=self.dims, view_update=view_update
+        )
         # If the currently selected layer is sliced asynchronously, then the value
         # shown with this position may be incorrect. See the discussion for more details:
         # https://github.com/napari/napari/pull/5377#discussion_r1036280855
@@ -900,7 +911,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         self.cursor.size = event.cursor_size
 
     def _update_async(self, event: Event) -> None:
-        """Set layer slicer to force synchronous if async is disabled."""
+        """Switch modes for future submissions and let pending slices finish."""
         self._layer_slicer._force_sync = not event.value
 
     def _calc_status_from_cursor(
@@ -1112,6 +1123,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         layer.events.axis_labels.connect(self._on_layers_change)
         layer.events.name.connect(self.layers._update_name)
         layer.events.reload.connect(self._on_layer_reload)
+        layer.events.visible.connect(self._on_layer_visibility_changed)
         if hasattr(layer.events, 'mode'):
             layer.events.mode.connect(self._on_layer_mode_change)
         self._layer_help_from_mode(layer)
@@ -1184,6 +1196,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         disconnect_events(layer.events, self)
         disconnect_events(layer.events, self.layers)
 
+        self._layer_slicer.invalidate((layer,))
         self._on_layers_change()
 
     def add_layer(self, layer: Layer) -> Layer:
