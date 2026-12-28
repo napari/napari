@@ -138,6 +138,23 @@ class TestQtContrastLimitsControl:
         control.clim_popup.hide()  # so it doesn't show when testing
         qt_wrap.add_widget(control.clim_popup)
 
+    def test_reset_percentiles_kept(self, qt_wrap: QtWrap) -> None:
+        image = Image(np.zeros((10, 10), dtype=np.float32))
+        control = QtContrastLimitsControl([image])
+        qt_wrap.add_control(control)
+
+        control.show_clim_popup()
+        control.clim_popup.hide()  # so it doesn't show when testing
+        qt_wrap.add_widget(control.clim_popup)
+        control.clim_popup.percentile_low_spinbox.setValue(1)
+        control.clim_popup.percentile_high_spinbox.setValue(99)
+
+        # a new popup is created each time
+        control.show_clim_popup()
+        control.clim_popup.hide()
+        qt_wrap.add_widget(control.clim_popup)
+        assert control.clim_popup.percentiles == (1, 99)
+
     def test_histogram_button(self, qt_wrap: QtWrap) -> None:
         image = Image(np.zeros((10, 10), dtype=np.uint8))
         control = QtContrastLimitsControl([image])
@@ -214,6 +231,26 @@ class TestQContrastLimitsPopup:
         widget._reset()
         assert image.contrast_limits == [0, 255]
         assert widget.slider.maximum() == 255
+
+    def test_reset_contrast_limits_percentiles(self, qtbot: QtBot) -> None:
+        # values 0 to 99 and one outlier
+        data = np.arange(101, dtype=float).reshape(1, 101)
+        data[0, -1] = 60000
+        image = Image(data)
+        widget = QContrastLimitsPopup([image], percentiles=(1, 99))
+        qtbot.add_widget(widget)
+
+        widget._reset()
+        np.testing.assert_allclose(image.contrast_limits, (1, 99))
+
+    def test_percentiles_stay_ordered(self, qtbot: QtBot) -> None:
+        image = Image(np.zeros((10, 10), dtype=np.uint8))
+        widget = QContrastLimitsPopup([image], percentiles=(10, 20))
+        qtbot.add_widget(widget)
+
+        widget.percentile_low_spinbox.setValue(50)
+        low, high = widget.percentiles
+        assert low < high == 20
 
 
 class TestQtFaceColorControl:

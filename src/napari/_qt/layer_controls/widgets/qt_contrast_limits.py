@@ -7,6 +7,7 @@ from qtpy.QtCore import Qt, Signal
 from qtpy.QtWidgets import (
     QApplication,
     QCheckBox,
+    QDoubleSpinBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -86,12 +87,26 @@ class _QDoubleRangeSlider(QDoubleRangeSlider):
 
 
 class QContrastLimitsPopup(QtPopup):
-    """Popup for contrast limits with histogram visualization."""
+    """Popup for contrast limits with histogram visualization.
+
+    Parameters
+    ----------
+    layer : Image or Surface
+        Layer whose contrast limits are controlled.
+    parent : QWidget, optional
+        Parent widget.
+    percentiles : pair of floats
+        Lower and upper percentiles used by the "reset" button. The default
+        (0, 100) resets to the minimum and maximum of the data.
+    """
+
+    percentiles_changed = Signal(float, float)
 
     def __init__(
         self,
         layer: Image | Surface,
         parent: Optional[QWidget] = None,
+        percentiles: tuple[float, float] = (0.0, 100.0),
     ) -> None:
         super().__init__(parent)
 
@@ -149,13 +164,47 @@ class QContrastLimitsPopup(QtPopup):
         gamma_row.addWidget(self.gamma_slider)
         self._layout.addLayout(gamma_row)
 
-        # 3. Reset / full range buttons
+        # 3. Percentiles used by the reset button
+        self.percentile_low_spinbox = QDoubleSpinBox()
+        self.percentile_high_spinbox = QDoubleSpinBox()
+        for spinbox, value in zip(
+            (self.percentile_low_spinbox, self.percentile_high_spinbox),
+            percentiles,
+            strict=True,
+        ):
+            spinbox.setRange(0, 100)
+            spinbox.setDecimals(1)
+            spinbox.setSingleStep(0.5)
+            spinbox.setSuffix(' %')
+            spinbox.setValue(value)
+            spinbox.valueChanged.connect(self._on_percentiles_change)
+        self.percentile_low_spinbox.setToolTip(
+            'Lower percentile used by the reset button'
+        )
+        self.percentile_high_spinbox.setToolTip(
+            'Upper percentile used by the reset button'
+        )
+        self._update_percentile_bounds()
+
+        percentiles_row = QHBoxLayout()
+        percentiles_row.setContentsMargins(0, 0, 0, 0)
+        percentiles_row.addWidget(QLabel('reset percentiles:'))
+        percentiles_row.addWidget(self.percentile_low_spinbox)
+        percentiles_row.addWidget(self.percentile_high_spinbox)
+        percentiles_row.addStretch()
+        self._layout.addLayout(percentiles_row)
+
+        # 4. Reset / full range buttons
         button_layout = QHBoxLayout()
         button_layout.setContentsMargins(0, 5, 0, 0)
         button_layout.setSpacing(5)
 
         def reset():
-            layer.reset_contrast_limits()
+            # (0, 100) is the minimum and maximum, the default behaviour
+            low, high = self.percentiles
+            layer.reset_contrast_limits(
+                percentiles=None if (low, high) == (0, 100) else (low, high)
+            )
             layer.contrast_limits_range = layer.contrast_limits
             decimals_ = range_to_decimals(
                 layer.contrast_limits_range, layer.dtype
@@ -165,7 +214,9 @@ class QContrastLimitsPopup(QtPopup):
 
         reset_btn = QPushButton('reset')
         reset_btn.setObjectName('reset_clims_button')
-        reset_btn.setToolTip('Autoscale contrast to data range')
+        reset_btn.setToolTip(
+            'Autoscale contrast to the data range, between the reset percentiles'
+        )
         reset_btn.setFixedWidth(45)
         reset_btn.clicked.connect(reset)
         button_layout.addWidget(reset_btn)
@@ -213,6 +264,25 @@ class QContrastLimitsPopup(QtPopup):
         # Capture frame height WITHOUT histogram (baseline)
         self._layout.activate()
         self._frame_base_height = self.frame.sizeHint().height()
+
+    @property
+    def percentiles(self) -> tuple[float, float]:
+        """Lower and upper percentiles used by the reset button."""
+        return (
+            self.percentile_low_spinbox.value(),
+            self.percentile_high_spinbox.value(),
+        )
+
+    def _update_percentile_bounds(self) -> None:
+        """Keep the lower percentile strictly below the upper one."""
+        low, high = self.percentiles
+        step = self.percentile_low_spinbox.singleStep()
+        self.percentile_low_spinbox.setMaximum(high - step)
+        self.percentile_high_spinbox.setMinimum(low + step)
+
+    def _on_percentiles_change(self) -> None:
+        self._update_percentile_bounds()
+        self.percentiles_changed.emit(*self.percentiles)
 
     def showEvent(self, event):
         """Create histogram content lazily on first show to avoid PySide6
@@ -399,6 +469,9 @@ class QtContrastLimitsControl(QtWidgetControlsBase):
         )
 
         self.clim_popup = None
+        # percentiles used by the reset button of the popup, kept between
+        # openings of the popup
+        self._reset_percentiles = (0.0, 100.0)
 
         connect_setattr(
             self.contrast_limits_slider.valueChanged,
@@ -456,10 +529,18 @@ class QtContrastLimitsControl(QtWidgetControlsBase):
         self.clim_popup = QContrastLimitsPopup(
             self._layer,
             self.parent(),
+            percentiles=self._reset_percentiles,
+        )
+        self.clim_popup.percentiles_changed.connect(
+            self._on_reset_percentiles_change
         )
         self.clim_popup.setParent(self.parent())
         self.clim_popup.move_to('top', min_length=650)
         self.clim_popup.show()
+
+    def _on_reset_percentiles_change(self, low: float, high: float) -> None:
+        """Keep the percentiles of the popup for the next time it opens."""
+        self._reset_percentiles = (low, high)
 
     def _on_contrast_limits_change(self):
         """Receive layer model contrast limits change event and update slider."""

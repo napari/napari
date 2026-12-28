@@ -125,6 +125,47 @@ def test_range_popup_clim_buttons(qtbot, qapp, layer, monkeypatch):
         assert rangebtn is None
 
 
+def test_range_popup_reset_percentiles(qtbot, qapp, monkeypatch):
+    """The reset button uses the percentiles set in the clim_popup."""
+    monkeypatch.setattr(QContrastLimitsPopup, 'show', lambda self: None)
+    # values 0 to 99 and one outlier
+    data = np.arange(101, dtype=float).reshape(1, 101)
+    data[0, -1] = 60000
+    layer = Image(data)
+    qtctrl = QtBaseImageControls(layer)
+    qtbot.addWidget(qtctrl)
+    control = qtctrl._contrast_limits_control
+
+    control.show_clim_popup()
+    popup = control.clim_popup
+    reset_button = popup.findChild(QPushButton, 'reset_clims_button')
+    # by default, reset uses the minimum and maximum
+    assert popup.percentiles == (0, 100)
+    reset_button.click()
+    qapp.processEvents()
+    np.testing.assert_allclose(layer.contrast_limits, (0, 60000))
+
+    # with percentiles, the outlier is ignored
+    popup.percentile_low_spinbox.setValue(1)
+    popup.percentile_high_spinbox.setValue(99)
+    reset_button.click()
+    qapp.processEvents()
+    np.testing.assert_allclose(layer.contrast_limits, (1, 99))
+
+    # the percentiles are kept when the popup is opened again
+    control.show_clim_popup()
+    assert control.clim_popup.percentiles == (1, 99)
+
+
+def test_range_popup_percentiles_stay_ordered(qtbot):
+    """The lower percentile cannot go above the upper one."""
+    popup = QContrastLimitsPopup(Image(_IMAGE), percentiles=(10, 20))
+    qtbot.addWidget(popup)
+    popup.percentile_low_spinbox.setValue(50)
+    low, high = popup.percentiles
+    assert low < high == 20
+
+
 @pytest.mark.parametrize('mag', list(range(-16, 16, 4)))
 def test_clim_slider_step_size_and_precision(qtbot, mag):
     """Make sure the slider has a reasonable step size and precision.
