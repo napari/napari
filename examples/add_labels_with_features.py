@@ -63,6 +63,7 @@ label_layer = viewer.add_labels(
     features=label_features,
     colormap=colors,
 )
+label_layer.colorbar.visible = True
 
 if __name__ == '__main__':
     napari.run()

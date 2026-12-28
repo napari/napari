@@ -454,6 +454,7 @@ class Labels(ScalarFieldBase):
             show_selected_label=Event,
         )
 
+        from napari.components.overlays import ColorBarOverlay
         from napari.components.overlays.labels_brush_stroke import (
             LabelsBrushStrokeOverlay,
         )
@@ -465,6 +466,7 @@ class Labels(ScalarFieldBase):
             {
                 'polygon': LabelsPolygonOverlay(visible=True),
                 'brush_stroke': LabelsBrushStrokeOverlay(visible=True),
+                'colorbar': ColorBarOverlay(),
             }
         )
 
@@ -612,6 +614,11 @@ class Labels(ScalarFieldBase):
             [abs(scale[d]) for d in self._slice_input.displayed]
         )
         return abs(self.brush_size * min_scale)
+
+    @property
+    def colorbar(self):
+        """The categorical color legend associated with this layer's colormap."""
+        return self._overlays['colorbar']
 
     def new_colormap(self, seed: int | None = None) -> None:
         if seed is None:
