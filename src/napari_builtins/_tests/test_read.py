@@ -1,3 +1,4 @@
+import gzip
 from typing import TYPE_CHECKING
 
 import imageio.v3 as iio
@@ -104,24 +105,37 @@ def test_read_python_source_uses_python_source_encoding(
     assert _read_python_source(script_path) == script
 
 
-def test_read_obj(tmp_path):
-    obj_path = tmp_path / 'test.obj'
-    with open(obj_path, 'w') as f:
+@pytest.mark.parametrize(
+    ('ext', 'opener'), [('.obj', open), ('.obj.gz', gzip.open)]
+)
+def test_read_obj(tmp_path: 'Path', ext: str, opener: 'Callable') -> None:
+    obj_path = tmp_path / f'test{ext}'
+    with opener(obj_path, 'wt', encoding='utf-8') as f:
         f.write("""
         # this should be ignored
         v 0 0 1
         v 1 0 2
         v 0 2 3
-        f 0/9/6 1/4/5 2/7/8
-        f 0 2 3
-        f 0 1 2
+        v 1 2 4
+        vn -1 -1 1
+        f 1//1 2//1 3//1
+        f 2 4 3
         """)
 
     layer_data = npe2.read([obj_path], stack=False)
     assert isinstance(layer_data, list)
     assert len(layer_data) == 1
-    assert isinstance(layer_data[0], tuple)
-    assert layer_data[0][2] == 'surface'
+    layer = layer_data[0]
+    assert isinstance(layer, tuple)
+    assert len(layer) == 3
+    surface, _, layer_type = layer
+    assert layer_type == 'surface'
+    assert isinstance(surface, tuple)
+    vertices, faces = surface
+    np.testing.assert_allclose(
+        vertices, [[0, 0, 1], [1, 0, 2], [0, 2, 3], [1, 2, 4]]
+    )
+    np.testing.assert_array_equal(faces, [[0, 1, 2], [1, 3, 2]])
 
 
 @pytest.mark.parametrize(

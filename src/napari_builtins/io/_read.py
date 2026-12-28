@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import gzip
 import os
 import re
 import tokenize
@@ -571,7 +572,8 @@ def _read_wavefront_obj(path_or_paths: PathOrPaths) -> list[LayerData]:
             )
         )
 
-    with open(path_or_paths, encoding='utf-8') as obj_file:
+    opener = gzip.open if str(path_or_paths).endswith('.obj.gz') else open
+    with opener(path_or_paths, 'rt', encoding='utf-8') as obj_file:
         vertices, faces = _read_wavefront_obj_lines(obj_file)
         surface = (vertices, faces)
 
@@ -585,7 +587,7 @@ def _read_wavefront_obj(path_or_paths: PathOrPaths) -> list[LayerData]:
 
 
 def napari_get_obj_reader(path: str) -> ReaderFunction | None:
-    """Return a reader function for Wavefront OBJ files.
+    """Return a reader function for Wavefront OBJ files (.obj or .obj.gz).
 
     It is used to read the mesh data contained in the OBJ file and
     convert it to a Surface for internal use.
@@ -600,10 +602,11 @@ def napari_get_obj_reader(path: str) -> ReaderFunction | None:
     callable
         A function parses the OBJ file and converts it to a Surface.
     """
-    if not os.path.exists(path):
+    obj_path = Path(path)
+    if not obj_path.exists():
         return None
 
-    if os.path.splitext(path)[1] != '.obj':
+    if obj_path.suffix != '.obj' and not obj_path.name.endswith('.obj.gz'):
         return None
 
     return _read_wavefront_obj
