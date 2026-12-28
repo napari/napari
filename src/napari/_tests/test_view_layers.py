@@ -155,6 +155,14 @@ def test_imshow(qtbot):
     viewer.close()
 
 
+def test_imshow_rgb_axis(qtbot):
+    data = np.zeros((3, 10, 15), dtype=np.uint8)
+    viewer, layer = napari.imshow(data, rgb_axis=0, show=False)
+    assert layer.rgb
+    assert layer.data.shape == (10, 15, 3)
+    viewer.close()
+
+
 def test_imshow_multichannel(qtbot):
     """Test adding image."""
     np.random.seed(0)

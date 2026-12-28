@@ -9,13 +9,35 @@ import pint
 
 from napari.layers import Image
 from napari.layers.image._image_utils import guess_multiscale
+from napari.utils._xarray_utils import _check_xarray
 from napari.utils.colormaps import CMYBGR, MAGENTA_GREEN, Colormap
 from napari.utils.misc import ensure_iterable, ensure_sequence_of_iterables
 
 if TYPE_CHECKING:
+    from napari.layers._data_protocols import LayerDataProtocol
     from napari.types import FullLayerData
 
 logger = logging.getLogger(__name__)
+
+
+def move_rgb_axis(data: LayerDataProtocol, axis: int) -> LayerDataProtocol:
+    """Move RGB or RGBA components to the last axis without loading Zarr data."""
+    if not -data.ndim <= axis < data.ndim:
+        raise ValueError(
+            f'rgb_axis {axis} is out of bounds for {data.ndim} dimensions.'
+        )
+    if data.shape[axis] not in (3, 4):
+        raise ValueError('rgb_axis must have length 3 or 4.')
+    if axis in (-1, data.ndim - 1):
+        return data
+    # NumPy would coerce a DataArray, losing coordinates and lazy storage.
+    if _check_xarray(data).has_dims:
+        return data.transpose(..., data.dims[axis])
+    if type(data).__module__.startswith('zarr'):
+        import dask.array as da
+
+        data = da.from_zarr(data)
+    return np.moveaxis(data, axis, -1)
 
 
 def slice_from_axis(array, *, axis, element):

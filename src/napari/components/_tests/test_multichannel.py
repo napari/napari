@@ -2,6 +2,7 @@ import dask.array as da
 import numpy as np
 import pytest
 import xarray as xr
+import zarr
 
 from napari.components import ViewerModel
 from napari.utils.colormaps import (
@@ -298,3 +299,82 @@ def test_colormap_list_of_none_without_channel_axis_errors():
     viewer = ViewerModel()
     with pytest.raises(TypeError, match='channel_axis'):
         viewer.add_image(np.random.random((15, 15)), colormap=[None])
+
+
+@pytest.mark.parametrize(('channels', 'axis'), [(3, 0), (4, -2), (3, -1)])
+def test_rgb_axis(channels, axis):
+    rgb = (
+        np.arange(10 * 12 * channels)
+        .reshape(10, 12, channels)
+        .astype(np.uint8)
+    )
+    viewer = ViewerModel()
+    layer = viewer.add_image(np.moveaxis(rgb, -1, axis), rgb_axis=axis)
+    assert list(viewer.layers) == [layer]
+    assert layer.rgb
+    assert layer.ndim == 2
+    assert np.shares_memory(layer.data, rgb)
+    np.testing.assert_array_equal(layer.data, rgb)
+
+
+@pytest.mark.parametrize('array', [da.from_array, zarr.array])
+def test_rgb_axis_multiscale(array):
+    levels = [
+        np.arange(3 * y * x).reshape(3, y, x).astype(np.uint8)
+        for y, x in [(20, 24), (10, 12)]
+    ]
+    data = [array(level, chunks=(3, 5, 6)) for level in levels]
+    layer = ViewerModel().add_image(data, rgb=True, rgb_axis=0)
+    assert layer.multiscale
+    assert layer.rgb
+    for actual, level in zip(layer.data, levels, strict=True):
+        assert isinstance(actual, da.Array)
+        assert actual.chunksize == (5, 6, 3)
+        np.testing.assert_array_equal(
+            actual.compute(), np.moveaxis(level, 0, -1)
+        )
+
+
+@pytest.mark.parametrize(
+    'kwargs',
+    [
+        {'rgb_axis': 0, 'rgb': False},
+        {'rgb_axis': 0, 'channel_axis': 1},
+        {'rgb_axis': 1},
+        {'rgb_axis': -4},
+    ],
+)
+def test_invalid_rgb_axis(kwargs):
+    viewer = ViewerModel()
+    with pytest.raises(ValueError, match='rgb_axis'):
+        viewer.add_image(np.zeros((3, 10, 12)), **kwargs)
+    assert not viewer.layers
+
+
+def test_channel_axis_still_splits_rgb_images():
+    data = np.zeros((3, 10, 12, 3), dtype=np.uint8)
+    layers = ViewerModel().add_image(data, channel_axis=0, rgb=True)
+    assert len(layers) == 3
+    assert all(layer.rgb for layer in layers)
+
+
+def test_rgb_axis_xarray_metadata():
+    data = xr.DataArray(
+        da.zeros((3, 10, 12), chunks=(3, 5, 6)),
+        dims=['rgb', 'y', 'x'],
+        coords={'rgb': np.arange(3), 'y': np.arange(10), 'x': np.arange(12)},
+    )
+    layer = ViewerModel().add_image(data, rgb_axis=0)
+    assert layer.axis_labels == ('y', 'x')
+    assert layer.data.chunks is not None
+
+
+def test_rgb_axis_zarr():
+    data = np.arange(3 * 10 * 12).reshape(3, 10, 12).astype(np.uint8)
+    source = zarr.array(data, chunks=(1, 5, 6))
+    layer = ViewerModel().add_image(source, rgb_axis=0)
+    assert isinstance(layer.data, da.Array)
+    assert layer.data.chunksize == (5, 6, 1)
+    np.testing.assert_array_equal(
+        layer.data.compute(), np.moveaxis(data, 0, -1)
+    )
