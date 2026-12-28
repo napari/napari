@@ -113,8 +113,13 @@ jobs:
       - name: Verify PR author exists in CITATION.cff
         env:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          SKIP_CHECK: ${{ contains(github.event.pull_request.labels.*.name, 'skip-citation-check') }}
         run: |
           echo "PR author: $PR_AUTHOR"
+          if [ "$SKIP_CHECK" = "true" ]; then
+            echo "Label 'skip-citation-check' found. Skipping CITATION.cff check."
+            exit 0
+          fi
           if [[ "$PR_AUTHOR" == *"[bot]" || "$PR_AUTHOR" == "napari-bot" ]]; then
             echo "Bot author '$PR_AUTHOR' detected. Skipping CITATION.cff check."
             exit 0
