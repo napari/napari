@@ -9,3 +9,4 @@ pyside6-essentials
 types-PyYAML
 types-setuptools
 types-requests
+superqt[cmap]>=0.7.8
