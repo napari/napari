@@ -10,6 +10,14 @@ from napari.components import LayerList
 from napari.layers import Image, Labels, Shapes
 
 
+def test_minimum_height_fits_three_layer_rows(qtbot):
+    view, _ = make_qt_layer_list_with_layer(qtbot)
+    row_height = view.sizeHintForRow(0)
+    minimum_height = view.minimumHeight()
+
+    assert 3 * row_height <= minimum_height <= 4 * row_height
+
+
 def test_set_layer_invisible_makes_item_unchecked(qtbot):
     view, image = make_qt_layer_list_with_layer(qtbot)
     assert image.visible

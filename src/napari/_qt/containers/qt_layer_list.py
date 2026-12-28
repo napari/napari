@@ -64,6 +64,7 @@ class QtLayerList(QtListView[Layer]):
         # This reverses the order of the items in the view,
         # so items at the end of the list are at the top.
         self.setModel(ReverseProxyModel(self.model()))
+        self.setMinimumHeight(116)
 
     def keyPressEvent(self, e: QKeyEvent | None) -> None:
         """Override Qt event to pass events to the viewer."""
