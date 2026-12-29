@@ -110,40 +110,6 @@ def _fan_triangulation(
     return vertices, triangles  # pyrefly: ignore [bad-return]
 
 
-def inside_boxes(boxes):
-    """Checks which boxes contain the origin. Boxes need not be axis aligned
-
-    Parameters
-    ----------
-    boxes : (N, 8, 2) array
-        Array of N boxes that should be checked
-
-    Returns
-    -------
-    inside : (N,) array of bool
-        True if corresponding box contains the origin.
-    """
-
-    AB = boxes[:, 0] - boxes[:, 6]
-    AM = boxes[:, 0]
-    BC = boxes[:, 6] - boxes[:, 4]
-    BM = boxes[:, 6]
-
-    ABAM = np.multiply(AB, AM).sum(1)
-    ABAB = np.multiply(AB, AB).sum(1)
-    BCBM = np.multiply(BC, BM).sum(1)
-    BCBC = np.multiply(BC, BC).sum(1)
-
-    c1 = ABAM >= 0
-    c2 = ABAM <= ABAB
-    c3 = BCBM >= 0
-    c4 = BCBM <= BCBC
-
-    inside = np.all(np.array([c1, c2, c3, c4]), axis=0)
-
-    return inside
-
-
 def triangles_intersect_box(
     triangles, corners
 ) -> np.ndarray[tuple[int], np.dtype[np.bool_]]:
@@ -1029,8 +995,8 @@ def generate_tube_meshes(path, closed=False, tube_points=10):
 
 def path_to_indices(
     mask_shape: npt.ArrayLike, vertices: npt.NDArray
-) -> tuple[npt.NDArray[np.intp], npt.NDArray[np.intp]]:
-    """Row and column indices of the pixels along each edge of a path.
+) -> tuple[npt.NDArray[np.intp], ...]:
+    """Indices of the pixels along each edge of a 2D or nD path.
 
     Vertices outside the mask are clipped to its border.
     """
@@ -1042,11 +1008,20 @@ def path_to_indices(
     duplicates = np.concatenate(([False], duplicates))
     vertices = vertices[~duplicates]
 
-    lines = [draw.line(*v1, *v2) for v1, v2 in itertools.pairwise(vertices)]
+    # draw.line_nd breaks ties differently than draw.line, so in 2D it picks
+    # other pixels for some lines, and it is several times slower.
+    if len(mask_shape) == 2:
+        lines = [
+            draw.line(*v1, *v2) for v1, v2 in itertools.pairwise(vertices)
+        ]
+    else:
+        lines = [
+            draw.line_nd(v1, v2, endpoint=True)
+            for v1, v2 in itertools.pairwise(vertices)
+        ]
     if not lines:
-        return np.empty(0, np.intp), np.empty(0, np.intp)
-    iis, jjs = zip(*lines, strict=True)
-    return np.concatenate(iis), np.concatenate(jjs)
+        return tuple(np.empty(0, np.intp) for _ in mask_shape)
+    return tuple(np.concatenate(axis) for axis in zip(*lines, strict=True))
 
 
 def poly_to_indices(

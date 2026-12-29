@@ -29,7 +29,7 @@ from napari.utils._test_utils import (
     validate_kwargs_sorted,
 )
 from napari.utils.colormaps.standardize_color import transform_color
-from napari.utils.transforms import CompositeAffine
+from napari.utils.transforms import CompositeAffine, ScaleTranslate
 
 
 def _make_cycled_properties(values, length):
@@ -1446,6 +1446,51 @@ def test_color_cycle_dict(attribute):
 
 
 @pytest.mark.parametrize('attribute', ['border', 'face'])
+def test_set_color_on_empty_layer(attribute):
+    """Test that a color set on an empty layer is used for new points
+
+    See: https://github.com/napari/napari/issues/5791
+    """
+    layer = Points()
+    setattr(layer, f'{attribute}_color', 'red')
+
+    layer.add([[10, 10], [20, 20]])
+    layer.add([30, 30])
+    attribute_color = getattr(layer, f'{attribute}_color')
+    np.testing.assert_allclose(attribute_color, [[1, 0, 0, 1]] * 3)
+
+
+@pytest.mark.parametrize('attribute', ['border', 'face'])
+def test_set_color_on_empty_layer_updates_current_color(attribute):
+    """Test that setting a color on an empty layer updates the current color"""
+    layer = Points()
+    current_color_event = getattr(layer.events, f'current_{attribute}_color')
+    with current_color_event.blocker() as blocker:
+        setattr(layer, f'{attribute}_color', 'red')
+    assert blocker.count == 1
+    assert getattr(layer, f'current_{attribute}_color') == 'red'
+
+
+@pytest.mark.parametrize('attribute', ['border', 'face'])
+def test_set_empty_color_array_on_empty_layer(attribute):
+    """Test that an empty color array on an empty layer is accepted"""
+    layer = Points()
+    current_color = getattr(layer, f'current_{attribute}_color')
+    setattr(layer, f'{attribute}_color', np.empty((0, 4)))
+    assert len(getattr(layer, f'{attribute}_color')) == 0
+    assert getattr(layer, f'current_{attribute}_color') == current_color
+
+
+@pytest.mark.parametrize('attribute', ['border', 'face'])
+def test_set_invalid_color_on_empty_layer(attribute):
+    """Test that an invalid color on an empty layer warns and uses white"""
+    layer = Points()
+    with pytest.warns(UserWarning, match='illegal values'):
+        setattr(layer, f'{attribute}_color', 'notacolor')
+    assert getattr(layer, f'current_{attribute}_color') == 'white'
+
+
+@pytest.mark.parametrize('attribute', ['border', 'face'])
 def test_add_color_cycle_to_empty_layer(attribute):
     """Test adding a point to an empty layer when border/face color is a color cycle
 
@@ -2213,6 +2258,17 @@ def test_to_mask_2d_with_translate():
         dtype=bool,
     )
     np.testing.assert_array_equal(mask, expected_mask)
+
+
+@pytest.mark.parametrize('grid_transform', [CompositeAffine, ScaleTranslate])
+def test_to_mask_transform_order(grid_transform):
+    points = Points([[4, 6]], size=1, scale=(2, 3), translate=(8, 4))
+    grid = grid_transform(scale=(4, 2), translate=(4, 6))
+
+    mask = points.to_mask(shape=(16, 16), data_to_world=grid)
+
+    # The point is at (16, 22) in world coordinates, or (3, 8) on the grid.
+    np.testing.assert_array_equal(np.argwhere(mask), [[3, 8]])
 
 
 def test_to_mask_2d_with_rotate():

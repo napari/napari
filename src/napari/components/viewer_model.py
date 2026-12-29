@@ -6,11 +6,13 @@ import logging
 import os
 import warnings
 from collections.abc import (
+    Generator,
     Iterator,
     Mapping,
     MutableMapping,
     Sequence,
 )
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import (
@@ -214,6 +216,8 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
     _layer_list_scroll_progress: float = 0
     # True if any layer had custom axis labels the last time layers changed
     _layers_had_custom_axis_labels: bool = PrivateAttr(default=False)
+    # True while dims changes should not slice layers, see _defer_slicing
+    _slicing_deferred: bool = PrivateAttr(default=False)
 
     def __init__(
         self, title='napari', ndisplay=2, order=(), axis_labels=()
@@ -267,14 +271,6 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         self.dims.events.order.connect(self._update_layers)
         self.dims.events.order.connect(self.fit_to_view)
         self.dims.events.point.connect(self._update_layers)
-        # FIXME: the next line is a temporary workaround. With #5522 and #5751 Dims.point became
-        #        the source of truth, and is now defined in world space. This exposed an existing
-        #        bug where if a field in Dims is modified by the root_validator, events won't
-        #        be fired for it. This won't happen for properties because we have dependency
-        #        checks. To fix this, we need dep checks for fields (psygnal!) and then we
-        #        can remove the following line. Note that because of this we fire double events,
-        #        but this should be ok because we have early returns when slices are unchanged.
-        self.dims.events.current_step.connect(self._update_layers)
 
         # Track previous ndisplay for per-mode camera state caching.
         self._previous_ndisplay: int = self.dims.ndisplay
@@ -431,7 +427,7 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         # https://github.com/samuelcolvin/pydantic/issues/660#issuecomment-642211017
         exclude = kwargs.pop('exclude', set())
         exclude = exclude.union(EXCLUDE_JSON)
-        return super().json(exclude=exclude, **kwargs)
+        return super().model_dump_json(exclude=exclude, **kwargs)
 
     def model_dump(self, **kwargs) -> dict[str, Any]:
         """Convert to a dictionary."""
@@ -780,6 +776,19 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
             layers=[event.layer], dims=self.dims, force=True
         )
 
+    @contextmanager
+    def _defer_slicing(self) -> Generator[None, None, None]:
+        """Prevent dims changes from slicing layers.
+
+        The caller is responsible for slicing afterwards.
+        """
+        previous = self._slicing_deferred
+        self._slicing_deferred = True
+        try:
+            yield
+        finally:
+            self._slicing_deferred = previous
+
     def _update_layers(self, *, layers=None):
         """Updates the contained layers.
 
@@ -788,6 +797,8 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
         layers : list of napari.layers.Layer, optional
             List of layers to update. If none provided updates all.
         """
+        if self._slicing_deferred:
+            return
         layers = layers or self.layers
         self.dims.units = self.layers.extent.units
         self._layer_slicer.submit(layers=layers, dims=self.dims)
@@ -1105,15 +1116,20 @@ class ViewerModel(KeymapProvider, MousemapProviderPydantic, EventedModel):
             layer.events.mode.connect(self._on_layer_mode_change)
         self._layer_help_from_mode(layer)
 
-        # Update dims
-        self._on_layers_change()
+        # For the first layer, set the dims to the middle
+        first_layer_being_added = len(self.layers) == 1
+        if first_layer_being_added:
+            with self._defer_slicing():
+                # Update dims
+                self._on_layers_change()
+                self.dims._go_to_center_step()
+        else:
+            self._on_layers_change()
         # Slice current layer based on dims
         self._update_layers(layers=[layer])
 
-        if len(self.layers) == 1:
-            # set dims slider to the middle of all dimensions
+        if first_layer_being_added:
             self.reset_view()
-            self.dims._go_to_center_step()
 
     @staticmethod
     def _layer_help_from_mode(layer: Layer):
