@@ -166,6 +166,18 @@ def test_read_csv(tmpdir):
     assert column_names == read_column_names
 
 
+def test_csv_non_latin_round_trip(tmp_path):
+    path = str(tmp_path / 'points.csv')
+    # Greek and Chinese text, which the Windows default encoding cannot write
+    row = ['\u03b1', '\u7ec6\u80de']
+    write_csv(path, [row], column_names=['first', 'second'])
+
+    data, column_names, _ = read_csv(path)
+
+    assert column_names == ['first', 'second']
+    assert data.tolist() == [row]
+
+
 def test_guess_layer_type_from_column_names():
     points_names = ['index', 'axis-0', 'axis-1']
     assert _guess_layer_type_from_column_names(points_names) == 'points'
