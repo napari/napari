@@ -124,6 +124,8 @@ class VispyScalarFieldBaseLayer(VispyBaseLayer[ScalarFieldBase]):
                 (1,) * (ndisplay - self.layer.ndim) + data.shape
             )
 
+        # Reset in case the previous data was downsampled
+        self._texture_strides = (1,) * data.ndim
         if (
             self.MAX_TEXTURE_SIZE_2D is not None
             and ndisplay == 2
@@ -192,7 +194,10 @@ class VispyScalarFieldBaseLayer(VispyBaseLayer[ScalarFieldBase]):
     def downsample_texture(
         self, data: np.ndarray, MAX_TEXTURE_SIZE: int
     ) -> np.ndarray:
-        """Downsample data based on maximum allowed texture size.
+        """Downsample data that exceeds the maximum texture size.
+
+        Keeps every nth pixel along each axis, and stores n in
+        `_texture_strides`.
 
         Parameters
         ----------
@@ -225,11 +230,10 @@ class VispyScalarFieldBaseLayer(VispyBaseLayer[ScalarFieldBase]):
             for i, d in enumerate(self.layer._slice_input.displayed):
                 scale[d] = downsample[i]
 
-            # tile2data is a ScaleTransform thus is has a .scale attribute, but
-            # pyrefly cannot know this.
             self.layer._transforms['tile2data'].scale = scale
 
             self._on_matrix_change()
+            self._texture_strides = tuple(int(ds) for ds in downsample)
             slices = tuple(slice(None, None, ds) for ds in downsample)
             data = data[slices]
         return data

@@ -108,6 +108,32 @@ def test_colormap_not_rebuilt_when_slice_dtypes_are_unchanged():
         visual.close()
 
 
+def test_painting_downsampled_labels(monkeypatch):
+    """Painting downsampled labels updates the matching texture pixels."""
+    monkeypatch.setattr(vispy_base, 'get_max_texture_sizes', lambda: (16, 16))
+    layer = Labels(np.zeros((40, 20), dtype=np.uint8))
+    visual = VispyLabelsLayer(layer, font_info=FontInfo())
+    visual.node._build_texture()  # otherwise only created when drawing
+    # every 3rd row and every 2nd column, to fit in 16x16
+    uploaded = np.zeros((14, 10), dtype=np.uint8)
+
+    # Stands in for the GPU texture, which can't easily be read back
+    def upload(data, offset, copy):
+        assert data.size > 0
+        (row, col), (height, width) = offset, data.shape
+        uploaded[row : row + height, col : col + width] = data
+
+    monkeypatch.setattr(visual.node._texture, 'scale_and_set_data', upload)
+    layer.brush_size = 1
+    layer.paint((1, 1), 1)  # not displayed, so nothing to upload
+    layer.brush_size = 5
+    layer.paint((7, 9), 1)  # the region starts between displayed pixels
+
+    assert uploaded.any()
+    np.testing.assert_array_equal(uploaded, layer.data[::3, ::2])
+    visual.close()
+
+
 @skip_local_popups
 @pytest.mark.parametrize('array_type', ['numpy', 'zarr', 'tensorstore'])
 def test_labels_painting(qtbot, array_type, qt_viewer):
