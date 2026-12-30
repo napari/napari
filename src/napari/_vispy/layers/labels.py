@@ -321,20 +321,39 @@ class VispyLabelsLayer(VispyScalarFieldBaseLayer):
             self.node.iso_gradient_mode = self.layer.iso_gradient_mode
 
     def _on_partial_labels_update(self, event) -> None:
+        """Upload only the painted region, to avoid reloading the whole layer."""
         if not self.layer.loaded:
             return
 
-        raw_displayed = self.layer._slice.image.raw
         ndims = len(event.offset)
+        # Compare and upload only the pixels that are in the texture
+        strides = self._texture_strides[:ndims]
+        raw_displayed = self.layer._slice.image.raw[
+            tuple(slice(None, None, stride) for stride in strides)
+        ]
 
         if self.node._texture.shape[:ndims] != raw_displayed.shape[:ndims]:
-            # TODO: I'm confused by this whole process; should this refresh be changed?
+            # Data has not been drawn yet or 2D labels are shown in 3D
             self.layer.refresh()
             return
 
-        self.node._texture.scale_and_set_data(
-            event.data, copy=False, offset=event.offset
-        )
+        # The texture holds the pixels whose index in the slice is a multiple of
+        # `stride`, but the painted region can start between them
+        data = event.data[
+            tuple(
+                slice(-start % stride, None, stride)
+                for start, stride in zip(event.offset, strides, strict=True)
+            )
+        ]
+        if data.size == 0:
+            return
+        # Round up, because the first uploaded pixel is at or after `start`
+        offset = [
+            -(-start // stride)
+            for start, stride in zip(event.offset, strides, strict=True)
+        ]
+
+        self.node._texture.scale_and_set_data(data, copy=False, offset=offset)
         self.node.update()
 
     def reset(self, event=None) -> None:
