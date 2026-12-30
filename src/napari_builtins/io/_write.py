@@ -31,7 +31,7 @@ def write_csv(
     column_names : list, optional
         List of column names for table data.
     """
-    with open(filename, mode='w', newline='') as csvfile:
+    with open(filename, mode='w', newline='', encoding='utf-8') as csvfile:
         writer = csv.writer(
             csvfile,
             delimiter=',',

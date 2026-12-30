@@ -448,7 +448,7 @@ def read_csv(
         If the column names do not match the format requested by
         ``require_type``.
     """
-    with open(filename, newline='') as csvfile:
+    with open(filename, newline='', encoding='utf-8-sig') as csvfile:
         reader = csv.reader(csvfile, delimiter=',')
         column_names = next(reader)
 
