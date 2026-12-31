@@ -126,7 +126,7 @@ class TrackManager:
     @data.setter
     def data(self, data: list | np.ndarray) -> None:
         """set the vertex data and build the vispy arrays for display"""
-        from scipy.sparse import coo_matrix
+        from scipy.sparse import coo_array
         from scipy.spatial import cKDTree
 
         # convert data to a numpy array if it is not already one
@@ -156,7 +156,7 @@ class TrackManager:
 
         # make a second lookup table using a sparse matrix to convert track id
         # to the vertex indices
-        self._id2idxs = coo_matrix(
+        self._id2idxs = coo_array(
             (
                 np.broadcast_to(1, self.track_ids.size),  # just dummy ones
                 (self.track_ids, np.arange(self.track_ids.size)),

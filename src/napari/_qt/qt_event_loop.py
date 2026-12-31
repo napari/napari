@@ -208,6 +208,12 @@ def get_qapp(
             )
 
     else:
+        # Histogram and other Vispy widgets may live in floating Qt windows.
+        # Those windows need shared OpenGL resources to render the same
+        # visuals correctly. Qt requires this attribute before QApplication.
+        QApplication.setAttribute(
+            Qt.ApplicationAttribute.AA_ShareOpenGLContexts, True
+        )
         argv = sys.argv.copy()
         if sys.platform == 'darwin' and not argv[0].endswith('napari'):
             # Make sure the app name in the Application menu is `napari`

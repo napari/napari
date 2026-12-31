@@ -3,6 +3,7 @@ import itertools
 import sys
 from collections import OrderedDict
 
+from app_model.types import KeyBinding
 from app_model.backends.qt import (
     qkeysequence2modelkeybinding,
 )
@@ -447,9 +448,16 @@ class ShortcutEditor(QWidget):
         if col in {self._shortcut_col, self._shortcut_col2}:
             # get the current item from shortcuts column
             current_item = self._table.currentItem()
-            new_shortcut = Shortcut.parse_platform(current_item.text())
-            if new_shortcut:
-                new_shortcut = new_shortcut[0].upper() + new_shortcut[1:]
+            try:
+                new_shortcut = (
+                    KeyBinding.from_str(current_item.text()).to_text(
+                        use_symbols=False, joinchar='-'
+                    )
+                    if current_item.text()
+                    else ''
+                )
+            except ValueError:
+                new_shortcut = ''
 
             # get the current action name
             current_action = self._table.item(row, self._action_col).text()

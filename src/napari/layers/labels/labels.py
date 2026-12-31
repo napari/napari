@@ -807,18 +807,21 @@ class Labels(ScalarFieldBase):
 
     def _validate_non_painted_coord(
         self, slice_coord: list[int], dims_to_paint: list[int]
-    ) -> None:
-        """Resolve negative indexes and bounds-check non-painted dims."""
+    ) -> bool:
+        """Resolve negative indexes and check non-painted dimensions.
+
+        Return False when the requested slice is outside the layer. Mouse
+        painting can legitimately reach this case when another layer has a
+        larger extent.
+        """
         for i, coord in enumerate(slice_coord):
             if i in dims_to_paint:
                 continue
             resolved = coord + self.data.shape[i] if coord < 0 else coord
             if not 0 <= resolved < self.data.shape[i]:
-                raise IndexError(
-                    f'Coordinate {coord} for non-painted dimension {i} is out '
-                    f'of bounds for axis with size {self.data.shape[i]}.'
-                )
+                return False
             slice_coord[i] = resolved
+        return True
 
     @property
     def selected_label(self) -> int:
@@ -1278,7 +1281,8 @@ class Labels(ScalarFieldBase):
         _, dims_to_paint = self._get_shape_and_dims_to_paint()
 
         slice_coord = [int(np.round(c)) for c in coord]
-        self._validate_non_painted_coord(slice_coord, dims_to_paint)
+        if not self._validate_non_painted_coord(slice_coord, dims_to_paint):
+            return
 
         fill_info = self._get_flood_mask_and_bbox(
             slice_coord, new_label, dims_to_paint
@@ -1485,7 +1489,8 @@ class Labels(ScalarFieldBase):
             return
 
         slice_coord = centers[0].tolist()
-        self._validate_non_painted_coord(slice_coord, dims_to_paint)
+        if not self._validate_non_painted_coord(slice_coord, dims_to_paint):
+            return
 
         brush_info = self._get_brush_mask_and_bbox(
             centers, dims_to_paint, shape
@@ -1624,7 +1629,8 @@ class Labels(ScalarFieldBase):
 
         points = np.array(points, dtype=int)
         slice_coord = points[0].tolist()
-        self._validate_non_painted_coord(slice_coord, dims_to_paint)
+        if not self._validate_non_painted_coord(slice_coord, dims_to_paint):
+            return
         polygon_info = self._get_polygon_mask_and_bbox(
             points, dims_to_paint, shape
         )

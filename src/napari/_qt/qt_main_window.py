@@ -874,14 +874,6 @@ class Window:
 
     @property
     def qt_viewer(self):
-        warnings.warn(
-            'Public access to Window.qt_viewer is deprecated and will be removed in\n'
-            'no earlier than v0.10.0. It is considered an "implementation detail" '
-            'of the napari\napplication, not part of the napari viewer model. If your use case\n'
-            'requires access to qt_viewer, please open an issue to discuss.',
-            category=FutureWarning,
-            stacklevel=2,
-        )
         return self._qt_window._qt_viewer
 
     @property
