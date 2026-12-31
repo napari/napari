@@ -55,19 +55,11 @@ class PublicOnlyProxy(wrapt.ObjectProxy, Generic[_T]):
         )
 
     @staticmethod
-    def _private_attr_warning(name: str, typ: str) -> None:
-        warnings.warn(
-            f"Private attribute access ('{typ}.{name}') in this context "
-            '(e.g. inside a plugin widget or dock widget) is deprecated '
-            'and will be unavailable no earlier than 0.10.0',
-            category=FutureWarning,
-            stacklevel=3,
+    def _private_attr_error(name: str, typ: str) -> None:
+        raise AttributeError(
+            f"Private attribute access ('{typ}.{name}') is not allowed "
+            'in this context (e.g. inside a plugin widget or dock widget).'
         )
-
-        # This is code prepared for a moment where we want to block access to private attributes
-        # raise AttributeError(
-        #     "Private attribute set/access ('{typ}.{name}') not allowed in this context.",
-        # )
 
     @staticmethod
     def _is_called_from_napari() -> bool:
@@ -87,7 +79,7 @@ class PublicOnlyProxy(wrapt.ObjectProxy, Generic[_T]):
 
             typ = type(self.__wrapped__).__name__
 
-            self._private_attr_warning(name, typ)
+            self._private_attr_error(name, typ)
         with warnings.catch_warnings(record=True) as cx_manager:
             data = self.create(super().__getattr__(name))
         for warning in cx_manager:
@@ -109,7 +101,7 @@ class PublicOnlyProxy(wrapt.ObjectProxy, Generic[_T]):
                 return super().__setattr__(name, value)
 
             typ = type(self.__wrapped__).__name__
-            self._private_attr_warning(name, typ)
+            self._private_attr_error(name, typ)
 
         if isinstance(value, PublicOnlyProxy):
             # if we want to set an attribute on a PublicOnlyProxy *and* the

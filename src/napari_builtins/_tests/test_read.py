@@ -1,3 +1,4 @@
+import gzip
 from typing import TYPE_CHECKING
 
 import imageio.v3 as iio
@@ -122,6 +123,17 @@ def test_read_obj(tmp_path):
     assert len(layer_data) == 1
     assert isinstance(layer_data[0], tuple)
     assert layer_data[0][2] == 'surface'
+
+
+def test_read_obj_gzip(tmp_path):
+    obj_path = tmp_path / 'test.obj.gz'
+    with gzip.open(obj_path, 'wt', encoding='utf-8') as f:
+        f.write('v 0 0 1\nv 1 0 2\nv 0 2 3\nf 1 2 3\n')
+
+    layer_data = npe2.read([obj_path], stack=False)
+    assert len(layer_data) == 1
+    assert layer_data[0][2] == 'surface'
+    np.testing.assert_array_equal(layer_data[0][0][1], [[0, 1, 2]])
 
 
 @pytest.mark.parametrize(

@@ -62,18 +62,17 @@ def test_PublicOnlyProxy():
 
     assert isinstance(proxy, Tester)
 
-    with pytest.warns(FutureWarning, match='Private attribute access'):
+    with pytest.raises(AttributeError, match='Private attribute access'):
         proxy._private
 
-    with pytest.warns(FutureWarning, match='Private attribute access'):
-        # warns on setattr
+    with pytest.raises(AttributeError, match='Private attribute access'):
         proxy._private = 4
 
-    with pytest.warns(FutureWarning, match='Private attribute access'):
+    with pytest.raises(AttributeError, match='Private attribute access'):
         # works on sub-objects too
         proxy.x._b
 
-    with pytest.warns(FutureWarning, match='Private attribute access'):
+    with pytest.raises(AttributeError, match='Private attribute access'):
         # works on sub-items too
         proxy[0]._b
 

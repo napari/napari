@@ -3,11 +3,11 @@ import pytest
 from napari.utils import misc
 
 
-def test_proxy_fixture_warning(make_napari_viewer_proxy, monkeypatch):
+def test_proxy_fixture_blocks_private_access(make_napari_viewer_proxy, monkeypatch):
     viewer = make_napari_viewer_proxy()
 
     monkeypatch.setattr(misc, 'ROOT_DIR', '/some/other/package')
-    with pytest.warns(FutureWarning, match='Private attribute access'):
+    with pytest.raises(AttributeError, match='Private attribute access'):
         viewer.window._qt_window
 
 
