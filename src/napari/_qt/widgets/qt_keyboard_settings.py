@@ -3,10 +3,10 @@ import itertools
 import sys
 from collections import OrderedDict
 
-from app_model.types import KeyBinding
 from app_model.backends.qt import (
     qkeysequence2modelkeybinding,
 )
+from app_model.types import KeyBinding
 from qtpy.QtCore import QEvent, QPoint, Qt, Signal
 from qtpy.QtGui import QKeySequence
 from qtpy.QtWidgets import (
