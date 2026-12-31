@@ -1055,6 +1055,11 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
     def scale(self, scale: npt.NDArray | None) -> None:
         if scale is None:
             scale = np.array([1] * self.ndim)
+        if not np.all(scale):
+            raise ValueError(
+                f'Layer {self.name!r} is invalid because it has scale values of 0. '
+                f"The layer's scale is currently {scale!r}"
+            )
         self._transforms['data2physical'].scale = np.array(scale)
         self._clear_extent()
         self.refresh(extent=False)
@@ -1085,7 +1090,7 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
         self.events.translate()
 
     @property
-    def rotate(self) -> np.ndarray[tuple[int, int], np.dtype[np.float64]]:
+    def rotate(self) -> np.ndarray[tuple[int, int], np.dtype[np.floating]]:
         """array: Rotation matrix in world coordinates."""
         return self._transforms['data2physical'].rotate
 

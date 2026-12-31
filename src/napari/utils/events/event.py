@@ -1023,6 +1023,14 @@ class RenamedWarningEmitter(ChildrenEmitterMixin, WarningEmitter):
     to an intermediate attribute is not supported.
     """
 
+    def __init__(
+        self,
+        *args,
+        stacklevel: int = 4,
+        **kwargs,
+    ) -> None:
+        super().__init__(*args, stacklevel=stacklevel, **kwargs)
+
     def _trigger_reemit(self, event=None) -> None:
         if event is not None:
             self(event)

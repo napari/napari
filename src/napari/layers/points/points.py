@@ -1117,6 +1117,8 @@ class Points(Layer):
             current_properties=self.current_properties,
         )
         self.events.border_color()
+        if len(self.data) == 0:
+            self.events.current_border_color()
 
     @property
     def border_color_cycle(self) -> np.ndarray:
@@ -1206,6 +1208,8 @@ class Points(Layer):
             current_properties=self.current_properties,
         )
         self.events.face_color()
+        if len(self.data) == 0:
+            self.events.current_face_color()
 
     @property
     def face_color_cycle(self) -> np.ndarray:
@@ -2306,11 +2310,8 @@ class Points(Layer):
             data_to_world = self._data_to_world
         mask = np.zeros(shape, dtype=bool)
         mask_world_to_data = data_to_world.inverse
-        points_data_to_mask_data = self._data_to_world.compose(
-            mask_world_to_data
-        )
         points_in_mask_data_coords = np.atleast_2d(
-            points_data_to_mask_data(self.data)
+            mask_world_to_data(self._data_to_world(self.data))
         )
 
         # Calculating the radii of the output points in the mask is complex.
