@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest import mock
 
@@ -8,12 +9,13 @@ import pytest
 from app_model.types import MenuItem, SubmenuItem
 from npe2.manifest.contributions import SampleDataURI
 from qtpy.QtGui import QGuiApplication
-from qtpy.QtWidgets import QApplication
+from qtpy.QtWidgets import QApplication, QFileDialog
 
 from napari._app_model import get_app_model
 from napari._app_model.constants import MenuId
 from napari._qt._qapp_model._tests.utils import get_submenu_action
 from napari.layers import Image
+from napari.plugins import _npe2
 from napari.utils.action_manager import action_manager
 
 if TYPE_CHECKING:
@@ -401,6 +403,47 @@ def test_save_layers(
         getattr(mock_file_instance, dialog_method).return_value = dialog_return
         app.commands.execute_command(action_id)
     mock_file.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ('initial_filename', 'target_writer', 'expected_filename'),
+    [
+        ('my_folder', 'Save to Folder', 'my_folder'),
+        ('my.folder.tif', 'Save to Folder', 'my.folder.tif'),
+        ('my.file.tif', 'lossy', 'my.file.jpg'),
+    ],
+)
+def test_save_layers_filter_switch(
+    qtbot,
+    builtins,
+    tmp_path,
+    initial_filename,
+    target_writer,
+    expected_filename,
+):
+    """Changing save formats must not invent a suffix for a folder (#8258)."""
+    ext_str, writers = _npe2.file_extensions_string_for_layers(
+        [Image(np.zeros((2, 2)))]
+    )
+    assert ext_str is not None
+    name_filters = ext_str.split(';;')
+    filters = {
+        writer.display_name: name_filter
+        for writer, name_filter in zip(writers, name_filters, strict=True)
+    }
+    dialog = QFileDialog()
+    qtbot.addWidget(dialog)
+    dialog.setOption(QFileDialog.Option.DontUseNativeDialog)
+    dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+    dialog.setDirectory(str(tmp_path))
+    dialog.setNameFilters(name_filters)
+    dialog.selectNameFilter(filters['lossless'])
+    dialog.selectFile(initial_filename)
+    dialog.selectNameFilter(filters[target_writer])
+
+    assert [Path(path) for path in dialog.selectedFiles()] == [
+        tmp_path / expected_filename
+    ]
 
 
 @pytest.mark.parametrize(
