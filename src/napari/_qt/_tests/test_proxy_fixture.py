@@ -3,7 +3,9 @@ import pytest
 from napari.utils import misc
 
 
-def test_proxy_fixture_blocks_private_access(make_napari_viewer_proxy, monkeypatch):
+def test_proxy_fixture_blocks_private_access(
+    make_napari_viewer_proxy, monkeypatch
+):
     viewer = make_napari_viewer_proxy()
 
     monkeypatch.setattr(misc, 'ROOT_DIR', '/some/other/package')
