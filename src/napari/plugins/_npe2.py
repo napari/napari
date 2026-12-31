@@ -170,7 +170,7 @@ def file_extensions_string_for_layers(
     has a brief description of the file type and a list of extensions. For
     example:
 
-        "Images (*.png *.jpg *.tif);;All Files (*.*)"
+        "Images (*.png *.jpg *.tif);;All Files (*)"
 
     The writers, when provided, are the
     `npe2.manifest.io.WriterContribution` objects. There is one writer per
@@ -195,7 +195,9 @@ def file_extensions_string_for_layers(
     #   "<name> (*<ext1> *<ext2> *<ext3>);;+"
 
     def _fmt_exts(es: list[str]) -> str:
-        return ' '.join(f'*{e}' for e in es if e) if es else '*.*'
+        # A writer with no extensions must not give QFileDialog a suffix
+        # to append when the user changes the selected filter.
+        return ' '.join(f'*{e}' for e in es if e) if es else '*'
 
     return (
         ';;'.join(f'{name} ({_fmt_exts(exts)})' for name, exts in _items()),
