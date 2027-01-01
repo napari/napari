@@ -1,4 +1,5 @@
 import numpy as np
+from superqt import QLabeledDoubleSlider
 
 from napari._qt.layer_controls.qt_shapes_controls import QtShapesControls
 from napari.layers import Shapes
@@ -41,6 +42,23 @@ def test_shape_controls_edge_color(qtbot):
     np.testing.assert_almost_equal(
         qtctrl._edge_color_control.edge_color_edit.color, target_color
     )
+
+
+def test_shape_controls_edge_width_slider(qtbot):
+    """Check that the edge width slider supports float values."""
+    layer = Shapes(_SHAPES)
+    qtctrl = QtShapesControls(layer)
+    qtbot.addWidget(qtctrl)
+    slider = qtctrl._edge_width_slider_control.edge_width_slider
+
+    assert isinstance(slider, QLabeledDoubleSlider)
+    assert slider.value() == 1.0
+
+    layer.current_edge_width = 2.5
+    assert slider.value() == 2.5
+
+    slider.setValue(3.5)
+    assert layer.current_edge_width == 3.5
 
 
 def test_text_visible_checkbox(qtbot):

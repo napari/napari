@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from qtpy.QtCore import Qt
-from superqt import QLabeledSlider
+from superqt import QLabeledDoubleSlider
 
 from napari._qt.layer_controls.dynamic.widgets.qt_widget_controls_base import (
     QtWidgetControlsBase,
@@ -51,17 +51,17 @@ class QtEdgeWidthSliderControl(QtWidgetControlsBase):
             layer.events.edge_width.connect(self._on_edge_width_change)
 
         # Setup widgets
-        sld = QLabeledSlider(Qt.Orientation.Horizontal)
+        sld = QLabeledDoubleSlider(Qt.Orientation.Horizontal)
         sld.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         sld.setMinimum(0)
         sld.setMaximum(40)
-        sld.setSingleStep(1)
+        sld.setSingleStep(0.1)
         value = self._layers[0].current_edge_width
         if isinstance(value, Iterable):
             if isinstance(value, list):
                 value = np.asarray(value)
             value = value.mean()
-        sld.setValue(int(value))
+        sld.setValue(float(value))
         self.edge_width_slider = sld
         for layer in self._layers:
             connect_setattr(
@@ -79,7 +79,7 @@ class QtEdgeWidthSliderControl(QtWidgetControlsBase):
         """Receive layer model edge line width change event and update slider."""
         with qt_signals_blocked(self.edge_width_slider):
             value = self._layers[0].current_edge_width
-            value = np.clip(int(value), 0, 40)
+            value = float(np.clip(float(value), 0, 40))
             self.edge_width_slider.setValue(value)
 
     def get_widget_controls(
