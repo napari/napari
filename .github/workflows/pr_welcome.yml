@@ -19,7 +19,7 @@ jobs:
       contents: read
     steps:
       - id: first-contribution
-        uses: plbstl/first-contribution@2c36bdb58684587f60549a69aaa3ec00b9d5f4fe  # v4.3.3
+        uses: plbstl/first-contribution@e656984b005c62932a092cade5663634f185b705  # v4.4.0
         with:
           labels: first-contribution
           skip-internal-contributors: false
@@ -64,7 +64,7 @@ jobs:
           issue-opened-msg: ""
       - name: Run agentscan if first-contribution left a comment
         if: "${{ steps.first-contribution.outputs.comment-url != '' }}"
-        uses: MatteoGabriele/agentscan-action@8112fb79b33fafb8506159df20129a34209ac410  # v2.5.0
+        uses: MatteoGabriele/agentscan-action@cf04c35d68aaf0f556a82d91f02d455a6e6d8823  # v2.8.1
         with:
           mode: labels
           scan-pull-requests: true
