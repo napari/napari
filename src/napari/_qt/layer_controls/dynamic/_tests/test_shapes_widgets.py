@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from qtpy.QtCore import Qt
+from superqt import QLabeledDoubleSlider
 
 from napari._qt.layer_controls.dynamic.widgets._shapes import (
     QtEdgeColorControl,
@@ -48,11 +49,18 @@ class TestQtEdgeWidthSliderControl:
         control = QtEdgeWidthSliderControl([shapes])
         qt_wrap.add_control(control)
 
+        assert isinstance(control.edge_width_slider, QLabeledDoubleSlider)
         assert shapes.current_edge_width == 1.0
-        assert control.edge_width_slider.value() == 1
+        assert control.edge_width_slider.value() == 1.0
 
         shapes.current_edge_width = 5.0
-        assert control.edge_width_slider.value() == 5
+        assert control.edge_width_slider.value() == 5.0
 
         control.edge_width_slider.setValue(10)
         assert shapes.current_edge_width == 10.0
+
+        shapes.current_edge_width = 2.5
+        assert control.edge_width_slider.value() == 2.5
+
+        control.edge_width_slider.setValue(3.5)
+        assert shapes.current_edge_width == 3.5
