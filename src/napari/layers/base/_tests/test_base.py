@@ -330,3 +330,145 @@ def test_loaded_event():
     layer._slicing_state._set_unloaded_slice_id(1)
     layer._slicing_state._update_loaded_slice_id(1)
     assert mock.call_count == 2
+
+
+@pytest.mark.parametrize(
+    ('scale', 'translate', 'vector', 'expected_ray'),
+    [
+        (
+            (800_000.0, 2.0, 2.0),
+            (1.3e18, -88.0, 0.0),
+            (-1.0, 0.0, 0.0),
+            (-1.0, 0.0, 0.0),
+        ),
+        (
+            (2.6e15, 2.0, 2.0),
+            (-6.8e17, -88.0, 0.0),
+            (-0.5, -0.5, 0.5),
+            (
+                -1.923076923076923e-16 / np.hypot(0.25, 0.25),
+                -(0.5**0.5),
+                0.5**0.5,
+            ),
+        ),
+    ],
+)
+def test_world_to_data_ray_large_scale_and_translate(
+    scale, translate, vector, expected_ray
+):
+    """Direction rays should not suffer cancellation under large translations."""
+    layer = SampleLayer(
+        np.empty((10, 10, 10)), scale=scale, translate=translate
+    )
+
+    ray = layer._world_to_data_ray(vector)
+    npt.assert_allclose(ray, expected_ray, rtol=1e-12, atol=1e-18)
+    npt.assert_allclose(np.linalg.norm(ray), 1.0)
+
+    displayed_ray = layer._world_to_displayed_data_ray(vector, [0, 1, 2])
+    npt.assert_allclose(displayed_ray, expected_ray, rtol=1e-12, atol=1e-18)
+
+
+def test_world_to_data_ray_4d_and_rotated():
+    """Verify 4D padding, rotation, and extreme translation handling."""
+    layer = SampleLayer(
+        np.empty((5, 10, 10, 10)),
+        scale=(1e12, 800_000.0, 2.0, 2.0),
+        translate=(1e18, 1e15, -10.0, 20.0),
+        rotate=30.0,  # rotates the last 2 axes
+    )
+    vec_3d = np.array([-1.0, 0.5, 0.5])
+    ray = layer._world_to_data_ray(vec_3d)
+
+    expected = np.linalg.solve(
+        layer._transforms[1:].simplified.linear_matrix,
+        np.array([0.0, -1.0, 0.5, 0.5]),
+    )
+    expected /= np.linalg.norm(expected)
+    npt.assert_allclose(ray, expected)
+
+
+def test_world_to_data_ray_slice_shear_negative_scale_and_affine():
+    """Verify trailing vector slicing, shear, negative scale, and affine."""
+    from napari.utils.transforms import Affine
+
+    layer = SampleLayer(
+        np.empty((10, 10, 10)),
+        scale=(-2.0, 800_000.0, 4.0),
+        translate=(1.3e18, -50.0, 25.0),
+        shear=[0.5, 0.0, 0.25],
+        affine=Affine(
+            scale=(1.0, 2.0, 1.0),
+            rotate=(0.0, 20.0, 0.0),
+            translate=(1e12, 0.0, 0.0),
+            ndim=3,
+        ),
+    )
+    # 4D world vector on 3D layer slices trailing 3 components.
+    vec_4d = np.array([99.0, -1.0, 0.5, 0.25])
+    ray = layer._world_to_data_ray(vec_4d)
+
+    expected = np.linalg.solve(
+        layer._transforms[1:].simplified.linear_matrix,
+        vec_4d[-3:],
+    )
+    expected /= np.linalg.norm(expected)
+    npt.assert_allclose(ray, expected)
+
+    # Permuted non-zero displayed projection.
+    perm_ray = layer._world_to_displayed_data_ray(vec_4d, [2, 0])
+    expected_perm = expected[[2, 0]]
+    expected_perm /= np.linalg.norm(expected_perm)
+    npt.assert_allclose(perm_ray, expected_perm)
+
+
+def test_world_to_data_ray_non_affine_fallback():
+    """Fallback handles non-Affine transforms that lack linear_matrix."""
+    from napari.utils.transforms import ScaleTranslate
+
+    layer = SampleLayer(np.empty((10, 10, 10)))
+    layer._transforms[1] = ScaleTranslate(scale=(2.0, 4.0, 1.0))
+
+    ray = layer._world_to_data_ray([2.0, 4.0, 0.0])
+    npt.assert_allclose(ray, [1.0 / 2**0.5, 1.0 / 2**0.5, 0.0])
+
+
+def test_get_ray_intersections_large_scale_and_translate():
+    """Ray intersection in world coords works when translate >> 1."""
+    layer = SampleLayer(
+        np.empty((10, 10, 10)),
+        scale=(800_000.0, 2.0, 2.0),
+        translate=(1.3e18, -88.0, 0.0),
+    )
+    # Ray along axis 0 at center of spatial box in world coordinates
+    start_pt, end_pt = layer.get_ray_intersections(
+        position=(1.3e18, -78.0, 10.0),
+        view_direction=(-1.0, 0.0, 0.0),
+        dims_displayed=[0, 1, 2],
+        world=True,
+    )
+    assert start_pt is not None
+    assert end_pt is not None
+    npt.assert_allclose(start_pt, [10.0, 5.0, 5.0])
+    npt.assert_allclose(end_pt, [0.0, 5.0, 5.0])
+
+
+def test_world_to_ray_zero_norm_safe():
+    """Zero rays and orthogonal projections return zeros without warnings."""
+    layer = SampleLayer(np.empty((10, 10, 10)), scale=(800_000.0, 1.0, 1.0))
+
+    npt.assert_array_equal(
+        layer._world_to_data_ray([0.0, 0.0, 0.0]), [0.0, 0.0, 0.0]
+    )
+    npt.assert_array_equal(
+        layer._world_to_displayed_data_ray(
+            [1.0, 0.0, 0.0], dims_displayed=[1, 2]
+        ),
+        [0.0, 0.0],
+    )
+    npt.assert_array_equal(
+        layer._world_to_displayed_data_normal(
+            [0.0, 0.0, 0.0], dims_displayed=[0, 1, 2]
+        ),
+        [0.0, 0.0, 0.0],
+    )
