@@ -105,6 +105,15 @@ def no_op(layer: Layer, event: Event) -> None:
     """
 
 
+def _normalize_vector(vector: npt.ArrayLike) -> npt.NDArray:
+    """Return unit direction vector or zeros if norm is zero."""
+    vector_arr = np.asarray(vector, dtype=float)
+    norm = np.linalg.norm(vector_arr)
+    if norm == 0:
+        return np.zeros_like(vector_arr, dtype=float)
+    return vector_arr / norm
+
+
 LayerBound = TypeVar('LayerBound', bound='Layer')
 
 
@@ -1843,14 +1852,28 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
 
         Returns
         -------
-        tuple
-            Vector in data coordinates.
+        np.ndarray
+            Unit vector in data coordinates (or zeros if norm is zero).
         """
-        p1 = np.asarray(self.world_to_data(vector))
-        p0 = np.asarray(self.world_to_data(np.zeros_like(vector)))
-        normalized_vector = (p1 - p0) / np.linalg.norm(p1 - p0)
+        vector_arr = np.asarray(vector, dtype=float)
+        if len(vector_arr) >= self.ndim:
+            coords = vector_arr[-self.ndim :]
+        else:
+            coords = np.pad(vector_arr, (self.ndim - len(vector_arr), 0))
 
-        return normalized_vector
+        simplified = self._transforms[1:].simplified
+        if isinstance(simplified, Affine):
+            # Transform direction vectors strictly by the inverse linear matrix
+            # so large translations do not cancel out small deltas.
+            ray_data = np.linalg.solve(simplified.linear_matrix, coords)
+        else:
+            p1 = np.asarray(self.world_to_data(vector_arr), dtype=float)
+            p0 = np.asarray(
+                self.world_to_data(np.zeros_like(vector_arr)), dtype=float
+            )
+            ray_data = p1 - p0
+
+        return _normalize_vector(ray_data)
 
     def _world_to_displayed_data_ray(
         self, vector_world: npt.ArrayLike, dims_displayed: ListOrArrayOfInts
@@ -1866,13 +1889,12 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
 
         Returns
         -------
-        tuple
-            Vector in data coordinates.
+        np.ndarray
+            Unit vector in displayed data coordinates (or zeros).
         """
         vector_data_nd = self._world_to_data_ray(vector_world)
         vector_data_ndisplay = vector_data_nd[dims_displayed]
-        vector_data_ndisplay /= np.linalg.norm(vector_data_ndisplay)
-        return vector_data_ndisplay
+        return _normalize_vector(vector_data_ndisplay)
 
     def _world_to_displayed_data_normal(
         self, vector_world: npt.ArrayLike, dims_displayed: list[int]
@@ -1907,13 +1929,10 @@ class Layer(KeymapProvider, MousemapProvider, ABC, metaclass=PostInit):
         transpose_inverse_transform = submatrix.T
 
         # transform the vector
-        transformed_vector = np.matmul(
-            transpose_inverse_transform, vector_world
-        )
+        vector_arr = np.asarray(vector_world, dtype=float)
+        transformed_vector = np.matmul(transpose_inverse_transform, vector_arr)
 
-        transformed_vector /= np.linalg.norm(transformed_vector)
-
-        return transformed_vector
+        return _normalize_vector(transformed_vector)
 
     def _display_bounding_box(self, dims_displayed: list[int]) -> npt.NDArray:
         """An axis aligned (ndisplay, 2) bounding box around the data"""
